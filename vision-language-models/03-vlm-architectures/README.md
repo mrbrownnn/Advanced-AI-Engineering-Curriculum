@@ -21,7 +21,11 @@ This module covers the encoder–connector–LM blueprint, prefix-token injectio
 - Which components are trained in which stage belongs to [Module 04](../04-multimodal-training/README.md).
 - Serving cost of visual tokens (batching, prefix caching, encoder placement) belongs to [Module 07](../07-vlm-serving/README.md) and core [Module 21](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas are derived in the text. Architecture constants attributed to papers (LLaVA, LLaVA-1.5, Flamingo, BLIP-2, Chameleon) and to the `huggingface/transformers`, `haotian-liu/LLaVA`, and `mlfoundations/open_flamingo` code were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Model configurations used in worked examples are illustrative unless attributed. No benchmark results are quoted.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26). Formulas are derived in the text.
+- *Verified 2026-11-28* against primary sources: the LLaVA-1.5 projector, encoder, and select layer; Flamingo's 64 resampler outputs and $\tanh(\alpha)$ gate with $\alpha=0$ at init; BLIP-2's 32 queries; Chameleon's tokenizer (1,024 tokens per $512^2$ image, 8,192-entry codebook); Qwen2-VL's $2\times2$ MLP merger and M-RoPE. Code was read at the pinned commits in §05.
+- *Corrected 2026-11-28:* the projector parameter formula now uses the merged input width $m^2 d_v$ (Lesson VL3.1).
+- *Added 2026-11-28:* four 2025 sources in §05 (Qwen2.5-VL, InternVL3, Qwen3-VL, native-multimodal scaling laws), read at section level from the arXiv HTML; findings are author-reported.
+- No `TODO_VERIFY` items remain. Model configurations in worked examples are illustrative unless attributed. No benchmark results are quoted.
 
 **Module Orientation**
 
@@ -113,7 +117,7 @@ How many visual tokens does one image become, and where do the parameters of a V
 **Concepts & Definitions:**
 
 - **Vision encoder:** usually a ViT pretrained with a contrastive objective (CLIP or SigLIP family). It turns an image into a grid of patch embeddings.
-- **Projector (connector):** maps encoder width $d_v$ to LM width $d_t$. LLaVA used a single linear layer; LLaVA-1.5 used a two-layer MLP with GELU (**O**, `TODO_VERIFY`).
+- **Projector (connector):** maps encoder width $d_v$ to LM width $d_t$. LLaVA used a single linear layer; LLaVA-1.5 used a two-layer MLP with GELU (**O**, verified 2026-11-28: LLaVA-1.5 paper §3.2 and `scripts/v1_5/pretrain.sh`, `--mm_projector_type mlp2x_gelu`).
 - **Language model:** a decoder-only LM that receives projected visual tokens as part of its input sequence.
 
 Visual tokens for a square ViT input:
@@ -132,11 +136,17 @@ where:
 Projector parameters (weights plus biases):
 
 $$
-P_{\text{linear}} = d_v d_t + d_t, \qquad
-P_{\text{MLP}} = (d_v d_t + d_t) + (d_t d_t + d_t)
+d_{\text{in}} = m^2 d_v, \qquad
+P_{\text{linear}} = d_{\text{in}} d_t + d_t, \qquad
+P_{\text{MLP}} = (d_{\text{in}} d_t + d_t) + (d_t d_t + d_t)
 $$
 
-where $d_v$ is the encoder output width and $d_t$ is the LM hidden width; the MLP's hidden width is taken equal to $d_t$.
+where:
+
+- $d_v$ is the encoder output width per patch;
+- $d_{\text{in}}$ is the projector input width: $d_v$ without merging, and $m^2 d_v$ when an $m \times m$ merge concatenates neighbouring patch features;
+- $d_t$ is the LM hidden width;
+- the MLP's hidden width is taken equal to $d_t$. Some mergers use a different hidden width: the Qwen2-VL `PatchMerger` uses $m^2 d_v$ for its hidden layer (**O**, verified at the pinned `transformers` commit in §05).
 
 *Step-by-step reading.*
 
@@ -149,15 +159,17 @@ where $d_v$ is the encoder output width and $d_t$ is the LM hidden width; the ML
 The projector is tiny relative to the encoder and the LM. The visual token count, not the projector size, drives sequence length and therefore LM compute and KV memory. Raising input resolution raises $N_v$ quadratically.
 
 **Worked Example (LLaVA-1.5-style configuration):**
-*Input.* A ViT-L/14 encoder at $S = 336$ with $d_v = 1{,}024$, a 7B-class LM with $d_t = 4{,}096$, a two-layer MLP projector, no merging (**O** for $S$, $p$, and projector type; `TODO_VERIFY`).
+*Input.* A ViT-L/14 encoder at $S = 336$ with $d_v = 1{,}024$, a 7B-class LM with $d_t = 4{,}096$, a two-layer MLP projector, no merging (**O** for $S$, $p$, and projector type, verified 2026-11-28: `--vision_tower openai/clip-vit-large-patch14-336` in the LLaVA-1.5 pretrain script).
 
 *Steps.*
 - Patch grid: $336 / 14 = 24$, so $N_v = 24^2 = 576$ tokens per image.
 - Linear layer alone: $1{,}024 \times 4{,}096 + 4{,}096 = 4{,}198{,}400$ parameters.
 - MLP: $4{,}198{,}400 + 4{,}096 \times 4{,}096 + 4{,}096 = 20{,}979{,}712$, about 21 M.
-- With a $2 \times 2$ merge: $N_v = 576 / 4 = 144$.
+- With a $2 \times 2$ merge: $N_v = 576 / 4 = 144$, and the projector input widens to $d_{\text{in}} = 4 \times 1{,}024 = 4{,}096$.
+  - First layer: $4{,}096 \times 4{,}096 + 4{,}096 = 16{,}781{,}312$.
+  - MLP total: $16{,}781{,}312 \times 2 = 33{,}562{,}624$, which is $12{,}582{,}912$ more than without merging.
 
-*Result.* The projector is about 0.3% of a 7B LM. One image adds 576 positions to the LM sequence, as many as a long paragraph of text.
+*Result.* Merging cuts visual tokens by 4 while growing the projector by 60%; either way the projector is under 0.5% of a 7B LM. One image adds 576 positions to the LM sequence, as many as a long paragraph of text.
 
 **Knowledge Check:** If the input side rises from 336 to 672 pixels at the same patch size, by what factor does $N_v$ grow, and by what factor does the projector parameter count grow?
 
@@ -182,7 +194,9 @@ When visual tokens are placed in the LM's input sequence, what can attend to wha
 
 - **Prefix injection:** projected visual tokens replace a placeholder token (often `<image>`) in the text sequence. The LM then runs ordinary causal self-attention over the mixed sequence. LLaVA follows this design (**O**).
 - **Causal mask:** position $i$ attends to positions $j \le i$. With the image before the question, every text token can attend to every visual token, but visual tokens cannot attend to later text.
-- **Positions:** visual tokens consume position indices like text. Some newer models use multi-dimensional rotary positions for images; the simplest designs use 1-D positions (**O**, `TODO_VERIFY`).
+- **Positions:** visual tokens consume position indices like text in the simplest designs (1-D positions). Newer designs change this (**O**, verified 2026-11-28):
+  - Qwen2-VL's M-RoPE gives image tokens separate temporal, height, and width rotary components;
+  - InternVL3's V2PE advances the position index by $\delta < 1$ per visual token and by 1 per text token, so long image blocks consume fewer position indices.
 
 Attended pairs under a causal mask and per-token KV size:
 
@@ -241,9 +255,9 @@ What does a cross-attention or resampler design buy over prefix tokens, and why 
 
 **Concepts & Definitions:**
 
-- **Perceiver Resampler (Flamingo):** a small transformer in which a fixed set of $M$ learned latent queries cross-attends to the encoder's patch features, producing $M$ visual tokens regardless of input size. Flamingo used 64 latents (**O**, `TODO_VERIFY`).
-- **Gated cross-attention layers (Flamingo):** new cross-attention blocks inserted between frozen LM layers. Text queries attend to visual keys/values; the output is multiplied by $\tanh(\alpha)$ with $\alpha$ initialized to 0, so the frozen LM is unchanged at the start of training (**O**, `TODO_VERIFY`).
-- **Q-Former (BLIP-2):** a transformer with 32 learned queries that extracts a fixed set of visual features from a frozen encoder; its outputs are then projected into the LM input as prefix tokens (**O**, `TODO_VERIFY`).
+- **Perceiver Resampler (Flamingo):** a small transformer in which a fixed set of $M$ learned latent queries cross-attends to the encoder's patch features, producing $M$ visual tokens regardless of input size. Flamingo's resampler outputs 64 visual tokens (**O**, verified 2026-11-28: Flamingo §2.1; `num_latents=64` default in `open_flamingo` `PerceiverResampler`).
+- **Gated cross-attention layers (Flamingo):** new cross-attention blocks inserted between frozen LM layers. Text queries attend to visual keys/values; the output is multiplied by $\tanh(\alpha)$ with $\alpha$ initialized to 0, so the frozen LM is unchanged at the start of training (**O**, verified 2026-11-28: Flamingo §2.2; `attn_gate` and `ff_gate` initialized to 0.0 in `GatedCrossAttentionBlock`).
+- **Q-Former (BLIP-2):** a transformer with 32 learned queries that extracts a fixed set of visual features from a frozen encoder; its outputs are then projected into the LM input as prefix tokens (**O**, verified 2026-11-28: BLIP-2 §3.1, 32 queries of width 768; `num_query_tokens=32` default in `transformers` `Blip2Config`).
 
 Attention work for $M$ queries over $N_v$ keys, compared with self-attention over the patches:
 
@@ -296,8 +310,10 @@ What changes when images become discrete tokens in the LM's own vocabulary, and 
 
 **Concepts & Definitions:**
 
-- **Early fusion with discrete image tokens:** an image tokenizer (a VQ-style model) maps an image to a sequence of codebook indices, which are added to the LM vocabulary. One transformer then models interleaved text and image tokens and can also generate image tokens. Chameleon follows this design, with 1,024 tokens per $512 \times 512$ image from an 8,192-entry codebook (**O**, `TODO_VERIFY`).
-- **Token reduction:** merging neighbouring patches ($m \times m$ merge), pooling, or dynamic resolution that varies $N_v$ with image size. Several recent open VLMs merge $2 \times 2$ patches before the LM (**O**, `TODO_VERIFY`).
+- **Early fusion with discrete image tokens:** an image tokenizer (a VQ-style model) maps an image to a sequence of codebook indices, which are added to the LM vocabulary. One transformer then models interleaved text and image tokens and can also generate image tokens. Chameleon follows this design, with 1,024 tokens per $512 \times 512$ image from an 8,192-entry codebook (**O**, verified 2026-11-28: Chameleon §2.1).
+- **Token reduction:** merging neighbouring patches ($m \times m$ merge), pooling, or dynamic resolution that varies $N_v$ with image size. Several recent open VLMs merge $2 \times 2$ patches before the LM (**O**, verified 2026-11-28):
+  - Qwen2-VL compresses adjacent $2 \times 2$ tokens with an MLP after the ViT;
+  - InternVL3 applies pixel unshuffle, so each $448 \times 448$ tile becomes 256 visual tokens instead of 1,024.
 - **Tiling ("any-resolution"):** split a large image into crops, encode each at the native encoder resolution, and concatenate, often with a downscaled global view. $N_v$ then scales with the number of crops.
 
 Visual tokens under tiling:
@@ -311,6 +327,10 @@ where $c$ is the number of crops, $g$ is 1 if a global thumbnail is added and 0 
 **Mechanism Explanation:**
 
 Discrete early fusion makes understanding and generation one sequence-modelling problem, but every image costs its full token count in the shared context, and the tokenizer's reconstruction quality caps visual detail. Continuous-encoder designs cannot generate images directly but can use strong pretrained encoders. Token reduction trades fine spatial detail for shorter sequences; tiling trades the opposite way.
+
+Two 2025 developments refine this picture (author-reported; see §05):
+- **Early fusion is not inherently worse.** A 457-model scaling study trained from scratch found no inherent advantage for late fusion (separate image encoder) over early fusion, with early fusion stronger at lower parameter counts. This is a from-scratch result; it does not say that discarding a strong pretrained encoder helps an existing VLM.
+- **Injection at more than one depth.** Qwen3-VL's DeepStack injects visual tokens from several vision-encoder layers into corresponding LM layers, so "prefix tokens at layer 0" is no longer the only prefix design. Count the extra visual features per injected layer when you build the token ledger.
 
 **Worked Example (tiling versus merging):**
 *Input.* A $672 \times 672$ image. Per-crop encoder at 336 px with $p = 14$ ($N_v^{\text{crop}} = 576$).
@@ -348,19 +368,27 @@ Discrete early fusion makes understanding and generation one sequence-modelling 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - [Chameleon: Mixed-Modal Early-Fusion Foundation Models](https://arxiv.org/abs/2405.09818) — Chameleon Team (2024). Discrete image tokens in a shared vocabulary; author-reported training stability measures.
-- Dynamic-resolution and token-merging designs in recent open VLMs (for example the Qwen2-VL report, [arXiv 2409.12191](https://arxiv.org/abs/2409.12191)). Scope any token-count claim to the exact processor configuration (`TODO_VERIFY`).
+- [Qwen2-VL](https://arxiv.org/abs/2409.12191) — Wang et al. (2024). Reading pointer: §2.1, naive dynamic resolution, the $2 \times 2$ MLP merger, and M-RoPE (read 2026-11-28). Scope any token-count claim to the exact processor configuration.
 
-**CURRENT DEFAULT** (for open VLMs, as a design baseline, not a survey): a contrastively pretrained ViT, an MLP projector, prefix-token injection into a decoder-only LM, with tiling or merging to control $N_v$.
+**FRONTIER / NEWER WORK (added 2026-11-28; section-level reading of the arXiv HTML; author-reported, no benchmark numbers imported)**
+
+- [Qwen2.5-VL Technical Report](https://arxiv.org/abs/2502.13923) — Bai et al. (Feb 2025). §2.1: a redesigned ViT with 2D-RoPE and window attention for native-resolution input. Table 1: patch 14, window 112, full attention only in blocks {7, 15, 23, 31} of 32; inputs resized to multiples of 28. Shows encoder cost being controlled inside the ViT, not only by merging.
+- [InternVL3](https://arxiv.org/abs/2504.10479) — Zhu et al. (Apr 2025). §2.1: "ViT-MLP-LLM" with pixel unshuffle (256 tokens per $448^2$ tile) and V2PE (visual position increment $\delta < 1$). §2.2: native multimodal pre-training, starting from pretrained ViT and LLM weights.
+- [Scaling Laws for Native Multimodal Models](https://arxiv.org/abs/2504.07951) — Shukor et al. (Apr 2025; ICCV 2025). Abstract and §1: 457 models trained from scratch; no inherent advantage for late fusion over early fusion; MoE early-fusion models learn modality-specific weights. Scope: from-scratch training at the studied scales.
+- [Qwen3-VL Technical Report](https://arxiv.org/abs/2511.21631) — Qwen Team (Nov 2025). §2: SigLIP-2 encoder trained further at dynamic resolution, Interleaved MRoPE, and DeepStack multi-layer visual injection. Treat as one design family, not an industry default.
+
+**CURRENT DEFAULT** (for open VLMs, as a design baseline, not a survey): a contrastively pretrained ViT, an MLP projector, prefix-token injection into a decoder-only LM, with tiling or merging to control $N_v$. As of 2025, the open families read here (Qwen2.5-VL, InternVL3, Qwen3-VL) all keep this blueprint, adding native-resolution encoders or a $2 \times 2$ merge, and new position schemes for visual tokens.
 
 **LEGACY / INSUFFICIENT:** describing a VLM only by its LM size; quoting "one image" as a cost unit without $N_v$; assuming visual tokens are free because the encoder is small.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision, `TODO_VERIFY`)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28 at the commits below; nothing was executed)
 
-- `huggingface/transformers`, file `src/transformers/models/llava/modeling_llava.py`:
-  - `LlavaMultiModalProjector`: the two-layer MLP projector.
+- `huggingface/transformers@e5bbd1d6fe33295fa200d34dabfbc20579d249cf`, file `src/transformers/models/llava/modeling_llava.py`:
+  - `LlavaMultiModalProjector`: `linear_1` (encoder width × number of selected feature layers → LM width), activation, `linear_2` (LM width → LM width).
   - `get_image_features` and the forward pass: selection of encoder layer outputs and replacement of image placeholder positions with projected features.
-- `haotian-liu/LLaVA`, file `llava/model/multimodal_projector/builder.py`: `build_vision_projector` and the `mlp2x_gelu` option.
-- `mlfoundations/open_flamingo`, file `open_flamingo/src/helpers.py`: `PerceiverResampler` and `GatedCrossAttentionBlock` (look for the tanh-gated residual).
+- `haotian-liu/LLaVA@c121f0432da27facab705978f83c4ada465e46fd`, file `llava/model/multimodal_projector/builder.py`: `build_vision_projector` parses `mlp{N}x_gelu` into Linear(`mm_hidden_size`→`hidden_size`) followed by $N-1$ GELU+Linear pairs.
+- `mlfoundations/open_flamingo@655f693fbfa04cd6e9a987d960654624d48917cf`, file `open_flamingo/src/helpers.py`: `PerceiverResampler` (`num_latents=64`) and `GatedCrossAttentionBlock` (`attn_gate`, `ff_gate` initialized to 0.0 and applied through `.tanh()`).
+- Same `transformers` commit, file `src/transformers/models/qwen2_vl/modeling_qwen2_vl.py`: `PatchMerger` (input and hidden width `context_dim * spatial_merge_size**2`); `configuration_qwen2_vl.py`: `patch_size=14`, `spatial_merge_size=2`.
 - Scope: reference implementations of three designs, not a description of any closed model.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -397,6 +425,11 @@ lin = 1024 * 4096 + 4096
 assert lin == 4_198_400
 mlp = lin + 4096 * 4096 + 4096
 assert mlp == 20_979_712                                   # ~21 M params
+lin_m = (4 * 1024) * 4096 + 4096                           # 2x2 merge: d_in = 4 d_v
+mlp_m = lin_m + 4096 * 4096 + 4096
+assert lin_m == 16_781_312 and mlp_m == 33_562_624
+assert mlp_m - mlp == 12_582_912                            # review-reported gap
+assert (448 // 14) ** 2 // 4 == 256                        # InternVL3 tile tokens
 L = 576 + 50
 assert L * (L + 1) // 2 == 196_251                         # causal pairs
 assert 50 * 576 == 28_800                                  # text->image pairs

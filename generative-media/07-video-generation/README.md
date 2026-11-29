@@ -17,7 +17,11 @@ This module covers video latents, spatio-temporal attention, temporal consistenc
 - Conditioning and classifier-free guidance belong to [Module 06](../06-image-generation/README.md).
 - Video models as learned simulators for planning belong to [World Models Module 02](../../world-models-embodied-ai/02-latent-world-models/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas and token/FLOP counts are derived in the text. Architecture constants attributed to papers (compression factors, channel counts, frame counts) and the `huggingface/diffusers` file paths were written from the cited sources but were **not** re-read against a pinned commit or paper version in this revision (`TODO_VERIFY`). Closed products are described only by what their public reports state. Every timing and hardware throughput figure is **illustrative**, not measured.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26). Formulas and token/FLOP counts are derived in the text.
+- Verified on 2026-11-28: every arXiv identifier, title, and first author in §05 against the arXiv API; the CogVideoX configuration (8×8×4 VAE, 16 latent channels, 49 frames at 480×720, patch size 2) against the CogVideoX paper (arXiv v3, Fig. 4 and Table 1) and `huggingface/diffusers@509b7658e8d9`; the causal first-frame rule against the Wan report (§3.1, Wan-VAE) and the diffusers CogVideoX pipeline.
+- Added 2025–2026 work on autoregressive drift and sparse video attention (§05 FRONTIER), read at abstract level only.
+- Fixed: the long-video call count now clamps requests shorter than one chunk (Lesson GM7.3).
+- Still unverified: the remaining reading pointers in §05 are section-level summaries not re-read in this revision. Closed products are described only by what their public reports state. Every timing and hardware throughput figure is **illustrative**, not measured.
 
 **Module Orientation**
 
@@ -112,7 +116,7 @@ How many tokens does the denoiser see for a requested clip, and how much does th
 **Concepts & Definitions:**
 
 - **3D (spatio-temporal) VAE:** an autoencoder that compresses along time as well as height and width, typically with 3D or causal convolutions.
-- **Causal first frame:** many video VAEs encode the first frame on its own and then compress each following group of $c_t$ frames into one latent frame. This lets the same VAE encode a single image (**O**, `TODO_VERIFY` per model).
+- **Causal first frame:** many video VAEs encode the first frame on its own and then compress each following group of $c_t$ frames into one latent frame. This lets the same VAE encode a single image (**O**, verified 2026-11-28 for two models: the Wan report states Wan-VAE maps $1+T$ frames to $1 + T/4$ latent frames with the first frame only spatially compressed; the diffusers CogVideoX pipeline computes latent frames as $(F-1)/4 + 1$. Check each other model's VAE).
 - **Spacetime patch:** after encoding, each latent frame is split into $p \times p$ spatial patches; each patch of each latent frame becomes one token.
 
 Latent shape and token count for a causal video VAE:
@@ -142,7 +146,7 @@ where:
 The VAE sets the floor of the whole system: higher compression means fewer tokens and cheaper denoising, but fine motion and small details that the VAE cannot reconstruct are lost no matter how good the denoiser is. A larger $C$ partly compensates for stronger spatial compression.
 
 **Worked Example (a CogVideoX-style configuration):**
-*Input.* $F = 49$ frames at $480 \times 720$, $c_t = 4$, $c_s = 8$, $C = 16$, $p = 2$. These match the configuration reported for CogVideoX (**O**, `TODO_VERIFY`).
+*Input.* $F = 49$ frames at $480 \times 720$, $c_t = 4$, $c_s = 8$, $C = 16$, $p = 2$. These match the configuration reported for CogVideoX (**O**, verified 2026-11-28: the paper's Fig. 4 states 8×8×4 compression and Table 1 variant B, used for pretraining, has 16 latent channels; `diffusers@509b7658e8d9` defaults are `latent_channels=16`, `temporal_compression_ratio=4`, `sample_frames=49`, `sample_height=480`, `sample_width=720`, transformer `patch_size=2`).
 
 *Steps.*
 - $T = 1 + 48/4 = 13$ latent frames.
@@ -245,15 +249,17 @@ When frames disagree, which stage caused it, and how does extending a clip beyon
 Number of denoiser calls for a long video with overlapping chunks:
 
 $$
-n = 1 + \left\lceil \frac{F_{\text{total}} - F_c}{F_c - F_o} \right\rceil
+n = 1 + \max\!\left(0,\ \left\lceil \frac{F_{\text{total}} - F_c}{F_c - F_o} \right\rceil\right), \qquad 0 \le F_o < F_c,\ F_{\text{total}} \ge 1
 $$
 
 where:
 
 - $F_{\text{total}}$ is the requested number of output frames;
 - $F_c$ is the number of frames produced per call;
-- $F_o$ is the number of overlapping (conditioning) frames shared with the previous call;
+- $F_o$ is the number of overlapping (conditioning) frames shared with the previous call; $F_o < F_c$ so each call adds at least one new frame;
 - $n$ is the number of calls; there are $n - 1$ chunk boundaries.
+
+The $\max(0,\cdot)$ clamp covers requests no longer than one chunk ($F_{\text{total}} \le F_c$): without it, $F_{\text{total}} = 1$, $F_c = 49$, $F_o = 9$ gives $1 + \lceil -48/40 \rceil = 1 + (-1) = 0$ calls, but a nonempty request still needs one call.
 
 A simple drift model for an attribute (position, color, identity embedding) across boundaries:
 
@@ -370,7 +376,7 @@ For images, the linear term usually dominates. For video, $N$ is large enough th
 
 ## 05 Literature & Production Source Map
 
-All arXiv identifiers and reading pointers below were written from memory of the papers and not re-opened in this revision (`TODO_VERIFY`).
+All arXiv identifiers, titles, and first authors below were checked against the arXiv API on 2026-11-28. The CogVideoX and Wan pointers were re-read in the arXiv HTML; the other reading pointers are section-level summaries that were not re-read.
 
 **REFERENCE / BASELINE**
 
@@ -391,15 +397,24 @@ All arXiv identifiers and reading pointers below were written from memory of the
 - [Movie Gen](https://arxiv.org/abs/2410.13720) — Meta (2024), [HunyuanVideo](https://arxiv.org/abs/2412.03603) — Tencent (2024), and [Wan](https://arxiv.org/abs/2503.20314) — Wan team (2025): large open or documented video foundation models. Their quality claims are author-reported on their own benchmarks.
 - OpenAI's [Video generation models as world simulators](https://openai.com/index/video-generation-models-as-world-simulators/) (2024) report states only that Sora is a diffusion transformer over spacetime patches of a compressed video latent. Treat any further internal detail as unknown.
 
+**NEWER WORK, 2025–2026** (abstract-level reading on 2026-11-28; results are author-reported on the authors' own benchmarks and settings):
+
+- **Training on self-generated context.** [Self Forcing](https://arxiv.org/abs/2506.08009) — Huang et al. (June 2025). Trains an autoregressive video diffusion model by rolling it out on its own outputs with KV caching during training, targeting the exposure bias that makes errors compound at chunk boundaries (Lesson GM7.3). Uses a few-step model and stochastic gradient truncation to keep training affordable.
+- **Bounded context for long rollouts.** [FramePack](https://arxiv.org/abs/2504.12626) — Zhang et al. (April 2025). Compresses earlier frames by importance so a fixed context length can hold many frames, and proposes anti-drift sampling (early-established endpoints, adjusted sampling order). A design response to the drift model in Lesson GM7.3, not a removal of it.
+- **Matching noise levels instead of clean context.** [HiAR](https://arxiv.org/abs/2603.08703) — Zou et al. (March 2026). Argues that conditioning each block on context at the *same* noise level, rather than on fully denoised context, limits error propagation; denoises all blocks causally at each step, which also allows pipelined parallel inference. Reports the lowest temporal drift among compared methods on a 20 s VBench setting.
+- **Sparse spatio-temporal attention.** [Sliding Tile Attention](https://arxiv.org/abs/2502.04507) — Zhang et al. (February 2025). Observes that attention in pretrained video DiTs concentrates in local 3D windows and attends tile-by-tile over a sliding 3D window with hardware-aware kernels. The authors report that attention takes 800 of 945 s when generating a 5 s 720p clip with full attention, which is the cost that Lesson GM7.2 and GM7.4 model. This sits between the full and factored patterns of Lesson GM7.2; whether its locality assumption holds for fast motion is a measurement question (**H**).
+
+How these change the lessons: Lesson GM7.3's drift model treats boundary bias $b$ as fixed; the 2025–2026 work above is mostly about reducing $b$ through training (Self Forcing) or context design (FramePack, HiAR). Measure $b$ before and after such a change rather than assuming it is gone.
+
 **CURRENT DEFAULT:** a causal 3D VAE with temporal and spatial compression, a transformer denoiser over spacetime patches, flow-matching or diffusion training, and joint generation of a fixed-length clip; longer clips via overlapping extension.
 
 **LEGACY / INSUFFICIENT:** treating video as independently generated images; quoting resolution and duration without token count; using FVD alone to claim temporal consistency; attributing all flicker to the denoiser.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision; paths `TODO_VERIFY`)
+**PRODUCTION SOURCE TRACE** (`huggingface/diffusers@509b7658e8d99a811050f26ce4ed0a40b65ccfee`, `main`, read 2026-11-28; static reading only, nothing executed)
 
-- `huggingface/diffusers`, `src/diffusers/models/autoencoders/autoencoder_kl_cogvideox.py`: `AutoencoderKLCogVideoX`, its `enable_tiling` options and temporal frame batching in decode (Lessons GM7.1, GM7.3).
-- `huggingface/diffusers`, `src/diffusers/models/transformers/cogvideox_transformer_3d.py`: `CogVideoXTransformer3DModel`, patch embedding and how text and video tokens enter attention (Lessons GM7.1, GM7.2).
-- `huggingface/diffusers`, `src/diffusers/pipelines/cogvideo/pipeline_cogvideox.py`: `CogVideoXPipeline.__call__`, the step loop and guidance batching (Lesson GM7.4).
+- `src/diffusers/models/autoencoders/autoencoder_kl_cogvideox.py`: `AutoencoderKLCogVideoX`, its `enable_tiling` options (`tile_sample_min_height/width`, `tile_overlap_factor_height/width`), and temporal frame batching in `_encode`/`_decode` (`num_sample_frames_batch_size = 8`, `num_latent_frames_batch_size = 2`); the encoder comment expects $1$, $8k$, or $8k+1$ input frames (Lessons GM7.1, GM7.3).
+- `src/diffusers/models/transformers/cogvideox_transformer_3d.py`: `CogVideoXTransformer3DModel`, defaults `patch_size=2`, `sample_frames=49`, `temporal_compression_ratio=4`, and how text and video tokens enter attention (Lessons GM7.1, GM7.2).
+- `src/diffusers/pipelines/cogvideo/pipeline_cogvideox.py`: `CogVideoXPipeline.__call__` (defaults `num_inference_steps=50`, `guidance_scale=6`); latent frames are `(num_frames - 1) // vae_scale_factor_temporal + 1`, and with guidance on, the step loop batches both branches with `torch.cat([latents] * 2)` and splits them with `noise_pred.chunk(2)` (Lesson GM7.4).
 - Scope: one open implementation, not a universal design. Record the commit and the model revision you trace.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -450,8 +465,10 @@ T2, S2 = 1 + 120 // 4, (720 // 16) * (1280 // 16)
 assert (T2, S2, T2 * S2) == (31, 3_600, 111_600)
 assert round(121 * 720 * 1280 * 3 / (31 * 90 * 160 * 16), 1) == 46.8
 # GM7.3: long video
-n = 1 + math.ceil((480 - 49) / (49 - 9))
+calls = lambda Ft, Fc, Fo: 1 + max(0, math.ceil((Ft - Fc) / (Fc - Fo)))
+n = calls(480, 49, 9)
 assert n == 12
+assert calls(1, 49, 9) == 1 and 1 + math.ceil((1 - 49) / 40) == 0   # clamp needed
 assert round(2 * math.sqrt(n - 1), 1) == 6.6
 # GM7.4: sampling cost
 P, L, d, s, g = 5e9, 42, 3072, 50, 2

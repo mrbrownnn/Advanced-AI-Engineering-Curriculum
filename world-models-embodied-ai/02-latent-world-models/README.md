@@ -21,7 +21,10 @@ This module covers why latent dynamics beat pixel prediction for control, the re
 - Searching over actions with a learned model (MPC, CEM, MCTS) belongs to [World Models Module 03](../03-planning/README.md).
 - Pixel-space video generators used as "world simulators" belong to [Generative Media Module 07](../../generative-media/07-video-generation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas are derived in the text, and worked examples are computed by hand and checked in LAB code. Architecture sizes and hyperparameters attributed to PlaNet, DreamerV1–V3, and the `danijar/dreamerv3` code were written from the cited papers but were **not** re-read against a pinned commit or paper version in this revision (`TODO_VERIFY`). Benchmark results are named only as author-reported claims, with no numbers imported.
+**Research status:** satellite 80/20 revision 2026-11-28 (first written 2026-11-26). Formulas are derived in the text, and worked examples are computed by hand and checked in LAB code.
+- Verified on 2026-11-28 against primary sources: the DreamerV2 latent size (arXiv 2010.02193, ar5iv text), the PlaNet deterministic/stochastic ablation (arXiv 1811.04551, §3 and Fig. 2), the DreamerV3 loss weights, free bits, unimix, symexp two-hot bins, return normalization, and horizon (arXiv 2301.04104**v2**, April 2024, HTML text), and the code at `danijar/dreamerv3@e01491fad6434b2245a3b8ca201dd7faedcc458c`.
+- Correction from the first revision: $\beta_{\text{dyn}}$ is 1, not 0.5, in arXiv v2 and in the pinned code. The v1 (January 2023) value was not re-read.
+- Added frontier items from 2025 (Dreamer 4, V-JEPA 2) at abstract level. Benchmark results are named only as author-reported claims, with no numbers imported.
 
 **Module Orientation**
 
@@ -140,7 +143,7 @@ This is a worst-case bound (**D**), not a prediction of actual error, but it exp
 A pixel model must reproduce backgrounds, textures, and lighting at every step, so most of its capacity and loss goes to details the controller ignores. A latent model can be much smaller per step and can be rolled out in large batches cheaply. The trade-off: a latent model trained only to reconstruct may still keep irrelevant detail, and a latent model trained without reconstruction may drop task-relevant detail that reward alone does not reveal ([§05 Frontier](#05-literature--production-source-map)).
 
 **Worked Example (state size and error growth):**
-*Input.* A $64 \times 64 \times 3$ frame at 8 bits per value, versus a DreamerV2-style stochastic state of 32 categorical variables with 32 classes each (**O**, `TODO_VERIFY`).
+*Input.* A $64 \times 64 \times 3$ frame at 8 bits per value, versus a DreamerV2-style stochastic state of 32 categorical variables with 32 classes each (**O**, verified 2026-11-28: DreamerV2 §2, "32 categoricals with 32 classes each … a sparse binary vector of length 1024 with 32 active bits").
 
 *Steps.*
 - Pixel frame: $12{,}288 \times 8 = 98{,}304$ bits.
@@ -200,7 +203,7 @@ where:
 - During training on replay data, the model uses the **posterior**, because the observation is available.
 - During imagination, there is no observation, so the model samples from the **prior**.
 - A KL term pulls the prior toward the posterior, so imagined states look like states the encoder would produce.
-- The deterministic path $h_t$ carries information across many steps without sampling noise. A purely stochastic model must re-sample its memory each step and tends to lose it (**O**, PlaNet ablation, `TODO_VERIFY`).
+- The deterministic path $h_t$ carries information across many steps without sampling noise. A purely stochastic model must re-sample its memory each step and tends to lose it (**O**, verified 2026-11-28: PlaNet §3, "purely stochastic transitions make it difficult for the transition model to reliably remember information for multiple time steps"; Fig. 2 compares RNN, SSM, and RSSM).
 - The stochastic path $z_t$ represents what cannot be predicted: several possible futures from the same history. A purely deterministic model must average them, which blurs predictions.
 
 **Worked Example (KL between categorical posterior and prior):**
@@ -235,7 +238,7 @@ Which loss terms train the world model, and which transforms let one set of hype
 
 **Concepts & Definitions:**
 
-World-model loss with KL balancing in the DreamerV3 form (**O**, `TODO_VERIFY`):
+World-model loss with KL balancing in the DreamerV3 form (**O**, verified 2026-11-28 against arXiv 2301.04104v2 §World model learning and `dreamerv3/rssm.py::RSSM.loss` at the pinned commit):
 
 $$
 \mathcal{L}(\phi) = \mathbb{E}\Big[\sum_t \big(\mathcal{L}_{\text{pred}} + \beta_{\text{dyn}} \mathcal{L}_{\text{dyn}} + \beta_{\text{rep}} \mathcal{L}_{\text{rep}}\big)\Big]
@@ -252,8 +255,9 @@ where:
 - $q_t$ and $p_t$ are the posterior and prior distributions at step $t$;
 - $\mathrm{sg}(\cdot)$ is stop-gradient: that side is treated as a constant;
 - $\mathcal{L}_{\text{dyn}}$ trains only the prior toward the posterior; $\mathcal{L}_{\text{rep}}$ trains only the posterior toward the prior;
-- $\beta_{\text{dyn}} = 0.5$ and $\beta_{\text{rep}} = 0.1$ in the paper, so the prior moves more than the representation;
-- the $\max(1, \cdot)$ is **free bits**: below 1 nat, the term is constant and produces no gradient.
+- $\beta_{\text{pred}} = 1$, $\beta_{\text{dyn}} = 1$, and $\beta_{\text{rep}} = 0.1$ in arXiv v2 (April 2024); the pinned `configs.yaml` has `loss_scales: {dyn: 1.0, rep: 0.1}`. The prior therefore moves ten times harder than the representation;
+- the $\max(1, \cdot)$ is **free bits**: below 1 nat, the term is constant and produces no gradient. In the pinned code the KL is **summed over the stochastic variables** first (`Agg(..., jnp.sum)`), and the 1-nat clip applies to that sum, not to each variable.
+- Both categorical distributions are mixed with 1% uniform (`unimix: 0.01`) so they can never become deterministic; the paper reports this was added to prevent KL spikes.
 
 Two value transforms:
 
@@ -261,7 +265,7 @@ $$
 \mathrm{symlog}(x) = \mathrm{sign}(x)\ln(1 + |x|), \qquad \mathrm{symexp}(x) = \mathrm{sign}(x)(e^{|x|} - 1)
 $$
 
-- **Two-hot encoding:** a scalar target $y$ between bins $b_k \le y < b_{k+1}$ becomes weight $(b_{k+1} - y)/(b_{k+1} - b_k)$ on bin $k$ and the rest on bin $k + 1$. The head is trained with cross-entropy over bins placed in symlog space.
+- **Two-hot encoding:** a scalar target $y$ between bins $b_k \le y < b_{k+1}$ becomes weight $(b_{k+1} - y)/(b_{k+1} - b_k)$ on bin $k$ and the rest on bin $k + 1$. The head is trained with cross-entropy over bins placed evenly in symlog space: the paper defines $B = \mathrm{symexp}([-20, \dots, +20])$, and the pinned `heads.py::symexp_twohot` builds 255 bins from `linspace(-20, 0)` mirrored, then applies `symexp`. The integer bins in the worked example below are for hand arithmetic only.
 - **Return normalization:** advantages are divided by $\max(1, S)$, where $S$ is the range between the 95th and 5th percentiles of recent returns, smoothed with an exponential moving average.
 
 **Mechanism Explanation:**
@@ -323,7 +327,7 @@ where:
 
 - Gradients for the actor come from imagined advantages, not from real rewards. Real data only enters through the world model and the replay starting states.
 - **Model exploitation:** the actor maximizes predicted return, so it is pushed toward states where the model overestimates reward. Imagined return can rise while real return falls.
-- Short horizons ($H$ around 15 in Dreamer, **O**, `TODO_VERIFY`) limit compounding error (Lesson WM2.1), and the critic bootstrap covers rewards beyond the horizon.
+- Short horizons limit compounding error (**O**, verified 2026-11-28: arXiv v2 states a prediction horizon $T = 16$; the pinned config sets `imag_length: 15` imagined steps after the start state, with discount $\gamma = 0.997$ and `lam: 0.95`) (Lesson WM2.1), and the critic bootstrap covers rewards beyond the horizon.
 - The **train ratio** (imagined or replayed steps per real environment step) is a key cost and stability knob: a higher ratio uses data more but overfits the model to the replay buffer.
 
 **Worked Example ($\lambda$-return, $H = 3$):**
@@ -359,25 +363,27 @@ where:
 - [Learning Latent Dynamics for Planning from Pixels (PlaNet)](https://arxiv.org/abs/1811.04551) — Hafner et al. (2019). Reading pointer: the RSSM and the ablation of deterministic-only and stochastic-only variants.
 - [Dream to Control (DreamerV1)](https://arxiv.org/abs/1912.01603) — Hafner et al. (2020). Reading pointer: value gradients through imagined trajectories and $\lambda$-returns.
 - [Mastering Atari with Discrete World Models (DreamerV2)](https://arxiv.org/abs/2010.02193) — Hafner et al. (2021). Reading pointer: categorical latents and KL balancing.
-- [Mastering Diverse Domains through World Models (DreamerV3)](https://arxiv.org/abs/2301.04104) — Hafner et al. (2023). Reading pointer: symlog, two-hot, free bits, return normalization, and fixed hyperparameters across domains. The authors report collecting diamonds in Minecraft from scratch without human data; treat this as an author-reported result scoped to their setup.
+- [Mastering Diverse Domains through World Models (DreamerV3)](https://arxiv.org/abs/2301.04104) — Hafner et al. (2023). Reading pointer: symlog, two-hot, free bits, return normalization, and fixed hyperparameters across domains. The authors report collecting diamonds in Minecraft from scratch without human data; treat this as an author-reported result scoped to their setup. The peer-reviewed version is *Mastering diverse control tasks through world models*, Nature 640:647–653 (2025), doi:10.1038/s41586-025-08744-2. This module's constants were checked against arXiv v2.
 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - Transformer world models over discrete tokens, such as [IRIS](https://arxiv.org/abs/2209.00588) — Micheli et al. (2023), trade recurrent state for attention over tokenized frames.
 - Decoder-free latent models trained through value and reward prediction, such as [TD-MPC2](https://arxiv.org/abs/2310.16828) — Hansen et al. (2024), avoid reconstruction cost but risk dropping task-relevant detail that reward does not expose. They pair the model with planning ([World Models Module 03](../03-planning/README.md)).
+- [Training Agents Inside of Scalable World Models (Dreamer 4)](https://arxiv.org/abs/2509.24527) — Hafner, Yan, and Lillicrap (September 2025). Abstract-level reading. The authors replace the RSSM with an efficient transformer world model trained with a "shortcut forcing" objective, report real-time interactive inference on a single GPU, and learn action conditioning from a small amount of labeled data plus mostly unlabeled video. They report obtaining diamonds in Minecraft purely from offline data, by RL in imagination. Scope: author-reported, one environment; it moves the frontier from online RSSM training toward offline, video-pretrained world models, which raises the model-exploitation stakes of Lesson WM2.4 because no real rollouts correct the model during training.
+- [V-JEPA 2](https://arxiv.org/abs/2506.09985) — Assran et al. (June 2025). Abstract-level reading. A joint-embedding predictive model pretrained without actions on over 1 million hours of internet video, then post-trained as an action-conditioned latent world model (V-JEPA 2-AC) on under 62 hours of unlabeled robot video; the authors report zero-shot pick-and-place on Franka arms by planning toward image goals. It is a decoder-free latent model, the counterpart to the reconstruction trade-off in Lesson WM2.1. Author-reported; planning belongs to [World Models Module 03](../03-planning/README.md).
 - Large video-prediction models presented as world simulators: see [Generative Media Module 07](../../generative-media/07-video-generation/README.md). Visual plausibility is not the same as action-conditioned accuracy.
 
 **CURRENT DEFAULT:** an RSSM-style latent model with categorical stochastic state, KL balancing with free bits, symlog/two-hot heads, short imagination horizons, and real-environment evaluation of every policy checkpoint.
 
 **LEGACY / INSUFFICIENT:** reporting imagined return as performance; long open-loop horizons without error measurement; one shared $\beta$ for both KL directions with no collapse check; reward-scale tuning per environment presented as a general method.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** — `danijar/dreamerv3@e01491fad6434b2245a3b8ca201dd7faedcc458c` (repository HEAD, read 2026-11-28; static reading, nothing executed)
 
 - `danijar/dreamerv3`:
-  - the RSSM class: `img_step` (prior, used in imagination) and `obs_step` (posterior). Its file has moved between releases (`nets.py` in earlier versions, a dedicated RSSM module in later ones) (`TODO_VERIFY`).
-  - the loss definition: dynamics and representation KL terms with free bits, and the reward/continue heads.
-  - the symlog, symexp, and two-hot helpers.
-  - the actor-critic: imagination rollout, $\lambda$-return, and percentile return normalization.
+  - `dreamerv3/rssm.py`, class `RSSM`: `observe` (posterior over replayed data), `imagine` (prior rollout used in imagination), `loss` (dyn/rep KL with `free_nats`), and `_dist` (1% unimix, KL summed over variables). The older method names `img_step`/`obs_step` from earlier releases do not exist at this commit.
+  - `dreamerv3/configs.yaml`: `loss_scales`, `rssm` sizes (`stoch: 32`, `classes: 64` in the default 200M-class config), `imag_length: 15`, `retnorm: {perclo: 5.0, perchi: 95.0, rate: 0.01}`.
+  - `embodied/jax/heads.py::Head.symexp_twohot` and `embodied/jax/outs.py::TwoHot`: the bins and two-hot loss.
+  - `dreamerv3/agent.py`: `imag_loss`, `lambda_return`, and the percentile return normalization.
 - Scope: one reference implementation. Hyperparameters in configs may differ from those printed in the paper; record both.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER

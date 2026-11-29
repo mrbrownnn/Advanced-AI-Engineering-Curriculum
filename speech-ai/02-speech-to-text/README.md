@@ -20,7 +20,10 @@ This module covers the three alignment families (CTC, RNN-T, attention encoder-d
 - Chunked real-time decoding belongs to [Speech Module 04](../04-streaming-speech/README.md).
 - WER, CER, and normalization belong to [Speech Module 05](../05-speech-evaluation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Constants attributed to papers or to the `openai/whisper` code (prefix tokens, 20 ms timestamp resolution, transcribe thresholds) were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Pin and re-check them in the source trace before citing them elsewhere. No benchmark numbers are quoted.
+**Research status:** satellite 80/20 revision, 2026-11-26; audit revision 2026-11-28. Formulas below are derived in the text.
+- Re-read on 2026-11-28 at pinned commits (static reading, nothing executed): `openai/whisper` `86098128c0b4f24f0e2aa2994de830614b474227` (prefix and timestamp tokens, `transcribe()` defaults and guard logic, `compression_ratio`); `pytorch/audio` `efaadd2ab0a31d871c9bb6b05262e302d07d4fe8` (`forced_align`, `rnnt_loss` still exported); `k2-fsa/k2` `527bfa80d45e3eba7f14d8e98d8d6474b6854c62` (pruned RNN-T loss).
+- Frontier items in §05 were read at abstract level on 2026-11-28; their numbers are author-reported.
+- Not re-read: the Whisper paper's section numbering used as reading pointers, and the CTC, RNN-T, Conformer, ECAPA-TDNN, and pyannote papers.
 
 **Module Orientation**
 
@@ -200,7 +203,7 @@ where:
 
 **Mechanism Explanation:**
 
-The prediction network gives RNN-T an internal label model, so labels are no longer independent given the audio. Decoding at frame $t$ uses only frames up to $t$ (with a causal encoder) and labels already emitted, so RNN-T streams without re-decoding. The price is the training memory above; implementations reduce it with pruned or function-merging losses (`TODO_VERIFY` for specific library options).
+The prediction network gives RNN-T an internal label model, so labels are no longer independent given the audio. Decoding at frame $t$ uses only frames up to $t$ (with a causal encoder) and labels already emitted, so RNN-T streams without re-decoding. The price is the training memory above; implementations reduce it. One example is the pruned RNN-T loss (Kuang et al. 2022), which first computes a cheap "simple" joint, uses it to keep only a narrow band of label positions per frame, and evaluates the full joint only inside that band; `k2` exposes it as `get_rnnt_prune_ranges` plus `rnnt_loss_pruned` (**O**, pinned in §05).
 
 **Worked Example (joint memory):**
 *Input.* A 10 s utterance, encoder at 25 frames per second, 60 subword labels, vocabulary 1,024 including blank, fp32.
@@ -235,13 +238,13 @@ How does one encoder-decoder do transcription, translation, language ID, and tim
 **Concepts & Definitions:**
 
 - **Encoder-decoder:** the encoder reads a 30 s log-mel window (1,500 positions, [Speech Module 01](../01-audio-representation/README.md)); the decoder generates text tokens autoregressively with cross-attention to all encoder positions.
-- **Prefix (task) tokens:** the decoder prompt sets the task (**O**, Whisper §2.3, `TODO_VERIFY`):
+- **Prefix (task) tokens:** the decoder prompt sets the task (**O**, `whisper/tokenizer.py` at the pinned commit):
   - `<|startoftranscript|>`;
   - a language token, for example `<|en|>`, or one predicted by the model;
   - a task token: `<|transcribe|>` or `<|translate|>` (translate means "into English");
   - optionally `<|notimestamps|>`.
-  - Previous-window text can be placed before `<|startoftranscript|>` as context.
-- **Timestamp tokens:** special tokens marking times within the window, quantized to 20 ms (**O**, `TODO_VERIFY`).
+  - Previous-window text can be placed before `<|startoftranscript|>` as context, introduced by the `<|startofprev|>` token; the reference decoder keeps at most the last $n_{ctx}/2 - 1$ prompt tokens (**O**, `whisper/decoding.py`).
+- **Timestamp tokens:** special tokens `<|0.00|>` … `<|30.00|>` marking times within the window, quantized to 20 ms; the tokenizer builds exactly 1,501 of them (**O**, `whisper/tokenizer.py`).
 - **Sequential long-form decoding:** decode a 30 s window, move the window start to the last complete timestamp, repeat.
 
 Number of timestamp tokens per window:
@@ -260,12 +263,12 @@ where:
 
 **Mechanism Explanation:**
 
-Because the decoder is a conditional language model, it can produce fluent text the audio does not support: on silence, music, or noise it may emit common phrases, and conditioning on its own previous output can lock it into repetition. The reference `transcribe()` adds guards (**O**, `TODO_VERIFY` all values):
+Because the decoder is a conditional language model, it can produce fluent text the audio does not support: on silence, music, or noise it may emit common phrases, and conditioning on its own previous output can lock it into repetition. The reference `transcribe()` adds guards (**O**, `whisper/transcribe.py` at the pinned commit; defaults shown):
 
-- **Temperature fallback:** decode at temperature 0; if a check fails, retry at 0.2, 0.4, …, 1.0.
-- **Compression-ratio check:** if the gzip/zlib compression ratio of the window's text exceeds 2.4, treat it as repetitive and retry.
-- **Log-probability check:** if the average token log-probability is below −1.0, retry.
-- **No-speech check:** if the no-speech probability exceeds 0.6 and the average log-probability is also below −1.0, mark the window as silent and skip it.
+- **Temperature fallback:** `temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)`; decode at 0 and move to the next temperature while a check fails.
+- **Compression-ratio check:** if the zlib compression ratio of the window's text exceeds `compression_ratio_threshold=2.4`, treat it as repetitive and retry.
+- **Log-probability check:** if the average token log-probability is below `logprob_threshold=-1.0`, retry.
+- **No-speech check:** with `no_speech_threshold=0.6`, a window whose no-speech probability exceeds 0.6 is skipped unless its average log-probability is above −1.0. The same condition also stops the fallback loop, so a likely-silent window is not retried at higher temperatures.
 - **`condition_on_previous_text`:** feeding prior text improves consistency but propagates a hallucination into later windows.
 
 Compression ratio:
@@ -318,10 +321,13 @@ $$
 
 where:
 
-- $T_{\text{ref}}$ is the total reference speech time (overlapped speech counted once per speaker);
-- $T_{\text{miss}}$ is reference speech the system labeled as non-speech;
-- $T_{\text{FA}}$ (false alarm) is system speech where the reference has none;
-- $T_{\text{conf}}$ is speech assigned to the wrong speaker after the optimal one-to-one mapping between system and reference speaker labels.
+- The timeline is cut into segments $s$ of duration $d_s$ wherever any reference or system speaker starts or stops.
+- $N_{\text{ref}}(s)$ and $N_{\text{sys}}(s)$ are the numbers of reference and system speakers active in $s$; $N_{\text{corr}}(s)$ is how many of them match under the speaker mapping in step 1 below.
+- $T_{\text{ref}} = \sum_s d_s\,N_{\text{ref}}(s)$ is total reference speaker-time, so two overlapping speakers count twice.
+- $T_{\text{miss}} = \sum_s d_s \max(0,\,N_{\text{ref}}(s) - N_{\text{sys}}(s))$: reference speaker-time with no system speaker to cover it. This includes the second speaker in an overlap that the system labels with only one speaker.
+- $T_{\text{FA}} = \sum_s d_s \max(0,\,N_{\text{sys}}(s) - N_{\text{ref}}(s))$: system speaker-time beyond the reference count. This includes an extra predicted speaker during reference speech, not only system speech in reference silence.
+- $T_{\text{conf}} = \sum_s d_s \left(\min(N_{\text{ref}}(s), N_{\text{sys}}(s)) - N_{\text{corr}}(s)\right)$: speaker-time attributed to the wrong speaker after the optimal one-to-one mapping between system and reference labels.
+- These are the speaker-count definitions used by NIST-style scoring tools; on a segment with one reference and one system speaker they reduce to the familiar "speech labeled as non-speech", "non-speech labeled as speech", and "wrong speaker".
 
 *Step-by-step reading.*
 
@@ -331,7 +337,7 @@ where:
 
 **Mechanism Explanation:**
 
-Clustering needs a speaker count or a threshold. Too low a threshold splits one speaker into two; too high merges two similar voices. Short turns produce noisy embeddings, so fast back-and-forth dialogue raises confusion even with a good embedding model. Overlap is hard for single-label pipelines: every overlapped second can count as miss for the second speaker.
+Clustering needs a speaker count or a threshold. Too low a threshold splits one speaker into two; too high merges two similar voices. Short turns produce noisy embeddings, so fast back-and-forth dialogue raises confusion even with a good embedding model. Overlap is hard for single-label pipelines: in a segment where two reference speakers talk and the system outputs one, $N_{\text{ref}} - N_{\text{sys}} = 1$, so every overlapped second counts as one second of miss for the second speaker, even though the system labeled the interval as speech.
 
 **Worked Example (DER decomposition):**
 *Input.* A 15-minute meeting with $T_{\text{ref}} = 600$ s of speech. Scoring gives $T_{\text{miss}} = 30$ s, $T_{\text{FA}} = 18$ s, $T_{\text{conf}} = 42$ s.
@@ -342,6 +348,8 @@ Clustering needs a speaker count or a threshold. Too low a threshold splits one 
 - Components: miss 5%, FA 3%, confusion 7%.
 
 *Result.* Confusion is the largest component, so clustering or embeddings, not VAD, is the first place to look.
+
+*Overlap check.* In a 4 s segment, speakers A and B both talk and the system outputs only A (correctly mapped). Then $N_{\text{ref}}=2$, $N_{\text{sys}}=1$, $N_{\text{corr}}=1$: the segment adds 8 s to $T_{\text{ref}}$, 4 s to $T_{\text{miss}}$, and 0 s to $T_{\text{FA}}$ and $T_{\text{conf}}$. On that segment alone DER is $4/8 = 50\%$, although every second was labeled as speech.
 
 **Knowledge Check:** Two systems both report DER 15%. One has 12% miss, the other 12% confusion. Which one would improve if you replaced only the VAD?
 
@@ -368,15 +376,27 @@ Clustering needs a speaker count or a threshold. Too low a threshold splits one 
 
 **WORKLOAD-DEPENDENT**
 
+- [Pruned RNN-T for fast, memory-efficient ASR training](https://arxiv.org/abs/2206.13236) — Kuang et al. (2022): restricts the full joint to a band of label positions chosen from a cheap joint; implemented in `k2` (§05 source trace).
 - [ECAPA-TDNN](https://arxiv.org/abs/2005.07143) — Desplanques et al. (2020): speaker embeddings used in many diarization pipelines.
 - [pyannote.audio](https://arxiv.org/abs/1911.01255) — Bredin et al. (2020): open diarization toolkit; pretrained pipeline versions change behavior, so pin them.
 - The choice between CTC, RNN-T, and attention decoders depends on latency target, streaming need, and available text-only data.
+
+**FRONTIER / NEWER WORK** (abstract-level reading on 2026-11-28; numbers are author-reported and scoped to the authors' data and checkpoints; none is a default)
+
+- [Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio](https://arxiv.org/abs/2501.11378) — Barański et al. (ICASSP 2025). Non-speech inputs trigger a small, recurring set of hallucinated phrases; the authors build a "bag of hallucinations" for text post-filtering. Relevant to Lesson SP2.3 and LAB B: a post-filter complements, but does not replace, VAD gating and the no-speech guard.
+- [Calm-Whisper](https://arxiv.org/abs/2505.12969) — Wang et al. (Interspeech 2025). Head-wise masking of the `large-v3` decoder finds that 3 of 20 self-attention heads account for over 75% of non-speech hallucinations on UrbanSound; fine-tuning only those heads on non-speech data reduces non-speech hallucination by over 80% with under 0.1% WER change on LibriSpeech. Shows the failure is partly localized in the decoder, not only a decoding-heuristics problem.
+- [Whisper-CD](https://arxiv.org/abs/2603.06193) — Ahn et al. (Interspeech 2026). Training-free contrastive decoding for long-form audio: clean-audio logits are contrasted with logits from noise-injected, silent, and time-shifted negatives combined by log-sum-exp. The authors report WER reductions of up to 24.3 points on one long-form benchmark and higher token throughput than beam search. It targets the same three failures as Lesson SP2.3 (silence hallucination, repetition across windows, skipped content) at the cost of extra forward passes per token.
+- [Streaming Sortformer](https://arxiv.org/abs/2507.18446) — Medennikov et al. (Interspeech 2025). End-to-end streaming diarization that outputs speakers in arrival-time order and keeps an arrival-ordered cache of frame embeddings. It replaces the cluster-after-embedding stage of Lesson SP2.4 with a model that predicts per-frame speaker activity, which handles overlap natively; score it with the same DER conventions.
 
 **CURRENT DEFAULT:** for offline batch transcription, an attention encoder-decoder with long-form guards enabled and silence removed by VAD; for low-latency streaming, CTC or RNN-T with a causal or limited-lookahead encoder. Treat both as starting points to measure, not rules.
 
 **LEGACY / INSUFFICIENT:** running long-form audio with all guards off; treating average log-probability as calibrated confidence; reporting DER without collar and overlap settings; CTC spike times used as word boundaries.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (pinned and statically read on 2026-11-28; re-pin before citing a later revision)
+
+- `openai/whisper` at `86098128c0b4f24f0e2aa2994de830614b474227` (commit date 2026-08-31).
+- `pytorch/audio` at `efaadd2ab0a31d871c9bb6b05262e302d07d4fe8` (2026-11-19). The repository README states TorchAudio is in a maintenance phase, with some features removed in 2.9; `forced_align` and `rnnt_loss` are still exported at this commit.
+- `k2-fsa/k2` at `527bfa80d45e3eba7f14d8e98d8d6474b6854c62`: `k2/python/k2/rnnt_loss.py` (`get_rnnt_prune_ranges`, `rnnt_loss_simple`, `rnnt_loss_pruned`).
 
 - `openai/whisper`, file `whisper/transcribe.py`: `transcribe()` — window loop, `seek` update from the last timestamp, temperature fallback, compression-ratio, log-probability, and no-speech checks (Lesson SP2.3).
 - `openai/whisper`, file `whisper/decoding.py`: `DecodingTask` — prompt construction and timestamp rules applied during sampling.
@@ -425,6 +445,14 @@ assert 2 * U + 1 == 11 and U + r == 6 and 50 * (2 * U + 1) == 550
 assert 250 * 61 * 1024 * 4 == 62_464_000                  # RNN-T joint logits, fp32
 assert round(30 / 0.02) + 1 == 1501 and round(2.48 / 0.02) == 124
 assert abs((30 + 18 + 42) / 600 - 0.15) < 1e-12           # DER
+
+def der_segment(d, n_ref, n_sys, n_corr):                   # speaker-count DER terms
+    miss, fa = d * max(0, n_ref - n_sys), d * max(0, n_sys - n_ref)
+    conf = d * (min(n_ref, n_sys) - n_corr)
+    return d * n_ref, miss, fa, conf
+assert der_segment(4, 2, 1, 1) == (8, 4, 0, 0)            # overlap, one speaker output
+assert der_segment(3, 1, 2, 1) == (3, 0, 3, 0)            # extra predicted speaker -> FA
+assert der_segment(5, 1, 1, 0) == (5, 0, 0, 5)            # wrong speaker -> confusion
 
 def compression_ratio(text):
     b = text.encode("utf-8")

@@ -20,7 +20,12 @@ This module covers multimodal hallucination metrics, polling-based probes such a
 - Grounding and document-specific failure modes belong to [Module 05](../05-grounding-documents-ocr/README.md).
 - General evaluation design, judge calibration, and offline–online mismatch belong to core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas and worked examples are derived in the text. Benchmark protocols (POPE sampling splits, MME scoring, MMBench CircularEval, DocVQA ANLS threshold and normalization) are written from the cited papers but were **not** re-read against the papers or a pinned evaluation-harness commit in this revision (`TODO_VERIFY`). No benchmark results are quoted. All confusion matrices and scores below are illustrative.
+**Research status:** satellite 80/20 revision, 2026-11-28 (first written 2026-11-26).
+- Formulas and worked examples are derived in the text. No benchmark results are quoted; all confusion matrices and scores below are illustrative.
+- Verified 2026-11-28 against the papers' arXiv pages and abstracts (search-level reading, not a full re-read): CHAIR definitions and ground-truth sources, POPE's three negative-sampling settings, MME accuracy+, MMBench CircularEval, the ANLS threshold and lower-casing, and MathVista's LLM-based answer extractor.
+- Verified 2026-11-28 by reading code at pinned commits: the POPE task in `lmms-eval` and the CircularEval and answer-extraction path in `VLMEvalKit` (§05 source trace).
+- Added 2025–2026 work on POPE label errors, groundedness-aware document metrics, image-insensitive benchmark accuracy, and perturbation design (§05, abstract-level reading).
+- Still `TODO_VERIFY`: POPE's 50/50 balance is confirmed only through a secondary source (RePOPE); the CHAIR synonym list and MathVista's per-answer-type normalization rules were not opened.
 
 **Module Orientation**
 
@@ -111,7 +116,7 @@ How do we count hallucinated content in free-form output instead of judging capt
 - **Object hallucination:** the output mentions an object that is not in the image.
 - **Attribute binding error:** the object exists but a property is wrong ("red car" when the car is blue), or a property moves to the wrong object.
 - **Relation error:** objects and attributes are right, but the spatial or action relation is wrong ("cup left of laptop" when it is right).
-- **CHAIR** (Caption Hallucination Assessment with Image Relevance), from Rohrbach et al. (2018) (**O**, `TODO_VERIFY`): match mentioned objects against ground-truth object annotations, using a synonym list.
+- **CHAIR** (Caption Hallucination Assessment with Image Relevance), from Rohrbach et al. (2018) (**O**, verified 2026-11-28 against arXiv 1809.02156): map caption words to MSCOCO object categories with a synonym list (for example "player" → "person"), then match them against the image's ground-truth objects. The paper takes ground truth as the union of the MSCOCO segmentation labels **and** the objects named in the reference captions; it reports that using only one of the two sources overstates hallucination. The full synonym list was not opened (`TODO_VERIFY`).
 
 $$
 \text{CHAIR}_i = \frac{|\{\text{hallucinated object mentions}\}|}{|\{\text{all object mentions}\}|},
@@ -122,7 +127,7 @@ $$
 where:
 
 - an *object mention* is a word or phrase in the generated caption that maps to an object category in the annotation vocabulary;
-- a mention is *hallucinated* when its category is not in the image's ground-truth object set;
+- a mention is *hallucinated* when its category is not in the image's ground-truth object set (segmentation labels plus reference-caption objects);
 - $\text{CHAIR}_i$ is measured per mention (instance level) and $\text{CHAIR}_s$ per caption (sentence level).
 
 *Step-by-step reading.*
@@ -167,11 +172,11 @@ How do we test object existence directly, and tell a model that sees from a mode
 
 **Concepts & Definitions:**
 
-- **POPE** (Polling-based Object Probing Evaluation), Li et al. (2023): ask "Is there a ⟨object⟩ in the image?" for objects that are present (answer yes) and absent (answer no), balanced 50/50 (**O**, `TODO_VERIFY`).
-- **Negative sampling settings** (**O**, `TODO_VERIFY`):
-  - *random*: absent objects drawn uniformly;
-  - *popular*: absent objects drawn from the most frequent categories in the dataset;
-  - *adversarial*: absent objects that frequently co-occur with the image's real objects.
+- **POPE** (Polling-based Object Probing Evaluation), Li et al. (2023): ask "Is there a ⟨object⟩ in the image?" for objects that are present (answer yes) and absent (answer no). The released MSCOCO splits are balanced 50/50 (1,500 yes and 1,500 no questions per split, as described by the RePOPE re-annotation; `TODO_VERIFY` against the POPE paper itself).
+- **Negative sampling settings** (**O**, verified 2026-11-28 against arXiv 2305.10355):
+  - *random*: absent objects sampled at random;
+  - *popular*: the most frequent objects in the whole dataset that are absent from the image;
+  - *adversarial*: absent objects ranked by how often they co-occur with the image's ground-truth objects, most frequent first.
 - **Yes-ratio:** the share of all answers that are "yes." On a balanced set, an unbiased model has a yes-ratio near 0.5.
 
 With TP, FP, TN, FN counted on "yes" as the positive class:
@@ -194,6 +199,8 @@ where:
 **Mechanism Explanation:**
 
 Adversarial negatives target the language prior: "Is there a fork?" on a dinner-table image is likely to get "yes" from a model that relies on co-occurrence. The gap between random and adversarial precision is therefore a measure of prior-driven hallucination, not a separate capability. POPE also depends on answer extraction: free-form answers ("I can see a plate but no fork") must be mapped to yes/no by a fixed rule.
+
+POPE labels are not ground truth in a strict sense: they inherit MSCOCO annotations. A 2025 re-annotation (RePOPE, §05) reports more label errors and ambiguous items among the "yes" questions than the "no" questions, and model rankings shift on the corrected labels (author-reported). An FN on a "yes" question can therefore be a label error, not a perception miss. Audit a sample of the items behind each error type before interpreting a precision or recall change.
 
 **Worked Example:**
 *Input.* An illustrative adversarial split with 300 present and 300 absent objects. $TP = 270$, $FN = 30$, $FP = 75$, $TN = 225$.
@@ -230,9 +237,9 @@ Is a 2-point benchmark gain between two VLMs real, and does it measure what the 
 **Concepts & Definitions:**
 
 - **Scoring contract:** prompt template, image preprocessing (resolution, tiling), decoding settings, answer extraction, metric, and aggregation. Two scores are comparable only under the same contract.
-- **MME-style paired yes/no** (**O**, `TODO_VERIFY`): each image has two yes/no questions; besides per-question accuracy, "accuracy+" counts an image only if both answers are right, which penalizes always-yes behavior.
-- **MMBench CircularEval** (**O**, `TODO_VERIFY`): a multiple-choice question with $n$ options is asked $n$ times with the options rotated; the item counts as correct only if all rotations are answered correctly. This removes most of the gain from guessing and from a fixed position preference.
-- **ANLS** (Average Normalized Levenshtein Similarity), used by DocVQA (**O**, `TODO_VERIFY`):
+- **MME-style paired yes/no** (**O**, verified 2026-11-28 against arXiv 2306.13394): each image has two hand-written yes/no questions, one with ground truth "yes" and one with "no". Besides per-question accuracy (chance 50%), "accuracy+" counts an image only if both answers are right (chance 25%), which penalizes always-yes behavior. MME reports a subtask score as accuracy plus accuracy+.
+- **MMBench CircularEval** (**O**, verified 2026-11-28 against arXiv 2307.06281): a multiple-choice question with $n$ options is asked $n$ times with the options circularly shifted; the item counts as correct only if every pass is answered correctly. This removes most of the gain from guessing and from a fixed position preference. The paper notes that passes after the first failure can be skipped, so the extra cost is at most $n$-fold.
+- **ANLS** (Average Normalized Levenshtein Similarity), introduced with ST-VQA and used by DocVQA (**O**, verified 2026-11-28 against the InfographicVQA protocol description and the `anls` reference package; both compare lower-cased strings):
 
 $$
 s(a, g) = \begin{cases} 1 - \text{NL}(a, g) & \text{if } \text{NL}(a, g) < \tau \\ 0 & \text{otherwise} \end{cases},
@@ -242,13 +249,13 @@ $$
 
 where:
 
-- $a$ is the predicted answer string and $g$ one ground-truth answer;
+- $a$ is the predicted answer string and $g$ one ground-truth answer, both lower-cased (and usually whitespace-trimmed) before comparison;
 - $\text{lev}$ is the Levenshtein edit distance (insertions, deletions, substitutions);
 - $|a|$ is string length in characters;
 - $\tau = 0.5$ is the threshold;
 - the question score is the maximum of $s$ over all ground-truth answers, and ANLS is the mean over questions.
 
-- **MathVista-style extraction:** free-form reasoning answers are reduced to a final answer by a rule or an LLM extractor; the extractor is part of the contract (**O**, `TODO_VERIFY`).
+- **MathVista-style extraction** (**O**, verified 2026-11-28 against arXiv 2310.02255): scoring runs in three stages (response generation, answer extraction with an LLM such as GPT-4, then normalization to the answer type and scoring). The official code also offers rule-based extraction. The extractor and its version are part of the contract. The per-answer-type normalization rules were not opened (`TODO_VERIFY`).
 
 *Interval for an accuracy.* For $n$ independent items with accuracy $\hat p$:
 
@@ -260,9 +267,19 @@ $$
 
 where:
 
-- $\text{SE}$ is the standard error; an approximate 95% interval is $\hat p \pm 1.96\,\text{SE}$;
+- $\text{SE}$ is the standard error; an approximate 95% interval is $\hat p \pm 1.96\,\text{SE}$ (the Wald interval);
 - $m$ is the number of questions per image and $\rho$ is the intra-image correlation of correctness;
 - $\text{DE}$ is the design effect and $n_{\text{eff}}$ is the effective sample size to use in place of $n$ when questions share images.
+
+*Boundary-safe interval (Wilson).* The Wald interval collapses when $\hat p$ is 0 or 1: 100 correct out of 100 gives $\text{SE} = 0$ and the interval $[1, 1]$, which claims no uncertainty. Near the boundary, and for small $n$, use the Wilson score interval:
+
+$$
+\frac{\hat p + \frac{z^2}{2n}}{1 + \frac{z^2}{n}}
+\;\pm\;
+\frac{z}{1 + \frac{z^2}{n}}\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}
+$$
+
+where $z = 1.96$ for 95%, and $n$ is the item count (replace it with $n_{\text{eff}}$ when questions cluster by image). An image-level bootstrap does not fix the boundary case either: if every item is correct, every resample is too. Use Wilson with $n_{\text{eff}}$ there.
 
 *Paired comparison (McNemar).* On the same items, let $b$ be items model A gets right and B wrong, and $c$ the reverse:
 
@@ -288,6 +305,7 @@ Rotations, paired questions, and blind baselines all remove credit that does not
 - Model A accuracy 0.825 on 600 POPE questions: $\text{SE} = \sqrt{0.825 \times 0.175 / 600} = 0.0155$, interval $\pm 0.030$.
 - With 6 questions per image and $\rho = 0.2$: $\text{DE} = 2.0$, $n_{\text{eff}} = 300$, $\text{SE} = 0.0219$, interval $\pm 0.043$.
 - Model B on the same items: $b = 40$, $c = 22$. $\chi^2 = 17^2 / 62 = 4.66 > 3.84$, so the difference passes at 5% if items were independent; repeat with an image-level bootstrap before claiming it.
+- A slice where the model gets 100 of 100 independent items right: Wald gives $[1, 1]$. Wilson gives center $1.0192 / 1.0384 = 0.9815$ and half-width $1.8875 \times 0.0098 = 0.0185$, so about $[0.963, 1.000]$: the data are consistent with a true error rate up to about 3.7%.
 
 **Knowledge Check:** Why is ANLS a poor release metric for extracting invoice numbers, even though it suits the DocVQA benchmark?
 
@@ -295,8 +313,8 @@ Rotations, paired questions, and blind baselines all remove credit that does not
 
 **Feedback Contract:**
 - *Expected Evidence*: four scores with intervals, the full scoring contract for each, and a note on which items change status between single-pass and circular scoring.
-- *Common Failure*: comparing a score from a paper with one from your harness under a different prompt or extractor.
-- *Diagnostic Hint*: re-score saved raw outputs with the other extractor before re-running any model.
+- *Common Failure*: comparing a score from a paper with one from your harness under a different prompt or extractor. Another: not knowing what the extractor does when it fails. At the pinned `VLMEvalKit` commit (§05), an answer that neither the rule matcher nor three LLM-extractor retries can map is assigned a **random option**, so unparseable outputs earn chance-level credit that varies between runs.
+- *Diagnostic Hint*: re-score saved raw outputs with the other extractor before re-running any model, and count how many items reached the extractor's fallback path.
 - *Concept to Revisit*: Scoring contract; clustered uncertainty.
 
 **Learning Outcome:** State a benchmark's scoring contract, compute its metric, and report a model difference with a paired, clustered interval.
@@ -310,10 +328,10 @@ When a VLM answers wrongly, is the cause the visual features, the bridge to the 
 
 **Concepts & Definitions:**
 
-- **Blind baseline:** the same questions with a blank image or no image. Its accuracy estimates what the language prior alone can solve.
-- **Image-attributable gain:** accuracy with the image minus blind accuracy.
+- **Blind baseline:** the same questions with a blank image or no image. Its accuracy estimates what the language prior alone can solve, but only in aggregate; which items the prior solves comes from comparing outcomes item by item.
+- **Image-attributable gain:** accuracy with the image minus blind accuracy. On paired items it equals (items right only with the image) minus (items right only blind). Two conditions can have equal accuracy while the image fixes some answers and breaks others, so equal aggregates do not show that the model ignored the image.
 - **Linear probe:** a small classifier trained on frozen vision features (or on projector outputs) to predict the attribute in question. If the probe succeeds and the VLM fails, the information reached that stage but was lost later.
-- **Perturbation test:** crop, mask, or upscale the relevant region and watch whether the answer follows the evidence.
+- **Perturbation test:** crop, mask, or upscale the relevant region and watch whether the answer follows the evidence. One perturbation is rarely enough: a 2026 analysis (§05) argues that identifying which inputs a system uses needs at least as many independent perturbations as inputs, and that a policy that reads nothing still earns a non-zero score that should be reported as a blind bound. A 2026 study also reports that removing a large share of image tokens barely moves accuracy on a widely used hallucination benchmark (author-reported), so an unchanged answer under one mild perturbation is weak evidence of grounding.
 - **Cohen's kappa** for agreement between a judge and humans (or two humans):
 
 $$
@@ -328,11 +346,11 @@ where:
 
 **Mechanism Explanation:**
 
-Localization works stage by stage:
+Localization works stage by stage, on one failing item at a time (or a slice of items compared pairwise, never on aggregate accuracy alone):
 
 ```mermaid
 flowchart LR
-    Q["wrong answer"] --> B{"blind accuracy<br/>≈ full accuracy?"}
+    Q["wrong answer<br/>(one item)"] --> B{"same answer with blank image<br/>and under evidence perturbations?"}
     B -- yes --> LP["language prior dominates:<br/>data / prompt / decoding"]
     B -- no --> V{"probe on vision<br/>features succeeds?"}
     V -- no --> ENC["encoder or resolution<br/>loses the evidence"]
@@ -348,9 +366,11 @@ An LLM judge for multimodal answers adds its own failure modes: position bias be
 
 *Steps.*
 - Image-attributable gain: $0.62 - 0.48 = 0.14$.
-- Blind accuracy minus chance: $0.48 - 0.25 = 0.23$ of the score comes from priors and question wording.
+- Blind accuracy minus chance: $0.48 - 0.25 = 0.23$ of accuracy is reachable without the image, in aggregate.
+- Paired item outcomes on the 100 items (illustrative): right in both conditions 40, right only with the image 22, right only blind 8, wrong in both 30. Check: $40 + 22 = 62$ and $40 + 8 = 48$.
+- The paired view shows the gain is $22 - 8 = 14$ items, and that the image **breaks** 8 answers the prior alone got right. Those 8 items are a failure class of their own (evidence misread or overriding a correct prior), invisible in the aggregate.
 
-*Result.* Most of the score above chance does not need the image. A checkpoint that gains 3 points must show whether the gain is in the image-attributable part.
+*Result.* Much of the score above chance is reachable without the image, but only the paired table says which items. A checkpoint that gains 3 points must show whether the gain is in image-only-correct items or blind-correct items.
 
 **Worked Example (judge agreement, illustrative):**
 *Input.* 100 answers graded correct/incorrect by a human and by an LLM judge. Both "correct": 40; both "incorrect": 35; human correct, judge incorrect: 15; human incorrect, judge correct: 10.
@@ -385,23 +405,35 @@ An LLM judge for multimodal answers adds its own failure modes: position bias be
 - [Evaluating Object Hallucination in Large Vision-Language Models (POPE)](https://arxiv.org/abs/2305.10355) — Li et al. (EMNLP 2023). Reading pointer: polling questions and the random/popular/adversarial negative settings.
 - [MME: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models](https://arxiv.org/abs/2306.13394) — Fu et al. (2023). Reading pointer: paired yes/no questions and accuracy+.
 - [MMBench: Is Your Multi-modal Model an All-around Player?](https://arxiv.org/abs/2307.06281) — Liu et al. (2023). Reading pointer: CircularEval and LLM-based choice extraction.
-- [DocVQA: A Dataset for VQA on Document Images](https://arxiv.org/abs/2007.00398) — Mathew et al. (WACV 2021). Reading pointer: ANLS definition and threshold.
+- [DocVQA: A Dataset for VQA on Document Images](https://arxiv.org/abs/2007.00398) — Mathew et al. (WACV 2021). Reading pointer: ANLS definition and threshold. ANLS was introduced with [Scene Text VQA](https://arxiv.org/abs/1905.13648) — Biten et al. (ICCV 2019).
 - [MathVista](https://arxiv.org/abs/2310.02255) — Lu et al. (ICLR 2024). Reading pointer: answer extraction for free-form math answers.
+- [Are We on the Right Way for Evaluating Large Vision-Language Models? (MMStar)](https://arxiv.org/abs/2403.20330) — Chen et al. (NeurIPS 2024). Design reference for Lesson VL6.4: the authors report that many items in existing benchmarks can be answered without the image, and propose a human-filtered benchmark plus multi-modal gain and leakage metrics (abstract-level reading; metric formulas not opened).
+- [MLLM-as-a-Judge](https://arxiv.org/abs/2402.04788) — Chen et al. (ICML 2024). Reports that multimodal judges agree with humans better on pair comparison than on scoring and batch ranking, and show biases and inconsistent verdicts (abstract-level reading).
 
-**WORKLOAD-DEPENDENT / FRONTIER**
+**WORKLOAD-DEPENDENT / FRONTIER** (2025–2026; each opened on arXiv at abstract level on 2026-11-28; results are author-reported and scoped to the authors' models and data)
 
-- Studies that test whether benchmarks need the image at all, by evaluating with blank or no images, are directly relevant to Lesson VL6.4; use one as a design reference and verify its claims before citing (`TODO_VERIFY`, no specific result claimed).
-- LLM-as-judge for multimodal output is workload-dependent; core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md) covers judge calibration in general.
+- [RePOPE: Impact of Annotation Errors on the POPE Benchmark](https://arxiv.org/abs/2504.15707) — Neuhaus and Hein (April 2025). Re-annotates the POPE images and finds label errors unevenly distributed across subsets; model rankings shift on the revised labels. Bears on Lesson VL6.2: audit labels before reading a POPE delta.
+- [Where is this coming from? Making groundedness count in the evaluation of Document VQA models](https://arxiv.org/abs/2503.19120) — Nourbakhsh et al. (NAACL Findings 2025). Argues that ANLS-style metrics treat hallucinated and grounded answers alike, and proposes a configurable score that accounts for the answer's semantic type and its location in the document, validated against human judgment. Bears on Lesson VL6.3's "ANLS is a poor release metric" point.
+- [Seeing without Looking: Do Vision-Language Benchmarks Really Test Vision?](https://arxiv.org/abs/2605.22903) — Lan et al. (May 2026). Reports that removing a substantial fraction of image tokens degrades a widely used hallucination benchmark only slightly in the open VLMs tested, and that internal support for the correct answer can weaken while the prediction stays the same. Bears on Lesson VL6.4: an unchanged answer is weak evidence of grounding.
+- [One Perturbation Is Not Enough: Identifiability and Blind Baselines for Behavioral AI Evaluation](https://arxiv.org/abs/2609.06190) — Khanbayov et al. (September 2026). Argues that certifying which inputs a system uses needs at least $n$ independent perturbations for $n$ inputs, and derives the non-zero score a policy that reads nothing would earn. Bears on Lesson VL6.4 and LAB B: report the blind bound and use more than one perturbation.
+- LLM-as-judge for multimodal output remains workload-dependent; 2026 benchmarks of multimodal judge bias exist but were not opened in this revision. Core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md) covers judge calibration in general.
 
-**CURRENT DEFAULT:** a pinned scoring contract per benchmark; POPE-style probes with yes-ratio reported; circular or paired scoring for MCQ and yes/no; blind baselines; image-clustered intervals; human-calibrated judges with $\kappa$ by slice.
+**CURRENT DEFAULT:** a pinned scoring contract per benchmark, including the extractor's fallback behavior; POPE-style probes with yes-ratio reported and a label audit on a sample; circular or paired scoring for MCQ and yes/no; blind baselines compared item by item, with more than one evidence perturbation; image-clustered intervals, Wilson intervals near 0 or 1; human-calibrated judges with $\kappa$ by slice.
 
 **LEGACY / INSUFFICIENT:** a single headline score; scores copied from papers into a comparison table; accuracy without yes-ratio; F1 without the always-yes baseline; an LLM judge accepted on raw agreement.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (read 2026-11-28 at the pinned commits below; static reading only, nothing executed)
 
-- `EvolvingLMMs-Lab/lmms-eval`: find the POPE task definition and its metric aggregation, and the MMBench task's handling of option rotation.
-- `open-compass/VLMEvalKit`: find the MMBench CircularEval implementation and the answer-extraction fallback (rule first, LLM extractor second).
-- For each, record: prompt template, how unparseable answers are scored, and how per-item results are aggregated. File and function names differ across versions (`TODO_VERIFY`).
+- `EvolvingLMMs-Lab/lmms-eval@f95f681fb1ce466ea5892393055b4a4b72bdc59c`, `lmms_eval/tasks/pope/`:
+  - Split configs `pope_random.yaml`, `pope_pop.yaml`, `pope_adv.yaml`, plus `pope.yaml` and `pope_full.yaml`.
+  - `utils.py::pope_process_results`: maps the output with `extract_yes_no_answer`, falling back to the lower-cased raw text; an item scores 1 only if that equals the label.
+  - `pope_aggregate_precision` / `pope_aggregate_recall`: count only predictions that are exactly `"yes"` or `"no"`. An unparseable answer on a present object therefore lowers accuracy but drops out of recall's denominator, so accuracy and recall can move in opposite directions when the parse rate changes.
+  - `pope_aggregate_yes_ratio`: share of predictions exactly equal to `"yes"`.
+- `open-compass/VLMEvalKit@68f427dda3424bbc68b77d6982d75d30642a3b5f`, `vlmeval/dataset/utils/multiple_choice.py`:
+  - `mcq_circular_eval`: groups the rotated copies of a question by `g_index = index mod 10^6`.
+  - `prefetch_circular_group` / `eval_circular_group`: rule-based matching (`can_infer`) first; the group scores 0 at the first rotation whose matched option differs from the answer, and 1 only if every rotation matches.
+  - `extract_answer_from_item`: if rule matching fails, asks an LLM extractor up to three times; if that fails too, returns a **random option**. With no extractor model configured it returns `Z` (scored wrong).
+- Scope: these harness versions, not the original benchmark authors' scorers. Record the commit you run; both files have changed across versions.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -415,7 +447,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** adversarial-setting precision is lower than random-setting precision by more than the image-clustered interval, and a "say no when unsure" prompt lowers FP mainly by lowering the yes-ratio, at a recall cost.
 - **Independent Variables:** negative-sampling setting, prompt (default versus cautious), decoding length.
 - **Dependent Variables:** full POPE table, $\text{CHAIR}_i$, $\text{CHAIR}_s$, mentions per caption, unparseable-answer count, image-clustered bootstrap intervals.
-- **Break & Falsify:** change only the answer extractor and re-score saved outputs; show the score shift with no model change.
+- **Break & Falsify:** change only the answer extractor and re-score saved outputs; show the score shift with no model change. Re-score once more with the extractor's fallback disabled and count the items whose credit came from a random or default option.
 - **Alignment:** Lessons VL6.1–VL6.3.
 - **Effort Estimate:** 1.5h.
 
@@ -424,7 +456,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Objective:** build a blind-baseline and perturbation ablation on one benchmark slice, then validate an LLM judge on 100 human-labeled answers.
 - **Pre-Registered Hypothesis:** at least a third of failures on the slice are prior-driven (blind answer equals full answer), and judge–human $\kappa$ is lower on that slice than overall.
 - **Independent Variables:** image condition (full, blank, cropped), judge prompt, answer order for pairwise judging.
-- **Dependent Variables:** image-attributable gain with interval, failure class counts, $\kappa$ by slice, judge position-swap disagreement rate.
+- **Dependent Variables:** image-attributable gain with interval, the paired item table (both right, image-only right, blind-only right, both wrong), failure class counts, $\kappa$ by slice, judge position-swap disagreement rate.
 - **Break & Falsify:** swap answer order for pairwise judging and measure how often the verdict flips; give a text-only judge an item that needs the image.
 - **Alignment:** Lesson VL6.4 and Incident VL6.1.
 - **Effort Estimate:** 1.5h.
@@ -470,8 +502,21 @@ de = 1 + (6 - 1) * 0.2
 assert de == 2.0 and round(math.sqrt(0.825 * 0.175 / (600 / de)), 4) == 0.0219
 b, c = 40, 22
 assert round((abs(b - c) - 1) ** 2 / (b + c), 2) == 4.66
-# VL6.4 blind gain and kappa
+
+def wilson(k, n, z=1.96):
+    p = k / n
+    d = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / d
+    half = z / d * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return center - half, center + half
+
+lo, hi = wilson(100, 100)
+assert round(lo, 3) == 0.963 and math.isclose(hi, 1.0)   # Wald would give [1, 1]
+# VL6.4 blind gain (aggregate and paired) and kappa
 assert math.isclose(0.62 - 0.48, 0.14)
+both, img_only, blind_only, neither = 40, 22, 8, 30
+assert both + img_only + blind_only + neither == 100
+assert (both + img_only, both + blind_only, img_only - blind_only) == (62, 48, 14)
 po, pe = 0.75, 0.55 * 0.50 + 0.45 * 0.50
 assert math.isclose((po - pe) / (1 - pe), 0.5)
 print("OK")
@@ -545,7 +590,7 @@ A VLM score is a pipeline output. Pin the contract, subtract what the language p
 
 ### Cost & Telemetry Hook
 
-- [Lesson 22.1](../../advanced-ai-engineering/22-ai-economics/README.md): evaluation cost includes judge calls and CircularEval's $n$-fold re-asking; budget it per release gate.
+- [Lesson 22.1](../../advanced-ai-engineering/22-ai-economics/README.md): evaluation cost includes judge and extractor calls and CircularEval's up-to-$n$-fold re-asking; budget it per release gate.
 - [Lesson 23.1](../../advanced-ai-engineering/23-observability-reliability/README.md): log yes-ratio, unparseable-answer rate, and output length on production traffic so a bias shift like Incident VL6.1 is visible before user reports.
 
 ## 12 Competency Targets

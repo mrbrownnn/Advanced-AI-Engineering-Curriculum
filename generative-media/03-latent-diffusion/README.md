@@ -24,7 +24,15 @@ This module covers the two-stage architecture, the compute saved by the downsamp
 - Samplers, step counts, and serving an image pipeline belong to [Generative Media Module 06](../06-image-generation/README.md).
 - The CLIP text encoder itself belongs to [VLM Module 02](../../vision-language-models/02-contrastive-learning/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Element counts, attention costs, and the CFG algebra below are derived in the text. Constants attributed to papers or to the `CompVis/latent-diffusion` and `huggingface/diffusers` code (latent scale factor, default guidance scale, conditioning dropout rate, attention placement, file paths) were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Pin and re-check them in the source trace before citing them elsewhere. No benchmark numbers are quoted.
+**Research status:** satellite 80/20 revision, audited 2026-11-28 (first written 2026-11-26). Element counts, attention costs, and the CFG algebra below are derived in the text.
+- *Verified 2026-11-28* against pinned sources (see §05 source trace):
+  - the SD v1 scale factor, attention placement, head count, and CLIP text-encoder settings (`CompVis/stable-diffusion` `configs/stable-diffusion/v1-inference.yaml` and `ldm/modules/encoders/modules.py`);
+  - the latent rescaling rule (`CompVis/latent-diffusion` `ldm/models/diffusion/ddpm.py`, and LDM paper §4.1 and the latent-rescaling note);
+  - the `diffusers` guidance formula, default scale, truncation warning, `guidance_rescale`, and `AutoencoderKL` path and default;
+  - the SDXL VAE `scaling_factor` (Hugging Face model config);
+  - the CFG paper's Eq. 6 and Algorithm 1.
+- *Added 2026-11-28:* 2024–2025 work on the reconstruction–generation trade-off of the latent space and on oversaturation at high guidance (§05 FRONTIER), with one paragraph in Lesson GM3.1 and one sentence in Lesson GM3.4. Abstract-level reading only; FID figures are author-reported on ImageNet class-conditional benchmarks.
+- *Still open:* none of the `TODO_VERIFY` items from the first revision remain. No benchmark numbers from this module's own experiments are quoted.
 
 **Module Orientation**
 
@@ -117,9 +125,12 @@ How much smaller is the latent than the image, and what detail is lost before di
 **Concepts & Definitions:**
 
 - **Autoencoder stage:** an encoder $\mathcal{E}$ maps an image $x \in \mathbb{R}^{H \times W \times 3}$ to a latent $z = \mathcal{E}(x) \in \mathbb{R}^{h \times w \times c}$, and a decoder $\mathcal{D}$ maps it back. It is trained once, with reconstruction, perceptual, and adversarial losses, and then frozen (**O**, LDM paper).
-- **Downsampling factor $f$:** $h = H/f$, $w = W/f$. The LDM paper studies $f \in \{1, 2, 4, 8, 16, 32\}$ and reports that moderate factors balance quality and efficiency (**O**, author-reported; scope to their datasets).
+- **Downsampling factor $f$:** $h = H/f$, $w = W/f$. The LDM paper studies $f \in \{1, 2, 4, 8, 16, 32\}$ ("LDM-$f$", where LDM-1 is pixel space) and reports that moderate factors balance quality and efficiency (**O**, verified 2026-11-28: LDM paper §4.1; author-reported, scope to their datasets).
 - **Regularization:** a small KL penalty toward a standard normal (KL-regularized) or a vector-quantization layer (VQ-regularized) keeps the latent space well-behaved.
-- **Latent scale factor:** the denoiser assumes latents with roughly unit variance. The KL-VAE's raw latents do not have it, so they are multiplied by a constant before diffusion and divided by it before decoding. For Stable Diffusion v1 this constant is $0.18215$ (**O**, `TODO_VERIFY`).
+- **Latent scale factor:** the denoiser assumes latents with roughly unit variance. The KL-VAE's raw latents do not have it, so they are multiplied by a constant before diffusion and divided by it before decoding.
+  - The LDM paper estimates the component-wise variance of the latents from the first training batch and rescales by its inverse square root. With `scale_by_std` enabled, `LatentDiffusion` sets `scale_factor = 1 / z.std()` on the first batch (**O**, verified 2026-11-28).
+  - For Stable Diffusion v1 the stored constant is $0.18215$ (`scale_factor: 0.18215` in `v1-inference.yaml`, and the default `scaling_factor` of `diffusers` `AutoencoderKL`) (**O**, verified 2026-11-28).
+  - The SDXL VAE uses $0.13025$ (**O**, verified 2026-11-28 in the `stabilityai/sdxl-vae` config). The constant belongs to the VAE, not to "latent diffusion" in general.
 
 Element ratio between image and latent:
 
@@ -142,12 +153,21 @@ where:
 
 **Mechanism Explanation:**
 
-Everything the decoder cannot reconstruct is unreachable for the diffusion model: it can only generate latents, and the decoder defines which images those latents mean. Small high-frequency structure (fine text, distant faces, thin lines, dense textures) is where a VAE with $f = 8$ is weakest, so these failures are often a VAE ceiling, not a denoiser problem (**H**, test in LAB A).
+The diffusion model can only produce latents, so its outputs are limited to what the decoder can produce from *some* latent. Keep two limits apart:
+
+1. **Decoder range:** the set of images $\mathcal{D}(z)$ over all latents $z$. Anything outside it is unreachable for generation.
+2. **Encoder loss:** detail that $\mathcal{E}$ discards for a particular image, so $\mathcal{D}(\mathcal{E}(x))$ lacks it.
+
+A round trip $\mathcal{D}(\mathcal{E}(x))$ measures only the second. A failed round trip shows a **reconstruction limitation** for that image; it does not prove the detail is outside the decoder range, because another latent may decode to it.
+- Optimizing a latent directly to match the crop, for example by gradient descent on $z$ against the target pixels, gives an upper bound on what the decoder can reach. If even the optimized latent fails, the decoder range is the likelier limit.
+- Small high-frequency structure (fine text, distant faces, thin lines, dense textures) is where a VAE with $f = 8$ is weakest in round trips. When generation and round trip fail on the same content, suspect the autoencoder before the denoiser (**H**, test in LAB A).
+
+*Reconstruction is not the only goal (2025 evidence).* Raising latent channels $c$ improves round-trip reconstruction but makes the latent harder for the denoiser to learn. Yao et al. (2025) report that higher-dimensional tokenizers need substantially larger diffusion models and more training to reach comparable generation quality. VA-VAE, REPA-E, and RAE (§05) address this by giving the latent space semantic structure, through alignment with a pretrained vision encoder or by using such an encoder directly (**O**, author-reported, abstract-level, ImageNet class-conditional). The choice of $f$ and $c$ is therefore a reconstruction–generation trade-off, not a reconstruction score alone.
 
 **Break cases:**
 - forgetting the scale factor, so the denoiser sees latents about 5.5 times too large (or decoded latents come out washed out);
 - pairing a checkpoint with a VAE from another model family;
-- decoding in fp16 with a VAE that overflows in half precision, producing NaN or black images;
+- decoding in fp16 with a VAE that overflows in half precision, producing NaN or black images (the SDXL VAE config sets `force_upcast: true` so `diffusers` decodes it in fp32; **O**, verified 2026-11-28);
 - tiled decoding at high resolution, which can leave seams at tile borders.
 
 **Worked Example (Stable Diffusion v1 shapes):**
@@ -164,7 +184,7 @@ Everything the decoder cannot reconstruct is unreachable for the diffusion model
 
 *Result.* The "64× reduction" commonly quoted is the spatial-position ratio. The element ratio is 48×, and denoiser cost follows positions and channels as Lesson GM3.2 shows.
 
-**Knowledge Check:** A model's generated hands look wrong at small scale. What measurement separates a VAE ceiling from a denoiser failure?
+**Knowledge Check:** A model's generated hands look wrong at small scale. What measurements separate encoder loss, a decoder-range limit, and a denoiser failure?
 
 **Guided Practice:** Encode and decode (no diffusion) ten images: two with small text, two with small faces, two with fine texture, four ordinary photos. Compute PSNR per image and inspect crops. Repeat once with the scale factor omitted on the decode side.
 
@@ -185,7 +205,7 @@ How much attention work does moving from pixels to latents remove, and where doe
 
 **Concepts & Definitions:**
 
-- **UNet denoiser:** a convolutional encoder–decoder with skip connections. Transformer blocks (self-attention, cross-attention, MLP) are inserted at some resolution levels. In the Stable Diffusion v1 configuration they sit at latent resolutions 64, 32, and 16 (**O**, `TODO_VERIFY`).
+- **UNet denoiser:** a convolutional encoder–decoder with skip connections. Transformer blocks (self-attention, cross-attention, MLP) are inserted at some resolution levels. In the Stable Diffusion v1 configuration they sit at latent resolutions 64, 32, and 16, with 8 heads (**O**, verified 2026-11-28: `attention_resolutions: [4, 2, 1]` relative to the 64×64 input, `channel_mult: [1, 2, 4, 4]`, `num_heads: 8` in `v1-inference.yaml`).
 - **Self-attention cost:** a feature map of $h \times w$ positions is flattened to $n = h \cdot w$ tokens. The score matrix has $n^2$ entries per head.
 
 Score-matrix entries and memory per attention layer:
@@ -246,7 +266,7 @@ How does a text prompt reach every spatial position of the latent, and what part
 
 **Concepts & Definitions:**
 
-- **Text encoder:** Stable Diffusion v1 uses a frozen CLIP ViT-L/14 text encoder with a 77-token context, producing a $77 \times 768$ sequence (**O**, `TODO_VERIFY`).
+- **Text encoder:** Stable Diffusion v1 uses a frozen CLIP ViT-L/14 text encoder with a 77-token context, producing a $77 \times 768$ sequence (**O**, verified 2026-11-28: `FrozenCLIPEmbedder` loads `openai/clip-vit-large-patch14` with `max_length=77`, `truncation=True`, `padding="max_length"`; the UNet's `context_dim` is 768).
 - **Cross-attention:** queries come from the latent feature map, keys and values from the text sequence. Each spatial position computes a weighted mix of token embeddings.
 
 $$
@@ -269,7 +289,7 @@ where:
 
 **Mechanism Explanation:**
 
-The prompt enters only through $C$. Anything the tokenizer truncates is gone, with no error. The padded positions also produce embeddings and receive attention weight, so the padding convention is part of the conditioning contract. The unconditional branch for CFG uses the embedding of an empty (or negative) prompt, which makes that embedding a trained input too.
+The prompt enters only through $C$. Anything the tokenizer truncates is gone without an error. The original CompVis code truncates silently; `diffusers` logs a warning naming the removed text, which is easy to miss in a service log (**O**, verified 2026-11-28). The padded positions also produce embeddings and receive attention weight, so the padding convention is part of the conditioning contract. The unconditional branch for CFG uses the embedding of an empty (or negative) prompt, which makes that embedding a trained input too.
 
 **Break cases:**
 - a long prompt whose last clauses exceed 77 tokens and are dropped;
@@ -306,8 +326,8 @@ How does guidance trade prompt alignment against diversity and image quality, an
 
 **Concepts & Definitions:**
 
-- **Conditioning dropout:** during training, the condition is replaced by the null (empty) condition with some probability, so one network learns both $\epsilon_\theta(z_t, c)$ and $\epsilon_\theta(z_t, \varnothing)$ (**O**, Ho and Salimans).
-- **Guided prediction** (the convention used by `diffusers`, with $w = 1$ meaning no guidance):
+- **Conditioning dropout:** during training, the condition is replaced by the null (empty) condition with probability $p_{\text{uncond}}$, so one network learns both $\epsilon_\theta(z_t, c)$ and $\epsilon_\theta(z_t, \varnothing)$ (**O**, verified 2026-11-28: Ho and Salimans, Algorithm 1).
+- **Guided prediction** (the convention used by `diffusers`, with $w = 1$ meaning no guidance; **O**, verified 2026-11-28: `noise_pred_uncond + guidance_scale * (noise_pred_text - noise_pred_uncond)`, default `guidance_scale = 7.5`):
 
 $$
 \tilde{\epsilon} = \epsilon_\theta(z_t, \varnothing) + w \left( \epsilon_\theta(z_t, c) - \epsilon_\theta(z_t, \varnothing) \right)
@@ -324,12 +344,16 @@ where:
 
 1. $w = 0$: the unconditional prediction. $w = 1$: the plain conditional prediction.
 2. $w > 1$: start from the unconditional prediction and move **past** the conditional one along the difference vector. This is extrapolation, not interpolation.
-3. The paper writes the same rule as $(1 + w')\,\epsilon_\theta(z_t, c) - w'\,\epsilon_\theta(z_t, \varnothing)$; the two forms match when $w = 1 + w'$. A "guidance 7.5" in one tool can mean "6.5" in another.
-4. Each step needs both predictions, so CFG doubles denoiser evaluations (usually run as one batch of 2).
+3. The paper writes the same rule as $(1 + w')\,\epsilon_\theta(z_t, c) - w'\,\epsilon_\theta(z_t, \varnothing)$ (Eq. 6); the two forms match when $w = 1 + w'$. A "guidance 7.5" in one tool can mean "6.5" in another.
+4. Each step needs both predictions, so CFG doubles denoiser evaluations (usually run as one batch of 2). `diffusers` enables the unconditional branch only when `guidance_scale > 1`, so $w \le 1$ runs one evaluation per step (**O**, verified 2026-11-28).
 
 **Mechanism Explanation:**
 
-Extrapolating the noise prediction pushes the implied clean latent toward regions the conditional model scores highly. Too far, and the implied clean latent leaves the range the VAE decoder was trained on: colors oversaturate, contrast burns in, and samples from different seeds look alike. Mitigations include lower scales, dynamic thresholding of the predicted clean sample (Imagen), and rescaling the guided prediction's standard deviation toward the conditional one (**O**, Lin et al. 2023; `TODO_VERIFY` for the `diffusers` `guidance_rescale` parameter).
+Extrapolating the noise prediction pushes the implied clean latent toward regions the conditional model scores highly. Too far, and the implied clean latent leaves the range the VAE decoder was trained on: colors oversaturate, contrast burns in, and samples from different seeds look alike. Mitigations include:
+- lower scales;
+- dynamic thresholding of the predicted clean sample (Imagen);
+- rescaling the guided prediction's standard deviation toward the conditional one (Lin et al. 2023, §3.4). `diffusers` exposes this as `guidance_rescale`, default 0.0, which blends the rescaled and plain guided predictions (**O**, verified 2026-11-28: `rescale_noise_cfg`);
+- adaptive projected guidance (APG): split the guidance update into components parallel and orthogonal to the conditional prediction, and down-weight the parallel one, which the authors find drives oversaturation (**O**, Sadat et al. 2024/ICLR 2025, author-reported, abstract-level).
 
 **Worked Example (scalar CFG and cost):**
 *Input.* One latent element with $\epsilon_\theta(z_t, \varnothing) = 0.2$ and $\epsilon_\theta(z_t, c) = 0.5$; 30 sampling steps.
@@ -368,21 +392,42 @@ Extrapolating the noise prediction pushes the implied clean latent toward region
 
 - [Photorealistic Text-to-Image Diffusion Models with Deep Language Understanding (Imagen)](https://arxiv.org/abs/2205.11487) — Saharia et al. (2022). Dynamic thresholding for high guidance; pixel-space cascade rather than latent diffusion.
 - [Common Diffusion Noise Schedules and Sample Steps are Flawed](https://arxiv.org/abs/2305.08891) — Lin et al. (2023). Guidance rescale to reduce overexposure. Author-reported improvements; scope to their setup.
-- [SDXL](https://arxiv.org/abs/2307.01952) — Podell et al. (2023). A larger latent UNet with two text encoders; its VAE uses a different scale factor from SD v1 (`TODO_VERIFY`).
+- [SDXL](https://arxiv.org/abs/2307.01952) — Podell et al. (2023). A larger latent UNet with two text encoders; its VAE uses scale factor 0.13025 instead of SD v1's 0.18215 (**O**, verified 2026-11-28 in the released VAE config).
 
-**CURRENT DEFAULT:** a pinned checkpoint, VAE, and scale factor taken together from the same release; memory-efficient attention; CFG batched with the unconditional branch; the guidance convention written down next to the scale.
+**FRONTIER / NEWER WORK** (abstract-level reading on 2026-11-28; FID values are author-reported on ImageNet class-conditional generation, not text-to-image; none is a universal default):
+
+- [Reconstruction vs. Generation: Taming Optimization Dilemma in Latent Diffusion Models (VA-VAE)](https://arxiv.org/abs/2501.01423) — Yao, Yang, and Wang (January 2025).
+  - Finding: raising the tokenizer's per-token dimension improves reconstruction but needs much larger diffusion models and longer training for comparable generation.
+  - Method: align the VAE latent space with a pretrained vision foundation model during tokenizer training.
+  - Author-reported: FID 1.35 on ImageNet 256×256 with their LightningDiT, and over 21× faster convergence than the original DiT.
+- [REPA-E: Unlocking VAE for End-to-End Tuning with Latent Diffusion Transformers](https://arxiv.org/abs/2504.10483) — Leng et al. (April 2025).
+  - Finding: training the VAE and diffusion model jointly with the plain diffusion loss is ineffective and can degrade results; a representation-alignment loss makes joint tuning work.
+  - Author-reported: over 17× and 45× faster training than REPA and vanilla recipes, and FID 1.12 (with CFG) and 1.69 (without) on ImageNet 256×256.
+- [Diffusion Transformers with Representation Autoencoders (RAE)](https://arxiv.org/abs/2510.11690) — Zheng, Ma, Tong, and Xie (October 2025).
+  - Method: replace the VAE encoder with a frozen pretrained representation encoder (for example DINO, SigLIP, MAE) plus a trained decoder; adapt the DiT to the resulting high-dimensional latents.
+  - Author-reported: FID 1.51 at 256×256 without guidance and 1.13 at 256×256 and 512×512 with guidance. The authors argue RAE should become the default for DiT training; treat this as a claim to test, not an established default.
+- [Eliminating Oversaturation and Artifacts of High Guidance Scales in Diffusion Models (APG)](https://arxiv.org/abs/2410.02416) — Sadat, Hilliges, and Weber (October 2024; ICLR 2025). Decomposes the CFG update and down-weights the component parallel to the conditional prediction; author-reported lower saturation at high guidance with practically no extra compute. See Lesson GM3.4.
+
+**CURRENT DEFAULT:** a pinned checkpoint, VAE, and scale factor taken together from the same release; memory-efficient attention; CFG batched with the unconditional branch; the guidance convention written down next to the scale. The 2025 work above changes how new latent spaces are *designed*; it does not change how an existing checkpoint must be served.
 
 **LEGACY / INSUFFICIENT:** "64× fewer elements" without stating channels; swapping VAEs by file name; quoting a guidance scale without its convention; ignoring tokenizer truncation.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28; nothing was executed)
 
-- `CompVis/latent-diffusion`:
-  - `ldm/models/diffusion/ddpm.py`, class `LatentDiffusion`: `scale_factor`, first-stage encode/decode, conditioning hooks.
-  - `ldm/modules/attention.py`: `CrossAttention` and `SpatialTransformer` (Lesson GM3.3).
-- `huggingface/diffusers`:
-  - `src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py`, `StableDiffusionPipeline.__call__`: prompt encoding with truncation, the CFG batch and combination, `guidance_rescale`, and decoding with `vae.config.scaling_factor`.
-  - `AutoencoderKL` (its file path has moved between releases; `TODO_VERIFY`).
-- Scope: reference implementations. Other runtimes may fuse or reorder steps and must be checked separately.
+- `CompVis/latent-diffusion` @ `a506df5756472e2ebaf9078affdde2c4f1502cd4`:
+  - `ldm/models/diffusion/ddpm.py`, class `LatentDiffusion`: the `scale_factor` buffer and the `scale_by_std` path that sets it to `1 / z.std()` on the first batch; `get_first_stage_encoding` multiplies by `scale_factor`; `decode_first_stage` divides by it.
+  - `ldm/modules/attention.py`: `CrossAttention`, `BasicTransformerBlock`, and `SpatialTransformer` (Lesson GM3.3).
+- `CompVis/stable-diffusion` @ `21f890f9da3cfbeaba8e2ac3c425ee9e998d5229`:
+  - `configs/stable-diffusion/v1-inference.yaml`: `scale_factor: 0.18215`, `attention_resolutions: [4, 2, 1]`, `num_heads: 8`, `context_dim: 768`, VAE `z_channels: 4`.
+  - `ldm/modules/encoders/modules.py`, `FrozenCLIPEmbedder`: `openai/clip-vit-large-patch14`, `max_length=77`, truncation and padding to max length.
+- `huggingface/diffusers` @ `509b7658e8d99a811050f26ce4ed0a40b65ccfee` (main branch, not a release):
+  - `src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py`:
+    - `encode_prompt`: truncation to `tokenizer.model_max_length` with a logged warning;
+    - `__call__`: the CFG batch `torch.cat([latents] * 2)`, the guidance combination, and `rescale_noise_cfg` when `guidance_rescale > 0`;
+    - `do_classifier_free_guidance`: true only when `guidance_scale > 1`;
+    - decoding divides latents by `vae.config.scaling_factor`.
+  - `src/diffusers/models/autoencoders/autoencoder_kl.py`, `AutoencoderKL`: `scaling_factor` defaults to 0.18215.
+- Scope: reference implementations at these commits. Other runtimes may fuse or reorder steps and must be checked separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -396,7 +441,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** round-trip error concentrates in small text, small faces, and fine texture, and at least one "generation defect" seen in later labs is already present in the VAE round trip.
 - **Independent Variables:** content type, resolution (512 and 1024), VAE precision (fp32, fp16), full versus tiled decoding.
 - **Dependent Variables:** PSNR on full image and on region-of-interest crops, a perceptual metric if available (for example LPIPS), decode time, and peak memory.
-- **Break & Falsify:** omit the scale factor; decode with another model family's VAE; decode in fp16; force small tiles to expose seams.
+- **Break & Falsify:** omit the scale factor; decode with another model family's VAE; decode in fp16; force small tiles to expose seams. For the worst crop, optimize a latent directly against the target pixels: if it recovers the detail, the round-trip failure was encoder loss, not a decoder-range limit (Lesson GM3.1).
 - **Alignment:** Lessons GM3.1–GM3.2 and Incident GM3.1.
 - **Effort Estimate:** 1.5h.
 
@@ -420,6 +465,7 @@ f, c = 8, 4
 assert 3 * f**2 // c == 48                                      # rho = 3 f^2 / c
 assert 128 * 128 * 4 == 65_536                                  # 1024x1024 latent
 assert round(1 / 0.18215, 2) == 5.49                            # raw latent std
+assert round(1 / 0.13025, 2) == 7.68                            # SDXL VAE raw latent std
 n_pix, n_lat = 512 * 512, 64 * 64
 assert (n_pix**2) // (n_lat**2) == 4_096 == f**4                 # attention ratio
 assert 2 * 8 * n_lat**2 * 2 == 536_870_912                      # naive scores, B=2, 8 heads, fp16

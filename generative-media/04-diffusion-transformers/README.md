@@ -21,7 +21,12 @@ This module covers patchification, conditioning by adaLN-Zero versus cross-atten
 - Flow-matching training targets used by recent transformer generators belong to [Generative Media Module 05](../05-flow-matching/README.md).
 - Spatio-temporal tokens for video belong to [Generative Media Module 07](../07-video-generation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. FLOP and parameter formulas are derived in the text. Architecture constants attributed to the DiT paper or the `facebookresearch/DiT` code (DiT-XL/2 depth, width, heads, parameter count, the paper's Gflops convention) were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). All latency and throughput figures are illustrative unless you measure them.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first revision 2026-11-26). FLOP and parameter formulas are derived in the text.
+- *Verified 2026-11-28* against `facebookresearch/DiT` at commit `ed81ce2229091fd4ecc9a223645f95cf379d582b` (`models.py`, `sample.py`, `README.md`): the DiT-XL configuration ($L=28$, $d=1{,}152$, 16 heads), adaLN-Zero initialization, the frozen sin-cos position embedding, the learned-variance output, the batched guidance pass, the released checkpoints (XL/2 at 256 and 512 px only), and the authors' Gflops figures. The exact parameter count is now derived from the code.
+- *Resolved:* the paper's "Gflops" counts multiply-accumulates. Three published figures match half of this module's FLOP formula to within about 1% (Lesson GM4.3).
+- *Added:* 2025–2026 work on latent spaces and decoupled DiT heads (§05), each read at abstract level on arXiv.
+- *Still `TODO_VERIFY`:* the "675 M" total as printed in the paper's tables (seen only in a search snippet) and diffusers class names.
+- All latency and throughput figures are illustrative unless you measure them.
 
 **Module Orientation**
 
@@ -31,7 +36,7 @@ This module covers patchification, conditioning by adaLN-Zero versus cross-atten
   - implement a DiT block with adaLN-Zero and verify it is the identity at initialization;
   - profile a pretrained DiT across resolution, patch size, steps, and guidance;
   - break the cost model at high resolution.
-- **Environment:** Python 3.10+, PyTorch, CPU for LAB A, one GPU (or Colab GPU) for LAB B. A pretrained class-conditional DiT checkpoint and its VAE.
+- **Environment:** Python 3.10+, PyTorch, CPU for LAB A, one GPU (or Colab GPU) for LAB B. The released `DiT-XL-2-256x256.pt` and `DiT-XL-2-512x512.pt` checkpoints with the SD VAE that `sample.py` loads.
 - **Evidence rule:** separate source observations (**O**), derivations (**D**), and hypotheses that need measurement (**H**).
 - **If You Only Have One Week**: Lessons GM4.1 and GM4.3. Token count and the FLOP model explain most of what changes when a DiT is scaled or served at a new resolution.
 
@@ -111,7 +116,8 @@ How many tokens does a DiT process for a given image, and what does the patch si
 
 - **Latent grid:** the VAE encoder output, $H \times W \times C$. A VAE with downsampling factor $f$ maps an $R \times R$ image to $R/f \times R/f$. With the common $f=8$, $C=4$ VAE, a 256 px image becomes $32 \times 32 \times 4$ (**O**, see Module 03).
 - **Patchify:** cut the grid into non-overlapping $p \times p$ patches, flatten each to a vector of length $p^2 C$, and project it linearly to width $d$.
-- **Unpatchify:** the inverse at the output; the final linear layer emits $p^2 C$ values per token (or $2p^2C$ when the model also predicts a variance).
+- **Unpatchify:** the inverse at the output; the final linear layer emits $p^2 C$ values per token (or $2p^2C$ when the model also predicts a variance, which the reference DiT does by default with `learn_sigma=True`; **O**, `models.py` at the pinned commit).
+- **Position embedding:** the reference DiT adds a fixed 2-D sin-cos embedding built for one grid of $(H/p) \times (W/p)$ tokens and frozen during training (**O**). A checkpoint is therefore tied to one latent grid and one patch size: running it at another resolution requires rebuilding the embedding, and quality there has not been validated.
 
 Token count:
 
@@ -135,7 +141,9 @@ where:
 
 **Mechanism Explanation:**
 
-A U-Net reduces spatial size internally, so most of its compute runs on downsampled maps. A DiT keeps all $N$ tokens at full width through every block. Smaller patches give finer spatial detail per token at quadratic token cost; this is why DiT names encode the patch size (for example `XL/2` means the XL configuration with $p=2$) (**O**).
+A U-Net reduces spatial size internally, so most of its compute runs on downsampled maps. A DiT keeps all $N$ tokens at full width through every block. Smaller patches give finer spatial detail per token at quadratic token cost; this is why DiT names encode the patch size (for example `XL/2` means the XL configuration with $p=2$; **O**, the `DiT_XL_2`/`DiT_XL_4`/`DiT_XL_8` registry in `models.py`).
+
+Token count can also be cut upstream instead of by a larger $p$. A VAE with $f = 32$ instead of 8 gives 16 times fewer tokens at the same $p$; SANA pairs such a deep-compression autoencoder with linear attention to reach high resolutions (**O**, author-reported, abstract-level; see §05).
 
 **Worked Example (token counts):**
 *Input.* $f = 8$, $C = 4$.
@@ -169,7 +177,7 @@ How does a DiT inject the timestep and the class or text condition, and what doe
 
 **Concepts & Definitions:**
 
-- **Conditioning vector $c$:** in class-conditional DiT, the sum of a timestep embedding and a class embedding (**O**).
+- **Conditioning vector $c$:** in class-conditional DiT, the sum of a timestep embedding and a class embedding, `c = t + y` in `DiT.forward` (**O**, pinned commit). The class table has 1,001 rows: one extra "null" class used for classifier-free guidance.
 - **adaLN (adaptive layer norm):** instead of learned constant scale and shift, a small MLP regresses them from $c$. The modulated norm is $\mathrm{LN}(x)\,(1 + \gamma) + \beta$.
 - **adaLN-Zero:** each block also regresses a gate $\alpha$ for the attention branch and for the MLP branch, and the regressing layer is initialized to zero (**O**, DiT §3.2).
 - **Cross-attention conditioning:** block tokens attend to a separate sequence of condition tokens (for example text-encoder outputs).
@@ -204,13 +212,19 @@ where:
 adaLN can only express a global, per-channel modulation: it cannot point at a specific word or region. That suits a timestep and a class label. Rich text prompts need token-level interaction, which is why text-to-image transformers add cross-attention or joint attention over text and image tokens (see [Module 06](../06-image-generation/README.md)). In those models adaLN still typically carries the timestep and a pooled text summary.
 
 **Worked Example (adaLN parameter cost):**
-*Input.* Width $d = 1{,}152$, depth $L = 28$ (DiT-XL configuration, **O**, `TODO_VERIFY`).
+*Input.* Width $d = 1{,}152$, depth $L = 28$ (DiT-XL configuration; **O**, `DiT_XL_2` in `models.py` at the pinned commit).
 
 *Steps.*
 - Per block, $W_c$ and $b_c$: $6d^2 + 6d = 7{,}962{,}624 + 6{,}912 = 7{,}969{,}536$ parameters.
 - Over 28 blocks: $223{,}147{,}008$, about 223 M.
-- Attention plus MLP (4× expansion) per block: $4d^2 + 8d^2 = 12d^2 = 15{,}925{,}248$; over 28 blocks about 446 M.
-- Sum: about 669 M, close to the roughly 675 M reported for DiT-XL/2; the gap is embeddings, biases, and the final layer (**D**; reported total `TODO_VERIFY`).
+- Attention plus MLP (4× expansion) per block: $4d^2 + 8d^2 = 12d^2 = 15{,}925{,}248$ weights; over 28 blocks about 446 M.
+- With all biases, one block is $18d^2 + 15d = 23{,}905{,}152$; 28 blocks give $669{,}344{,}256$.
+- Outside the blocks (XL/2, 256 px, `learn_sigma=True`):
+  - patch embedding: $p^2Cd + d = 19{,}584$;
+  - timestep MLP ($256 \to d \to d$): $1{,}624{,}320$;
+  - class table ($1{,}001 \times d$): $1{,}153{,}152$;
+  - final layer (adaLN $2d^2 + 2d$ plus linear $d \cdot 2p^2C + 2p^2C$): $2{,}693{,}408$.
+- Trainable total: $674{,}834{,}720$. The frozen position embedding ($256 \times d = 294{,}912$) is also registered as a parameter, so `sum(p.numel() for p in model.parameters())` gives $675{,}129{,}632$ (**D** from the pinned code). This matches the "675 M" commonly quoted for DiT-XL/2 (paper table value `TODO_VERIFY`).
 
 *Result.* adaLN-Zero is about one third of the weights, yet its FLOPs are negligible because it runs once per sample, not once per token.
 
@@ -251,7 +265,7 @@ where:
 - $L$ is the number of blocks, $d$ the width, $N$ the token count;
 - $F_{\text{img}}$ is the denoiser FLOPs to generate one image (VAE decode excluded);
 - $S$ is the number of sampling steps;
-- $g$ is the number of forward passes per step: 2 with classifier-free guidance (conditional and unconditional), 1 without.
+- $g$ is the number of guidance branches per step: 2 with classifier-free guidance (conditional and unconditional), 1 without. The reference sampler evaluates both branches as one forward call on a doubled batch (`forward_with_cfg`, **O**), so $g = 2$ doubles FLOPs but not the number of calls.
 
 *Step-by-step reading.*
 
@@ -272,12 +286,13 @@ At batch 1, a weight matrix of $d^2$ parameters in 16-bit precision is $2d^2$ by
   - Linear per block: $24 \times 256 \times 1{,}152^2 = 8.154$ GFLOP.
   - Attention per block: $4 \times 256^2 \times 1{,}152 = 0.302$ GFLOP; ratio $256 / 6{,}912 = 3.7\%$.
   - $F_{\text{fwd}} = 28 \times 8.456 = 236.8$ GFLOP.
-  - The DiT paper reports about 119 Gflops for XL/2, half our figure, which suggests it counts multiply-accumulates (**D**; convention `TODO_VERIFY`).
 - 512 px, $N = 1{,}024$: attention ratio $14.8\%$; $F_{\text{fwd}} = 1.049$ TFLOP.
 - 1024 px, $N = 4{,}096$: attention ratio $59.3\%$; $F_{\text{fwd}} = 5.818$ TFLOP.
 - Per image at 256 px with $S = 250$ and guidance ($g=2$): $500 \times 236.8$ GFLOP $= 118.4$ TFLOP.
 
-*Result.* From 512 to 1024 px, tokens grow 4× but forward FLOPs grow $5.818 / 1.049 = 5.55$×, because attention is no longer negligible.
+*Result.* From 512 to 1024 px, tokens grow 4× but forward FLOPs grow $5.818 / 1.049 = 5.55$×, because attention is no longer negligible. The 1024 px row is a FLOP calculation only: no released DiT-XL/2 checkpoint runs at that grid (LAB B).
+
+*Reconciling with the paper's "Gflops".* The DiT authors' README lists 119 Gflops for XL/2 at 256 px and 525 at 512 px (**O**, pinned commit). Half of this module's formula gives $118.4$ and $524.3$, and for XL/4 at 256 px ($N = 64$) $28.8$, against 29.1 in the paper's Table 1 (seen via search snippet). All three agree within about 1%, so the paper's unit is one multiply-accumulate per "flop" (**D**). The small remainder is the embedding, adaLN, and final-layer work this formula ignores. Always halve or double explicitly when comparing to that table.
 
 *Memory note.* An unfused attention kernel materializes $N^2$ scores per head. At $N = 4{,}096$ in 16-bit precision that is 32 MiB per head, 512 MiB per block for 16 heads, per sample. Fused attention avoids storing it (core Module 05).
 
@@ -302,7 +317,7 @@ When a paper says a bigger DiT is better, was it bigger in parameters, in comput
 
 **Concepts & Definitions:**
 
-- **Forward compute (Gflops) as the scaling axis:** the DiT paper varies both model size (S, B, L, XL) and patch size, and reports that sample quality (FID) tracks forward Gflops closely, while parameter count alone does not (**O**, author-reported).
+- **Forward compute (Gflops) as the scaling axis:** the DiT paper varies both model size (S, B, L, XL) and patch size, and reports that sample quality (FID) tracks forward Gflops closely, while parameter count alone does not (**O**, author-reported; abstract re-read 2026-11-28: higher Gflops "through increased transformer depth/width or increased number of input tokens" consistently lowered FID).
 - **Training compute:** forward compute times training steps times batch size (times about 3 for forward plus backward).
 - **Sampling compute:** $F_{\text{img}}$ from Lesson GM4.3; a model that is better per forward pass may still lose at matched sampling cost.
 - **Matched comparison:** two models compared at equal training compute and equal sampling budget, on the same latent space, metric, and evaluation protocol.
@@ -347,20 +362,45 @@ Transformers give a uniform knob: width, depth, and token count change compute i
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - [Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (SD3, MM-DiT)](https://arxiv.org/abs/2403.03206) — Esser et al. (2024). Joint text–image attention and scaling studies; author-reported on their evaluations.
-- Diffusion-transformer scaling-law studies (for example Liang et al., 2024, arXiv 2410.08184, `TODO_VERIFY`) fit loss against training compute. Treat fitted exponents as specific to their data, latent space, and objective.
+- [Scaling Laws For Diffusion Transformers](https://arxiv.org/abs/2410.08184) — Liang, He, Yang, Dai (v1 October 2024, v2 March 2026).
+  - Fits pretraining loss as a power law in compute over $10^{17}$–$6\times10^{18}$ FLOPs.
+  - Uses the fit to predict text-to-image loss for a 1 B model at $10^{21}$ FLOPs, and reports that the loss trend matches FID.
+  - Abstract-level reading 2026-11-28; author-reported. Treat fitted exponents as specific to their data, latent space, and objective.
 - Reusing features across adjacent denoising steps and step distillation are active ways to cut sampling cost; they are out of scope here and do not change the per-forward cost model.
 
-**CURRENT DEFAULT:** a transformer denoiser over VAE latents with $p = 2$, adaLN for timestep conditioning, cross-attention or joint attention for text, fused attention kernels, and cost reported per image at a stated step count and guidance setting.
+**FRONTIER / NEWER WORK (2025–2026)** (abstract-level readings on arXiv, 2026-11-28; all results author-reported on ImageNet class-conditional generation unless stated; none changes this module's per-forward cost model, but all change which latent space and head a "DiT" means):
+
+- [Reconstruction vs. Generation: Taming Optimization Dilemma in Latent Diffusion Models (VA-VAE, LightningDiT)](https://arxiv.org/abs/2501.01423) — Yao, Yang, Wang (January 2025, v3 March 2025).
+  - Higher per-token latent dimension improves reconstruction but makes DiT training harder.
+  - Their fix aligns the tokenizer's latent space with a pretrained vision foundation model.
+  - They report FID 1.35 at 256 px and FID 2.11 after 64 epochs, an over-21× convergence speed-up versus the original DiT.
+- [DDT: Decoupled Diffusion Transformer](https://arxiv.org/abs/2504.05741) — Wang, Tian, Huang, Wang (April 2025).
+  - Splits the denoiser into a condition encoder for low-frequency semantics and a separate velocity decoder.
+  - They report FID 1.31 at 256 px and 1.28 at 512 px for DDT-XL/2, with about 4× faster training convergence.
+  - A decoupled design changes where FLOPs sit inside the $L$ blocks, so recount $F_{\text{fwd}}$ per component.
+- [Diffusion Transformers with Representation Autoencoders (RAE)](https://arxiv.org/abs/2510.11690) — Zheng, Ma, Tong, Xie (October 2025).
+  - Replaces the SD-VAE with a frozen pretrained representation encoder (for example DINO, SigLIP, MAE) plus a trained decoder.
+  - Uses a DiT variant with a wide, lightweight DDT head. They report FID 1.51 at 256 px without guidance and 1.13 at 256 and 512 px with guidance.
+  - The authors argue RAE "should be the new default". That is their claim, not yet independent evidence.
+  - These latents are high-dimensional, so per-token input width and token count differ from the $32 \times 32 \times 4$ grid used in this module.
+- Related, not 2025: [SANA](https://arxiv.org/abs/2410.10629) (Xie et al., October 2024) uses an autoencoder with $32\times$ compression plus linear attention. This removes the $N^2$ term that Lesson GM4.3 analyzes. Its speed claims are author-reported throughput, not matched-quality comparisons.
+- Related, not 2025: [REPA](https://arxiv.org/abs/2410.06940) (Yu et al., v1 October 2024, v4 June 2025) aligns intermediate denoiser features with a pretrained encoder. The authors report over 17.5× faster SiT training.
+
+**CURRENT DEFAULT:** a transformer denoiser over VAE latents with $p = 2$, adaLN for timestep conditioning, cross-attention or joint attention for text, fused attention kernels, and cost reported per image at a stated step count and guidance setting. *2025 trend, author-reported:* class-conditional ImageNet results now come mostly from representation-aligned or representation-encoder latents (VA-VAE, REPA, RAE) rather than the original SD-VAE. Check which latent space a model uses before reusing this module's token counts.
 
 **LEGACY / INSUFFICIENT:** comparing models by parameter count alone; quoting per-forward FLOPs without steps and guidance; assuming LLM KV-cache techniques apply to denoising steps.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** — `facebookresearch/DiT` at commit `ed81ce2229091fd4ecc9a223645f95cf379d582b` (repository HEAD on 2026-11-28; static reading, nothing executed)
 
-- `facebookresearch/DiT`, file `models.py`:
-  - `DiTBlock`: the `adaLN_modulation` layer producing six chunks and the `modulate` helper (Lesson GM4.2).
-  - `DiT.initialize_weights`: zero-initialization of the adaLN modulation and final layers.
-  - `DiT.unpatchify` and the model-size registry (`DiT_XL_2`, `DiT_XL_4`, …).
-- `huggingface/diffusers`, the DiT transformer model class and its pipeline (class and file names change between releases; record them at your pinned commit).
+- `models.py`:
+  - `DiTBlock`: `adaLN_modulation = SiLU → Linear(d, 6d)`. Its output is split into shift, scale, and gate for attention and for the MLP. The `modulate` helper computes $x(1 + \text{scale}) + \text{shift}$, and the layer norms have no learned affine (Lesson GM4.2).
+  - `DiT.initialize_weights`: zero-initializes every block's final adaLN linear (weight and bias), the final layer's adaLN, and the final output linear. That is the adaLN-Zero identity at initialization.
+  - `DiT.__init__`: `pos_embed` is a frozen `nn.Parameter` filled by `get_2d_sincos_pos_embed` for `input_size / patch_size` tokens per side. `learn_sigma=True` doubles output channels.
+  - `DiT.forward`: `c = t + y`. `forward_with_cfg` runs conditional and unconditional halves as one batch. By default it applies guidance to only the first three channels, with a comment saying this is for exact reproducibility of the paper. The standard all-channel variant is left commented out.
+  - Registry: `DiT_XL_2(depth=28, hidden_size=1152, patch_size=2, num_heads=16)`, plus `/4` and `/8` variants and the L, B, and S sizes.
+- `sample.py`: `--image-size` accepts only 256 or 512, with `latent_size = image_size // 8`. Defaults are 250 sampling steps and guidance scale 4.0.
+- `README.md`: released checkpoints `DiT-XL-2-256x256.pt` (119 Gflops) and `DiT-XL-2-512x512.pt` (525 Gflops).
+- `huggingface/diffusers`, the DiT transformer model class and its pipeline (class and file names change between releases; record them at your pinned commit; not verified here, `TODO_VERIFY`).
 - Scope: reference implementations of class-conditional DiT. Text-to-image transformers add components not covered here.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -381,9 +421,12 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 ### LAB B — Resolution and Sampling Cost Profile
 
-- **Objective:** measure denoiser and VAE time for a pretrained DiT across resolution (or patch size), steps, and guidance, and compare with the FLOP model.
+- **Objective:** measure denoiser and VAE time for DiT-XL/2 across resolution, steps, and guidance, and compare with the FLOP model.
+- **Checkpoints and supported grids:** the released checkpoints are `DiT-XL-2-256x256.pt` (latent $32 \times 32$, $N = 256$) and `DiT-XL-2-512x512.pt` (latent $64 \times 64$, $N = 1{,}024$). Both have $p = 2$, and `sample.py` accepts only these two sizes (**O**, pinned commit). Each checkpoint's position embedding is frozen to its own grid, so do not feed one checkpoint the other's latent size.
+  - *Quality and timing (trained weights):* compare the two checkpoints at their native resolutions only.
+  - *Timing only (untrained weights):* FLOPs and latency do not depend on weight values. To extend the sweep to other token counts, instantiate `DiT_XL_4`, `DiT_XL_8`, or `DiT_XL_2(input_size=128)` (1024 px) with random initialization, and time them. Never report images or quality from these models.
 - **Pre-Registered Hypothesis:** per-image latency scales with $S \cdot g$ and super-linearly with token count once attention exceeds about a third of block FLOPs; the VAE decode becomes a visible share at high resolution.
-- **Independent Variables:** $N$ (via resolution or $p$), $S$, $g$, batch size, attention kernel (fused versus unfused), precision.
+- **Independent Variables:** $N$ (via the two released checkpoints, or the timing-only models above), $S$, $g$, batch size, attention kernel (fused versus unfused), precision.
 - **Dependent Variables:** denoiser time per step, VAE decode time, peak memory, achieved FLOP/s versus the GPU's peak.
 - **Break & Falsify:** force an unfused attention path at the largest $N$; raise batch size until out-of-memory; check whether batching the two guidance passes changes latency.
 - **Alignment:** Lessons GM4.3–GM4.4 and Incident GM4.1.
@@ -402,6 +445,13 @@ assert round(((12 + 6) * d * d + 6 * d) * L / 1e6) == 669   # blocks only
 fwd = lambda N: L * (24 * N * d * d + 4 * N * N * d)
 assert fwd(256) == 236_760_072_192
 assert math.isclose(fwd(256) / 2 / 1e9, 118.38, abs_tol=0.01)  # MAC convention
+for N, paper in ((256, 119), (1024, 525), (64, 29.1)):        # authors' Gflops
+    assert abs(fwd(N) / 2 / 1e9 / paper - 1) < 0.015
+p, C = 2, 4
+blocks = (18 * d * d + 15 * d) * L
+outside = (p*p*C*d + d) + (256*d + d + d*d + d) + 1001*d + (2*d*d + 2*d + d*2*p*p*C + 2*p*p*C)
+assert blocks == 669_344_256 and blocks + outside == 674_834_720
+assert blocks + outside + 256 * d == 675_129_632          # incl. frozen pos_embed
 assert math.isclose(4096 / (6 * d), 0.5926, abs_tol=1e-4)
 assert math.isclose(fwd(4096) / fwd(1024), 5.548, abs_tol=1e-3)
 assert math.isclose(250 * 2 * fwd(256) / 1e12, 118.38, abs_tol=0.01)
@@ -413,7 +463,7 @@ assert 4096 ** 2 * 2 * 16 / 2 ** 30 == 0.5                 # unfused scores, GiB
 ### Incident GM4.1 — 1024 px Launch Is Six Times Slower, Not Four
 
 **Incident Symptoms:**
-A service moves a DiT image generator from 512 px to 1024 px with the same model, sampler, and step count. The capacity plan assumed 4× cost because pixels grew 4×. Measured p50 latency grows about 6×, batch size 4 now runs out of memory, and GPU utilization looks high. Image quality is acceptable.
+A service moves an in-house DiT image generator, trained for both grids, from 512 px to 1024 px with the same weights, sampler, and step count. This is a hypothetical model: the public DiT checkpoints stop at 512 px. The capacity plan assumed 4× cost because pixels grew 4×. Measured p50 latency grows about 6×, batch size 4 now runs out of memory, and GPU utilization looks high. Image quality is acceptable.
 
 **Diagnostic Protocol (Task):**
 1. **Form Competing Hypotheses:** attention's quadratic term, an unfused attention fallback at the new sequence length, guidance passes no longer batched, VAE decode cost at high resolution, a changed step count or sampler default, or contention from other tenants.

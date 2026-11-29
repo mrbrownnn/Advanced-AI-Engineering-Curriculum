@@ -18,7 +18,10 @@ This module covers sampling, quantization, the STFT, mel features, and neural au
 - Codec tokens as a target for speech generation belong to [Speech Module 03](../03-text-to-speech/README.md).
 - Multimodal token budgets for audio inside an LLM belong to core [Module 21](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Constants attributed to papers or to the `openai/whisper` and `facebookresearch/encodec` code were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Pin and re-check them in the source trace before citing them elsewhere.
+**Research status:** satellite 80/20 revision, 2026-11-28 (first written 2026-11-26). Formulas below are derived in the text.
+- Verified on 2026-11-28 by static reading at pinned commits (nothing executed): the Whisper frontend constants and steps in Lessons SP1.2–SP1.3 against `openai/whisper@86098128c0b4`, and the EnCodec 24 kHz frame rate, codebook size, and bandwidth set in Lesson SP1.4 against `facebookresearch/encodec@0e2d0aed2936`. Full hashes are in the source trace.
+- Added 2025–2026 low-frame-rate codec work to §05 from abstract-level reading only; no numbers from those papers are used in lessons or checks.
+- Still `TODO_VERIFY`: which released Whisper checkpoint uses 128 mel bins (the code supports 80 and 128 and reads the value from the checkpoint), and the paper-section reading pointers in §05, which were not re-read.
 
 **Module Orientation**
 
@@ -201,8 +204,8 @@ A longer window resolves pitch harmonics better but smears fast events such as p
 - Window: $400 / 16{,}000 = 25$ ms. Hop: $160 / 16{,}000 = 10$ ms.
 - Frequency resolution: $16{,}000 / 400 = 40$ Hz, with $400/2 + 1 = 201$ bins.
 - $L = 30 \times 16{,}000 = 480{,}000$ samples.
-- Frames: $1 + 480{,}000 / 160 = 3{,}001$. The reference implementation drops the last frame, giving 3,000 (**O**, `TODO_VERIFY` in source trace).
-- The Whisper encoder's second convolution has stride 2, so the encoder sequence is $3{,}000 / 2 = 1{,}500$ positions, one per 20 ms (**O**; matches core Module 21, Lesson 21.3).
+- Frames: $1 + 480{,}000 / 160 = 3{,}001$. The reference implementation drops the last frame, giving 3,000: `log_mel_spectrogram` keeps `stft[..., :-1]`, and `N_FRAMES` is defined as 3,000 (**O**, verified 2026-11-28, `whisper/audio.py`).
+- The Whisper encoder's second convolution has stride 2, so the encoder sequence is $3{,}000 / 2 = 1{,}500$ positions, one per 20 ms (**O**, verified 2026-11-28: `AudioEncoder.conv2` has `stride=2` in `whisper/model.py`, and `audio.py` defines `TOKENS_PER_SECOND` as 50; matches core Module 21, Lesson 21.3).
 
 *Result.* A 30 s window becomes a $3{,}000 \times n_{mels}$ feature matrix and 1,500 encoder positions.
 
@@ -240,10 +243,10 @@ where $f$ is frequency in Hz and $m$ is in mels. A second common form (Slaney) i
 
 **Mechanism Explanation:**
 
-The Whisper reference frontend computes (**O**, `TODO_VERIFY`):
+The Whisper reference frontend computes (**O**, verified 2026-11-28 against `whisper/audio.py::log_mel_spectrogram` at the pinned commit):
 
-1. STFT with a Hann window, $n_{fft} = 400$, hop 160, magnitude squared, last frame dropped.
-2. Mel projection with a precomputed filter bank: 80 bins for most checkpoints, 128 bins for `large-v3`.
+1. STFT with a Hann window, $n_{fft} = 400$, hop 160, magnitude squared, last frame dropped. The call passes no `center` argument, so `torch.stft` uses its default center padding (Lesson SP1.2).
+2. Mel projection with a precomputed filter bank loaded from `assets/mel_filters.npz`. The docstring says it was saved with `librosa.filters.mel(sr=16000, n_fft=400, n_mels=80)` and `n_mels=128`, with no `htk` argument, so librosa's default (Slaney-style) mel scale applies. The code accepts only 80 or 128 bins and reads the count from the checkpoint's `dims.n_mels`. Most checkpoints use 80; the 128-bin checkpoint is reported to be `large-v3` (`TODO_VERIFY`: the code shows support, not which checkpoint).
 3. $\log_{10}$ after clamping power to at least $10^{-10}$.
 4. Clamp each value to at least (global max $- 8$), i.e. an 80 dB dynamic range below the loudest bin.
 5. Scale: $(x + 4) / 4$.
@@ -316,7 +319,7 @@ Because each stage quantizes what earlier stages missed, early codebooks carry c
 *Result.* Each stage shrinks the error; the codes $(2, 0, 2)$ index the chosen entries.
 
 **Worked Example (EnCodec 24 kHz bitrate):**
-*Input.* EnCodec's 24 kHz model downsamples by 320, so $r = 24{,}000 / 320 = 75$ Hz, with $K = 1{,}024$ (10 bits) (**O**, `TODO_VERIFY`).
+*Input.* EnCodec's 24 kHz model downsamples by 320, so $r = 24{,}000 / 320 = 75$ Hz, with $K = 1{,}024$ (10 bits) (**O**, verified 2026-11-28: in `encodec/model.py`, `encodec_model_24khz` sets `target_bandwidths = [1.5, 3., 6, 12., 24.]`, the quantizer uses `bins=1024`, `frame_rate = ceil(sample_rate / prod(ratios))`, and `SEANetEncoder` defaults to `ratios=[8, 5, 4, 2]`, whose product is 320).
 
 *Steps.*
 - $Q = 2$: $B = 75 \times 2 \times 10 = 1.5$ kbit/s.
@@ -352,17 +355,25 @@ Because each stage quantizes what earlier stages missed, early codebooks carry c
 - [High-Fidelity Audio Compression with Improved RVQGAN (DAC)](https://arxiv.org/abs/2306.06546) — Kumar et al. (2023). Author-reported quality gains over earlier codecs; scope to their benchmarks.
 - Low-frame-rate codecs designed for speech LMs, such as Mimi in [Moshi](https://arxiv.org/abs/2410.00037) — Défossez et al. (2024), trade reconstruction detail for far fewer tokens per second. See [Speech Module 06](../06-voice-agent-systems/README.md).
 
-**CURRENT DEFAULT:** for ASR, a log-mel frontend reproduced exactly from the target model's reference code; for generation, a pinned codec version with a declared number of codebooks.
+**FRONTIER / NEWER WORK (2025–2026; abstract-level reading on 2026-11-28; author-reported, not reproduced here)**
+
+- **Single-codebook codecs for LM-based TTS.** [Llasa](https://arxiv.org/abs/2502.04128) — Ye et al. (v1 Feb 2025, v2 Feb 2025). The abstract describes a single-layer vector-quantizer codec paired with one Llama-style Transformer, instead of a multi-stage design. Implication for Lesson SP1.4: with $Q = 1$, token rate equals frame rate, $T = r$, so the codebook size $K$ carries all the bits per frame. The abstract gives no frame rate or codebook size; do not quote one from secondary sources.
+- **Very low frame rates.** [TaDiCodec](https://arxiv.org/abs/2508.16790) — Wang et al. (Aug 2025) reports 6.25 Hz with a single-layer codebook for 24 kHz speech at 0.0875 kbit/s, using a text-aware diffusion decoder. With $T = r$, that is 6.25 tokens per second, against 600 tokens per second for EnCodec at 6 kbit/s. Scope: speech only, the authors' metrics (WER, speaker similarity, UTMOS), and a decoder that is conditioned on text.
+- **Is there a frame-rate floor?** [Probing Low Frame Rate Degradation in Neural Audio Codecs](https://arxiv.org/abs/2606.16969) — Gichamba and Busogi (Jun 2026, accepted at Interspeech 2026). The authors attribute a previously reported quality cliff at 6.25 Hz to a fixed clip duration during training, and report WER degrading smoothly down to 3.1 and 1.6 Hz. Treat this as one analysis, not a settled limit.
+- What changes for this module: the token contract now has to state $Q$, $K$, $r$, *and* whether the decoder needs side information (such as text). Bitrate alone no longer predicts reconstruction quality across codec families.
+
+**CURRENT DEFAULT:** for ASR, a log-mel frontend reproduced exactly from the target model's reference code; for generation, a pinned codec version with a declared frame rate, number of codebooks, and codebook size. Multi-codebook RVQ codecs and low-frame-rate single-codebook codecs are both in active use, so state which family you depend on.
 
 **LEGACY / INSUFFICIENT:** "16 kHz mono" as the whole input contract; comparing features across libraries without matching padding and filter banks; quoting codec bitrate without the codebook count.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28; nothing executed)
 
-- `openai/whisper`, file `whisper/audio.py`:
+- `openai/whisper@86098128c0b4f24f0e2aa2994de830614b474227` (main, committed 2026-08-31), file `whisper/audio.py`:
   - `load_audio`: decodes and resamples to 16 kHz mono through `ffmpeg`.
   - `pad_or_trim`: pads or truncates to 30 s (480,000 samples).
   - `log_mel_spectrogram`: STFT, mel projection, log, clamp, and scale (Lesson SP1.3, steps 1–5).
-- `facebookresearch/encodec`, file `encodec/quantization/core_vq.py`: `ResidualVectorQuantization` encode and decode loops (Lesson SP1.4).
+- `openai/whisper@86098128c0b4`, file `whisper/model.py`: `AudioEncoder`, whose `conv2` has `stride=2` (Lesson SP1.2).
+- `facebookresearch/encodec@0e2d0aed29362c8e8f52494baf3e6f99056b214f` (main, committed 2023-06-20), file `encodec/quantization/core_vq.py`: `ResidualVectorQuantization.encode` subtracts each layer's quantized output from the residual before the next layer, and `decode` sums the layers (Lesson SP1.4). File `encodec/model.py`: `encodec_model_24khz` and `EncodecModel._get_model` (bandwidths, `bins=1024`, and frame rate).
 - Scope: reference implementations, not the only valid frontends. Other runtimes (for example CTranslate2-based ones) reimplement the frontend and must be checked separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER

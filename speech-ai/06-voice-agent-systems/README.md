@@ -20,7 +20,11 @@ This module covers the cascaded voice loop, turn latency budgets, endpointing an
 - Chunking, RTF, and VAD internals belong to [Speech Module 04](../04-streaming-speech/README.md); metric definitions to [Speech Module 05](../05-speech-evaluation/README.md).
 - LLM serving latency (TTFT, queueing) belongs to core [Module 04](../../advanced-ai-engineering/04-serving-scheduling-capacity/README.md); tool-calling loops to core [Module 12](../../advanced-ai-engineering/12-agent-loop-engineering/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Latency formulas and worked examples are derived in the text from stated assumptions; the stage timings are illustrative, not measurements of any product. Figures attributed to the Moshi paper and to conversation-analysis studies were written from the cited sources but were **not** re-read in this revision (`TODO_VERIFY`). No latency figure for any commercial voice product is claimed here.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26).
+- Latency formulas and worked examples are derived in the text from stated assumptions; stage timings are illustrative, not measurements of any product. No latency figure for any commercial voice product is claimed.
+- Verified on 2026-11-28: Moshi's multi-stream design, inner monologue, Mimi frame rate, codebook count and size, and reported latency (arXiv 2410.00037v2, abstract and §3.3); the Stivers et al. (2009) finding (PNAS abstract); the Voice Activity Projection venue (Interspeech 2022); Silero VAD parameter names and defaults at `snakers4/silero-vad@446da2a`; Moshi frame rate and stream layout at `kyutai-labs/moshi@e6a55d2`.
+- Added in this revision: 2025–2026 work on turn-taking benchmarks, full-duplex cascaded control, and end-of-turn signals (§05). These were read at abstract level only; their numbers are author-reported.
+- Lesson SP6.3 now derives heard text from word timestamps instead of an average speaking rate.
 
 **Module Orientation**
 
@@ -155,7 +159,7 @@ The endpointer usually dominates because it must wait for silence to be confiden
 
 *Result.* Two control changes remove 350 ms without touching any model. A faster LLM would have to cut TTFT by the same 350 ms to match.
 
-*Interpretation and limits.* Conversation-analysis studies report that typical gaps between human turns are a few hundred milliseconds (Stivers et al., 2009, author-reported, `TODO_VERIFY`). That is a reference point, not a product target; the shorter endpoint also raises cut-off risk (Lesson SP6.2).
+*Interpretation and limits.* Stivers et al. (2009) found, across 10 languages, a general avoidance of overlap and a minimization of silence between turns, with language averages within 250 ms of the cross-language mean (**O**, PNAS abstract, verified 2026-11-28). The Moshi paper summarizes this as a 230 ms average gap (**O**, Défossez et al., 2024, citing Stivers et al.). Even the improved 1,090 ms budget is several times that. Treat the human figure as a reference point, not a product target; a shorter endpoint also raises cut-off risk (Lesson SP6.2).
 
 **Knowledge Check:** The LLM adds a tool call that takes 400 ms before any text. Where does it enter the formula, and what change to the output path would hide it from the user?
 
@@ -230,7 +234,7 @@ The transitions back to `UserSpeaking` are where bugs live: an LLM request or TT
 
 *Result.* Moving from 500 ms to 800 ms cuts the turn cut-off probability from 51% to 19% but adds 300 ms to every turn.
 
-*Interpretation.* Neither value is good, which is why production designs add a semantic signal: wait longer when the transcript is clearly incomplete ("I'd like to book a…") and fire early when it is complete. Ten pauses is far too few to set a threshold; use hundreds from your own users.
+*Interpretation.* Neither value is good, which is why production designs add a learned end-of-turn signal on top of silence: wait longer when the turn sounds or reads as incomplete ("I'd like to book a…") and fire early when it is complete. Which signal helps is an empirical question. A 2026 controlled ablation reports that acoustic and prosodic features gave the best accuracy–latency balance on its data, and that adding text increased premature detections (Sharon et al., 2026, author-reported, abstract-level). A semantic signal also inherits ASR latency and errors. Measure each candidate signal against your own pause data. Ten pauses is far too few to set a threshold; use hundreds from your own users.
 
 **Knowledge Check:** Why does a semantic endpointer change $p(\tau)$ for some turns but not the formula itself?
 
@@ -262,7 +266,7 @@ Barge-in stop latency and heard text:
 
 $$
 L_{\text{stop}} = t_{\text{detect}} + t_{\text{cancel}} + t_{\text{flush}}, \qquad
-w_{\text{heard}} \approx \left\lfloor r_{\text{w}} \cdot t_{\text{played}} \right\rfloor
+w_{\text{heard}} = \bigl|\{\, i : e_i \le t_{\text{played}} \,\}\bigr|
 $$
 
 where:
@@ -271,30 +275,31 @@ where:
 - $t_{\text{detect}}$ is the barge-in detection delay (for example a minimum speech duration that rejects coughs and clicks);
 - $t_{\text{cancel}}$ is the time for the stop signal to reach the playback path;
 - $t_{\text{flush}}$ is audio already in device or network buffers that still plays (zero if buffers are flushed);
-- $w_{\text{heard}}$ is the number of words the user heard;
-- $r_{\text{w}}$ is the TTS speaking rate in words per second;
+- $w_{\text{heard}}$ is the number of words the user heard in full;
+- $e_i$ is the end time of word $i$ in the played audio, measured from the start of that reply's playback, taken from TTS word timestamps or from forced alignment of the played audio to the text;
 - $t_{\text{played}}$ is audio actually played before the stop, *not* audio generated or sent.
 
 *Step-by-step reading.*
 
 1. Detection trades speed for robustness: a 200 ms minimum speech duration ignores short noises but adds 200 ms to every stop.
 2. Audio sent but not yet played is invisible to the server; only the client knows $t_{\text{played}}$, so the client must report it.
-3. The rate approximation is coarse; word timestamps from TTS, when available, give exact truncation.
+3. A word counts as heard only if it finished before the stop. A word cut in the middle is not counted; mark it as partially heard if the next turn needs that detail.
+4. Do **not** estimate heard words from the average speaking rate ($r_w \cdot t_{\text{played}}$). Leading silence, pauses, and uneven pacing make it overcount or undercount. When neither word timestamps nor alignment is available, record the truncation boundary as **uncertain** in history instead of asserting which words were heard.
 
 **Mechanism Explanation:**
 
 If history keeps the full generated reply, the next LLM turn assumes the user heard content they never heard ("as I said, the fee is…"). If cancellation does not reach the LLM, the old generation keeps consuming capacity and may race a new reply. Both are state bugs, and core [Module 14](../../advanced-ai-engineering/14-durable-agent-runtime/README.md) treats the same problem as cancellation with consistent state.
 
 **Worked Example (interruption mid-reply):**
-*Input.* The agent's reply is 40 words, synthesized as 12 s of audio. The client reports 3.2 s played when the user barges in; 0.4 s more was buffered but flushed. Detection uses a 200 ms minimum speech duration, cancel propagation takes 60 ms, and buffers are flushed.
+*Input.* The agent's reply is 40 words, synthesized as 12 s of audio that begins with 0.8 s of leading silence. TTS word timestamps give end times (s) for the first nine words: 1.05, 1.30, 1.62, 1.90, 2.25, 2.60, 3.05, 3.35, 3.70. The client reports 3.2 s played when the user barges in; 0.4 s more was buffered but flushed. Detection uses a 200 ms minimum speech duration, cancel propagation takes 60 ms, and buffers are flushed.
 
 *Steps.*
-- Speaking rate: $r_w = 40 / 12 = 3.33$ words/s.
-- Heard words: $\lfloor 3.33 \times 3.2 \rfloor = \lfloor 10.67 \rfloor = 10$.
+- Words with $e_i \le 3.2$: the first seven (word 7 ends at 3.05 s; word 8 ends at 3.35 s). So $w_{\text{heard}} = 7$, and word 8 was cut mid-word.
+- The average-rate estimate would give $\lfloor (40/12) \times 3.2 \rfloor = 10$, recording three words the user never heard, because it ignores the leading silence.
 - Stop latency: $200 + 60 + 0 = 260$ ms.
-- If the 0.4 s buffer were not flushed: $L_{\text{stop}} = 660$ ms, and the user would hear about one more word than recorded in history.
+- If the 0.4 s buffer were not flushed, playback would continue to 3.6 s: $L_{\text{stop}} = 660$ ms, and word 8 (ending at 3.35 s) would also be heard. The client must then report $t_{\text{played}} = 3.6$ s, giving $w_{\text{heard}} = 8$.
 
-*Result.* History keeps the first 10 words plus an interruption marker; the remaining 30 words are discarded, and the next LLM call sees that the reply was cut short.
+*Result.* History keeps the first 7 words plus an interruption marker; the remaining 33 words are discarded, and the next LLM call sees that the reply was cut short.
 
 **Knowledge Check:** On a laptop without AEC, the agent stops itself every few seconds. Which state transition fires, and what evidence in the audio logs would confirm echo rather than real user speech?
 
@@ -302,7 +307,7 @@ If history keeps the full generated reply, the next LLM turn assumes the user he
 
 **Feedback Contract:**
 - *Expected Evidence*: per interruption: $L_{\text{stop}}$ broken into its three terms, the truncated history entry, and a match (within one word) to what the speaker recording contains; plus confirmation that the cancelled LLM stream stopped.
-- *Common Failure*: truncating by audio *sent* from the server, which overstates what was heard by the network and device buffers.
+- *Common Failure*: truncating by audio *sent* from the server, which overstates what was heard by the network and device buffers; or estimating heard words from the average speaking rate.
 - *Diagnostic Hint*: play a known tone sequence through TTS and record the speaker; the tone index at the stop gives ground truth for $t_{\text{played}}$.
 - *Concept to Revisit*: Full-duplex; heard-text truncation.
 
@@ -318,8 +323,8 @@ When does a single model that listens and speaks in audio tokens beat a cascade,
 **Concepts & Definitions:**
 
 - **Cascaded pipeline:** separate ASR, LLM, and TTS with text between them. Text is a checkpoint for logging, guardrails, tool calls, and swapping components.
-- **Native speech-to-speech model:** consumes and produces audio tokens directly. Moshi models the user's and its own audio streams in parallel, which allows overlap and backchannels, and predicts time-aligned text tokens of its own speech as an "inner monologue" (**O**, Défossez et al., 2024, `TODO_VERIFY`).
-- **Codec frame period:** a model that generates one codec frame per step cannot react faster than one frame. Moshi's Mimi codec runs at 12.5 Hz (**O**, `TODO_VERIFY`).
+- **Native speech-to-speech model:** consumes and produces audio tokens directly. Moshi models the user's and its own audio streams in parallel, which removes explicit speaker turns and allows overlap and interjections, and predicts time-aligned text tokens of its own speech as a prefix to its audio tokens, the "Inner Monologue" (**O**, Défossez et al., 2024, abstract, verified 2026-11-28).
+- **Codec frame period:** a model that generates one codec frame per step cannot react faster than one frame. Moshi's Mimi codec encodes 24 kHz audio at 12.5 frames per second, i.e. 80 ms per frame, with $Q = 8$ codebooks of 2,048 entries each, about 1.1 kbit/s (**O**, Défossez et al., 2024, §3.3, verified 2026-11-28).
 
 Frame period and token rate:
 
@@ -336,18 +341,19 @@ where:
 
 **Mechanism Explanation:**
 
-A native model removes the text bottleneck: no ASR finalization, no first-chunk wait, and paralinguistic cues (tone, laughter, hesitation) survive end to end. Its endpointing is learned rather than a timeout. The authors report a theoretical latency of 160 ms and about 200 ms in practice for Moshi (author-reported, `TODO_VERIFY`); these are their measurements on their setup, not a general bound.
+A native model removes the text bottleneck: no ASR finalization, no first-chunk wait, and paralinguistic cues (tone, laughter, hesitation) survive end to end. Its endpointing is learned rather than a timeout. The authors report a theoretical latency of 160 ms and 200 ms in practice for Moshi (**O**, author-reported, abstract, verified 2026-11-28); these are their measurements on their setup, not a general bound.
 
 What it gives up: a text checkpoint to log, filter, or route; easy tool calling and retrieval in the middle of a reply; and independent upgrades of ASR, LLM, or voice. Cascades remain easier to debug, because each stage has an inspectable output.
 
 **Worked Example (token budgets):**
-*Input.* Mimi at $r = 12.5$ Hz with $Q = 8$ codebooks (`TODO_VERIFY`); EnCodec 24 kHz at $r = 75$ Hz with $Q = 8$ (Speech Module 01).
+*Input.* Mimi at $r = 12.5$ Hz with $Q = 8$ codebooks of 2,048 entries (**O**, verified); EnCodec 24 kHz at $r = 75$ Hz with $Q = 8$ (Speech Module 01).
 
 *Steps.*
-- Mimi frame period: $1000 / 12.5 = 80$ ms. Tokens: $12.5 \times 8 = 100$ per second per stream.
+- Mimi frame period: $1000 / 12.5 = 80$ ms. Tokens: $12.5 \times 8 = 100$ per second per stream, the same 100 steps per second the paper states (**O**).
+- Mimi bitrate: $12.5 \times 8 \times \log_2 2048 = 12.5 \times 8 \times 11 = 1{,}100$ bit/s, matching the paper's 1.1 kbit/s.
 - EnCodec: $1000 / 75 = 13.3$ ms frames; $75 \times 8 = 600$ tokens per second.
 - Two streams (user and agent) for 60 s of conversation with Mimi: $2 \times 100 \times 60 = 12{,}000$ audio tokens.
-- 160 ms is exactly $160 / 80 = 2$ Mimi frames.
+- 160 ms is exactly $160 / 80 = 2$ Mimi frames: one frame of input to encode, plus a one-step delay between the semantic and acoustic tokens (**D**, this module's reading; the pinned code applies a delay of 1 to the acoustic codebooks).
 
 *Result.* A low frame rate makes full-duplex modeling of two streams affordable, and the reported latency corresponds to a couple of frames rather than to a pipeline of stages.
 
@@ -370,24 +376,39 @@ What it gives up: a text checkpoint to log, filter, or route; easy tool calling 
 **REFERENCE / BASELINE**
 
 - [Moshi: a speech-text foundation model for real-time dialogue](https://arxiv.org/abs/2410.00037) — Défossez et al. (2024). Reading pointers: the multi-stream design (user and system audio), the inner-monologue text stream, the Mimi codec frame rate, and the reported latency measurement setup.
-- Universals and cultural variation in turn-taking in conversation — Stivers et al. (PNAS, 2009). Reading pointer: the distribution of gaps between turns across languages (`TODO_VERIFY`: re-read before quoting any number).
-- [Silero VAD](https://github.com/snakers4/silero-vad) — model card and usage notes: frame sizes, speech threshold, and minimum speech/silence durations.
+- [Universals and cultural variation in turn-taking in conversation](https://doi.org/10.1073/pnas.0903616106) — Stivers et al. (PNAS 106(26), 2009). Abstract verified 2026-11-28: 10 languages; overlap avoidance and minimized silence are universal; language averages differ within 250 ms of the cross-language mean. Read the full paper before quoting any per-language gap.
+- [Silero VAD](https://github.com/snakers4/silero-vad) — model card and usage notes: window size (512 samples at 16 kHz, 256 at 8 kHz), speech threshold with an exit hysteresis, and minimum speech/silence durations (verified in code, see source trace).
 
 **WORKLOAD-DEPENDENT**
 
-- Voice Activity Projection — Ekstedt and Skantze (2022). Predicts upcoming turn shifts from audio; an example of a learned endpointer. Scope its results to their dialogue data (`TODO_VERIFY`: confirm venue and link).
+- [Voice Activity Projection: Self-supervised Learning of Turn-taking Events](https://arxiv.org/abs/2205.09812) — Ekstedt and Skantze (Interspeech 2022). A self-supervised objective that predicts each speaker's upcoming voice activity, used zero-shot for turn-shift and backchannel prediction; an example of a learned endpointer. Scope its results to their dialogue data.
 - WebRTC audio processing (AEC, noise suppression, automatic gain control): the reference path for browser and mobile clients; behavior depends on device and platform.
 
-**CURRENT DEFAULT:** a cascaded pipeline with streaming ASR, VAD-based endpointing tuned from measured pauses plus a semantic signal, sentence- or clause-level TTS streaming, client-side AEC, explicit barge-in cancellation, and heard-text truncation.
+**CURRENT DEFAULT:** a cascaded pipeline with streaming ASR, VAD-based endpointing tuned from measured pauses plus a learned end-of-turn signal (acoustic/prosodic, optionally semantic) validated on your own traffic, sentence- or clause-level TTS streaming, client-side AEC, explicit barge-in cancellation, and heard-text truncation.
 
-**FRONTIER:** native full-duplex speech-to-speech models; learned end-of-turn prediction; speculative LLM start on ASR partials before the endpoint fires.
+**FRONTIER / NEWER WORK** (2025–2026; read at abstract level on 2026-11-28; all results author-reported and scoped to the authors' data and systems):
+
+- Turn-taking evaluation for spoken dialogue models:
+  - [Talking Turns](https://arxiv.org/abs/2503.01174) — Arora et al. (March 2025). Uses a model trained on human–human turn-taking as a judge, plus a user study. The authors report that existing systems sometimes do not know when to speak up, can interrupt too aggressively, and rarely backchannel.
+  - [Full-Duplex-Bench](https://arxiv.org/abs/2503.04721) — Lin et al. (v1 March 2025, v3 August 2025). Automatic metrics for pause handling, backchanneling, turn-taking, and interruption management in full-duplex models.
+  - Use these to compare designs on turn behavior, not only on latency (Lesson SP6.4).
+- Full-duplex control around cascades: [FireRedChat](https://arxiv.org/abs/2509.06502) — Chen et al. (September 2025). A turn-taking controller with streaming personalized VAD to suppress false barge-ins from noise and non-primary speakers, plus a semantic end-of-turn detector; it upgrades cascaded and semi-cascaded pipelines to full duplex and proposes barge-in, end-of-turn accuracy, and end-to-end latency as system metrics. Relevant to Lesson SP6.3 and Incident SP6.1.
+- End-of-turn signals:
+  - [Speculative End-Turn Detector](https://arxiv.org/abs/2503.23439) — Ok et al. (v1 March 2025, v2 April 2026). A public end-turn dataset and a two-tier design: a small on-device GRU detects non-speech in real time, and a server-side wav2vec model separates turn ends from hesitations.
+  - [Less can be More](https://arxiv.org/abs/2609.11066) — Sharon et al. (September 2026). A controlled ablation of acoustic, prosodic, and semantic signals for streaming end-of-turn detection; on their data, acoustic plus prosodic features gave the best accuracy–latency balance and adding text increased premature detections (Lesson SP6.2).
+- Earlier frontier items still open: native full-duplex speech-to-speech models and speculative LLM start on ASR partials before the endpoint fires.
 
 **LEGACY / INSUFFICIENT:** a single fixed silence timeout chosen by feel; per-stage averages reported as turn latency; history that stores generated rather than heard text; barge-in that stops playback but not generation.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28; nothing was executed)
 
-- `snakers4/silero-vad`: the streaming iterator (`VADIterator`) and the offline `get_speech_timestamps` function. Record the parameters that shape endpointing: `threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`, and `speech_pad_ms` (`TODO_VERIFY` names at your commit).
-- `kyutai-labs/moshi`: locate where the model consumes the user stream and emits its own audio and text tokens each step, and where the Mimi frame rate is set. Record file and symbol names at the commit you pin.
+- `snakers4/silero-vad@446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4` (committed 2026-11-26), file `src/silero_vad/utils_vad.py`:
+  - `get_speech_timestamps(...)`: `threshold=0.5`, `min_speech_duration_ms=250`, `min_silence_duration_ms=100`, `speech_pad_ms=30`, `neg_threshold` defaulting to `max(threshold - 0.15, 0.01)`, and `window_size_samples` of 512 at 16 kHz or 256 at 8 kHz.
+  - `VADIterator.__init__`: `threshold`, `sampling_rate`, `min_silence_duration_ms`, `speech_pad_ms`, `neg_threshold`. The streaming iterator has **no** `min_speech_duration_ms`; a barge-in minimum speech duration (Lesson SP6.3) must be implemented in your controller.
+  - The 100 ms default `min_silence_duration_ms` segments speech; it is not an end-of-turn timeout. Set the endpointer's $\tau$ separately (Lesson SP6.2).
+- `kyutai-labs/moshi@e6a55d2722a65870ef52a6c9f6ecfc0e90f38362` (committed 2026-05-16):
+  - `moshi/moshi/models/loaders.py`: `FRAME_RATE = 12.5`; the Moshi LM config uses `n_q = 16` (8 codebooks for Moshi's stream plus 8 for the user's) with `dep_q = 8` generated by the depth transformer, and `delays` of 0 for the text and first (semantic) codebook and 1 for the acoustic codebooks of each stream.
+  - `moshi/moshi/models/lm.py`: `LMGen.step(input_tokens)` takes one frame of input tokens and returns the generated tokens for one step, or `None` while delayed tokens are not yet available; this is the per-80 ms loop.
 - Scope: reference implementations. Hosted voice APIs hide these parameters; treat their behavior as a black box you must measure.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -428,9 +449,13 @@ p = lambda tau: sum(x > tau for x in pauses) / len(pauses)
 cut = lambda tau, n: 1 - (1 - p(tau)) ** n
 assert p(500) == 0.3 and math.isclose(cut(500, 2), 0.51)
 assert p(800) == 0.1 and math.isclose(cut(800, 2), 0.19)
-assert math.floor(40 / 12 * 3.2) == 10                  # heard words
+ends = [1.05, 1.30, 1.62, 1.90, 2.25, 2.60, 3.05, 3.35, 3.70]
+heard = lambda t_played: sum(e <= t_played for e in ends)
+assert heard(3.2) == 7 and heard(3.6) == 8              # heard words from timestamps
+assert math.floor(40 / 12 * 3.2) == 10                  # rate estimate overcounts by 3
 assert 200 + 60 + 0 == 260 and 200 + 60 + 400 == 660     # stop latency
 assert 1000 / 12.5 == 80 and 12.5 * 8 == 100            # Mimi frame, tokens/s
+assert 12.5 * 8 * math.log2(2048) == 1_100              # Mimi bitrate, bit/s
 assert 2 * 100 * 60 == 12_000 and 160 / 80 == 2
 ```
 

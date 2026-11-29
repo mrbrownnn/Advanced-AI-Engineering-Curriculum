@@ -18,7 +18,10 @@ This module covers ASR error rates and text normalization, aggregation and confi
 - Streaming latency mechanics belong to [Speech Module 04](../04-streaming-speech/README.md); end-to-end turn latency belongs to [Speech Module 06](../06-voice-agent-systems/README.md).
 - General evaluation design (judges, offline–online mismatch) belongs to core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived or checked in the text and in the runnable check. Standards (ITU-T P.800, P.862, P.863), paper section pointers, and library function names were written from the cited sources but were **not** re-read against a pinned version in this revision (`TODO_VERIFY`). No benchmark numbers are imported.
+**Research status:** satellite 80/20 revision, 2026-11-28 (first written 2026-11-26). Formulas are derived in the text and checked in the runnable check.
+- Verified on 2026-11-28: the Whisper normalizer pointers (§4.4 and Appendix C, read in the arXiv HTML), the `openai/whisper`, `jitsi/jiwer`, and `usnistgov/SCTK` source paths at the pinned commits in §05, `jiwer`'s pooling and empty-reference rule, `sclite`'s pooled "Sum/Avg" row, and the titles and scope summaries of ITU-T P.800, P.808, P.862, and P.863.
+- Added: 2024–2026 work on normalizer pitfalls, standardized WER/RTFx benchmarking, and automatic TTS judges (§05, abstract- or section-level reading).
+- Still `TODO_VERIFY`: the content of Bisani and Ney 2004 (only its citation metadata was checked). No benchmark numbers are imported.
 
 **Module Orientation**
 
@@ -110,7 +113,7 @@ Which transcript differences count as errors, and who decided?
 
 **Concepts & Definitions:**
 
-- **Word error rate (WER):** the minimum number of word substitutions, deletions, and insertions needed to turn the hypothesis into the reference, divided by the number of reference words.
+- **Word error rate (WER):** the minimum number of word substitutions, deletions, and insertions needed to turn the reference into the hypothesis, divided by the number of reference words. In this direction a reference word missing from the hypothesis is a deletion, and an extra hypothesis word is an insertion. (`jiwer`'s docstrings describe the opposite direction, but its code aligns reference to hypothesis and counts the same way; **O**, source trace in §05.)
 
 $$
 \mathrm{WER} = \frac{S + D + I}{N}
@@ -125,13 +128,13 @@ where:
 - $S$, $D$, $I$ come from one minimum-cost alignment with unit costs.
 
 - **Character error rate (CER):** the same formula over characters. Use it for languages written without spaces (Chinese, Japanese, Thai) and for error analysis of spelling-level mistakes.
-- **Text normalizer:** a function applied to both reference and hypothesis before alignment: case folding, punctuation removal, number and abbreviation expansion, spelling variants, filler-word removal. Whisper reports results after its own English normalizer (**O**, `TODO_VERIFY` section pointer).
+- **Text normalizer:** a function applied to both reference and hypothesis before alignment: case folding, punctuation removal, number and abbreviation expansion, spelling variants, filler-word removal. Whisper reports results after its own English normalizer, which removes bracketed and parenthesized phrases, deletes fillers (`hmm`, `mm`, `mhm`, `mmm`, `uh`, `um`), expands contractions, and standardizes numbers and spellings (**O**, Whisper paper §4.4 and Appendix C, verified 2026-11-28). The same paper reports that its normalizer lowers Whisper's WER more than an independent normalizer does on some datasets, so a normalizer can favor the system it was developed with.
 
 *Step-by-step reading of the formula.*
 
 1. $S + D + I$ is the Levenshtein distance between the two word sequences, computed by dynamic programming over a $(N+1) \times (M+1)$ table, where $M$ is the hypothesis length.
 2. The denominator is $N$, not $\max(N, M)$. Insertions are unbounded, so WER can exceed 1.0.
-3. If $N = 0$ (a reference with no speech), WER is undefined. Count insertions on no-speech items separately instead of dropping them.
+3. If $N = 0$ (a reference with no speech), WER is undefined. Count insertions on no-speech items separately instead of dropping them. Tools differ here: `jiwer` returns the insertion count as the "WER" when the whole reference set has zero words (**O**, pinned source), so check your tool before mixing no-speech items into a pooled number.
 4. Different minimum alignments can split the same distance into different $S$, $D$, $I$ counts; the total is unique, the breakdown is not.
 
 **Mechanism Explanation:**
@@ -160,7 +163,7 @@ The normalizer is part of the metric. Removing punctuation and case is nearly un
 
 **Feedback Contract:**
 - *Expected Evidence*: identical totals to the reference tool on all 20 utterances; a three-row table where WER falls as normalization increases, with one example per row showing which edits disappeared.
-- *Common Failure*: normalizing only the hypothesis, or using a different tokenizer for reference and hypothesis.
+- *Common Failure*: normalizing only the hypothesis, using a different tokenizer for reference and hypothesis, or assuming a tool's default already lowercases and strips punctuation (`jiwer`'s `wer_default` does neither).
 - *Diagnostic Hint*: print the normalized reference and hypothesis side by side for the five worst utterances before trusting any aggregate.
 - *Concept to Revisit*: Item metric; normalizer as part of the metric.
 
@@ -188,14 +191,15 @@ where:
 - $E_u = S_u + D_u + I_u$ is the error count of utterance $u$;
 - $N_u$ is the number of reference words in $u$ ($N_u > 0$ for $\mathrm{WER}_{\text{mean}}$).
 
-- **Utterance bootstrap:** resample utterances with replacement, recompute pooled WER on each resample, and take percentiles of the replicates as an interval. The utterance (or the speaker, if speakers repeat) is the resampling unit because errors inside one utterance are not independent (**O**, Bisani and Ney 2004, `TODO_VERIFY`).
+- **Utterance bootstrap:** resample utterances with replacement, recompute pooled WER on each resample, and take percentiles of the replicates as an interval. The utterance (or the speaker, if speakers repeat) is the resampling unit because errors inside one utterance are not independent (**O**, Bisani and Ney 2004; citation verified via Crossref, paper content `TODO_VERIFY`).
 - **Paired bootstrap:** use the same resampled utterances for both systems and compute the interval of the difference. Both systems saw the same audio, so pairing removes the shared difficulty of each utterance.
 
 *Step-by-step.*
 
 1. Pooled WER weights each word equally; mean-of-utterance WER weights each utterance equally, so short utterances dominate it.
 2. The two agree only when all $N_u$ are equal or errors are proportional to length.
-3. Standard practice in ASR reporting is pooled WER (**O**, `TODO_VERIFY` against `sclite` documentation); per-utterance WER is useful for finding bad items, not for headline numbers.
+3. Standard practice in ASR reporting is pooled WER. `sclite`'s summary table shows both: the "Sum/Avg" row pools errors over all words, while the "Mean" row averages the per-speaker rates (12.0% versus 12.3% in its documented example; **O**, `doc/outputs.htm` at the pinned SCTK commit). `jiwer` also pools when given lists of sentences. Per-utterance WER is useful for finding bad items, not for headline numbers.
+4. Benchmarks that span datasets add a third rule: the Open ASR Leaderboard ranks models by the average of per-dataset WERs (**O**, Srivastav et al. 2025, §2.3). That weights each dataset equally, whatever its size, so state it as a different number from a pooled WER.
 
 **Mechanism Explanation:**
 
@@ -236,7 +240,7 @@ Which TTS metric measures what, and when can an automatic score replace listener
 
 **Concepts & Definitions:**
 
-- **Mean opinion score (MOS):** listeners rate each sample on a 1–5 absolute category scale (ITU-T P.800, **O**, `TODO_VERIFY`); MOS is the mean rating. Report it with an interval:
+- **Mean opinion score (MOS):** listeners rate each sample on a 1–5 absolute category rating (ACR) scale; MOS is the mean rating. ITU-T P.800 (08/96) defines the laboratory methods, and P.808 (06/21) adapts ACR listening tests to crowdsourcing (**O**, ITU summaries read 2026-11-28; the full texts were not opened). Report it with an interval:
 
 $$
 \text{CI}_{95} = \bar{x} \pm t_{0.975,\,n-1} \cdot \frac{s}{\sqrt{n}}
@@ -251,6 +255,7 @@ where:
 This formula treats ratings as independent. Ratings from the same listener or of the same sentence are correlated, so a bootstrap over listeners and items gives a more honest interval.
 
 - **Predicted MOS:** a neural model trained to predict MOS from audio alone, such as UTMOS (**O**, Saeki et al. 2022). Its accuracy depends on how close your systems are to its training data. Validate it against human ratings before using it to rank systems.
+- **Audio-LLM judges:** large audio-language models prompted or fine-tuned to rate or compare speech. Recent work reports that they are not yet a substitute for listeners: the best model on the SpeechJudge naturalness benchmark agreed with human preference less than 70% of the time, and a 2026 study found that MOS predictors and Audio-LLM judges each miss different classes of linguistically grounded errors (**O**, author-reported; §05).
 - **Speaker similarity:** cosine similarity between speaker embeddings (for example from an ECAPA-TDNN or WavLM-based verifier) of the reference voice and the synthesized audio. Scores are comparable only under the same embedding model.
 - **Mel-cepstral distortion (MCD):** a distance between mel-cepstral coefficients of reference and synthesized speech, per frame:
 
@@ -264,9 +269,9 @@ where:
 - $D$ is the number of coefficients used; the energy term $c_0$ is usually excluded;
 - the result is in decibels and is averaged over aligned frames.
 
-Implementations differ in the $\sqrt{2}$ factor, $c_0$ handling, and coefficient count (`TODO_VERIFY` for any tool you use), so MCD values are comparable only within one implementation.
+Implementations differ in the $\sqrt{2}$ factor, $c_0$ handling, and coefficient count (check these in any tool you use), so MCD values are comparable only within one implementation.
 
-- **PESQ and POLQA:** intrusive perceptual quality models standardized as ITU-T P.862 and P.863 (**O**, `TODO_VERIFY`). They compare a degraded signal with a clean, time-aligned reference and were designed for telephony and codec degradation, not for judging the naturalness of synthesized speech.
+- **PESQ and POLQA:** intrusive perceptual quality models standardized as ITU-T P.862 (02/01, end-to-end quality of narrow-band telephone networks and speech codecs) and P.863 (03/18, perceptual objective listening quality prediction) (**O**, ITU recommendation pages read 2026-11-28). They compare a degraded signal with a clean, time-aligned reference and were designed for telephony and codec degradation, not for judging the naturalness of synthesized speech.
 
 **Mechanism Explanation:**
 
@@ -313,7 +318,7 @@ Is the system fast enough for every user, and accurate enough under the conditio
 
 **Concepts & Definitions:**
 
-- **Real-time factor (RTF):** processing time divided by audio duration. RTF $< 1$ means faster than real time. It is a throughput measure; it says nothing about how long a user waits for the first result ([Speech Module 04](../04-streaming-speech/README.md)).
+- **Real-time factor (RTF):** processing time divided by audio duration. RTF $< 1$ means faster than real time. It is a throughput measure; it says nothing about how long a user waits for the first result ([Speech Module 04](../04-streaming-speech/README.md)). Some benchmarks report the inverse, $\mathrm{RTFx} = 1/\mathrm{RTF}$ (total audio duration over transcription time), so that higher is better (**O**, Open ASR Leaderboard §2.3). RTFx measured on large batches can be high while single-request latency is poor.
 - **Latency percentile $p_q$:** the value below which a fraction $q$ of requests fall. With the nearest-rank method on $n$ sorted values, $p_q$ is the value at rank $\lceil q \cdot n \rceil$.
 - **Noise at a target SNR:** to mix noise $n(t)$ into speech $s(t)$ at a chosen SNR, scale the noise by
 
@@ -339,7 +344,7 @@ Averages hide tails. A voice product that meets mean latency but has a p99 of th
 *Input.* A 60 s file processed in 12 s; 20 request latencies (ms), sorted: 180, 185, 190, 190, 195, 200, 200, 205, 210, 210, 215, 220, 225, 230, 240, 250, 260, 300, 650, 1,400.
 
 *Steps.*
-- RTF $= 12/60 = 0.2$, i.e. 5× faster than real time.
+- RTF $= 12/60 = 0.2$, i.e. 5× faster than real time (RTFx $= 5$).
 - Mean: $5{,}955/20 = 297.75$ ms. Median (average of ranks 10 and 11): $(210 + 215)/2 = 212.5$ ms.
 - p95 by nearest rank: $\lceil 0.95 \times 20 \rceil = 19$, so p95 $= 650$ ms.
 
@@ -368,9 +373,9 @@ Averages hide tails. A voice product that meets mean latency but has a p99 of th
 
 **REFERENCE / BASELINE**
 
-- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (2022). Reading pointer: the discussion of text normalization before WER and the appendix describing their normalizer (`TODO_VERIFY` exact appendix).
-- [Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation](https://doi.org/10.1109/ICASSP.2004.1326009) — Bisani and Ney (ICASSP 2004). Reading pointer: utterance-level resampling and paired comparison of two systems.
-- ITU-T Recommendations P.800 (subjective rating methods, ACR scale), P.808 (crowdsourced listening tests), P.862 (PESQ), and P.863 (POLQA). Reading pointer: scope sections, which state what conditions each method was validated for.
+- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (2022). Reading pointers: §4.4 (text normalization and its comparison with an independent normalizer) and Appendix C (the standardization steps). Verified 2026-11-28.
+- [Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation](https://doi.org/10.1109/ICASSP.2004.1326009) — Bisani and Ney (ICASSP 2004). Reading pointer: utterance-level resampling and paired comparison of two systems. Citation verified via Crossref; content `TODO_VERIFY`.
+- ITU-T Recommendations [P.800](https://www.itu.int/rec/T-REC-P.800) (08/96, subjective determination of transmission quality), [P.808](https://www.itu.int/rec/T-REC-P.808) (06/21, crowdsourced speech-quality tests, with an ACR annex), [P.862](https://www.itu.int/rec/T-REC-P.862) (PESQ), and [P.863](https://www.itu.int/rec/T-REC-P.863) (POLQA). Reading pointer: scope sections, which state what conditions each method was validated for. Titles and summaries verified 2026-11-28.
 - Kubichek, "Mel-cepstral distance measure for objective speech quality assessment" (IEEE PACRIM 1993). Reading pointer: the distance definition used by later MCD implementations.
 
 **WORKLOAD-DEPENDENT / FRONTIER**
@@ -378,15 +383,27 @@ Averages hide tails. A voice product that meets mean latency but has a p99 of th
 - [UTMOS: UTokyo-SaruLab System for VoiceMOS Challenge 2022](https://arxiv.org/abs/2204.02152) — Saeki et al. (2022). Author-reported correlation with human MOS on the challenge data; validate on your own systems before relying on it.
 - [ECAPA-TDNN](https://arxiv.org/abs/2005.07143) — Desplanques et al. (2020). A common speaker-embedding backbone for similarity scoring; scores are specific to the trained model.
 
+**FRONTIER / NEWER WORK** (added 2026-11-28; read as stated, results are author-reported and scoped to their data):
+
+- [What is lost in Normalization? Exploring Pitfalls in Multilingual ASR Model Evaluations](https://arxiv.org/abs/2409.02449) — Manohar, Pillai, and Sherly (arXiv, Sep 2024). Abstract-level. Reports that common normalizers, including Whisper's, remove meaningful characters in Indic scripts and so artificially lower reported error rates. Lesson SP5.1: a normalizer validated for English is not a neutral choice for other scripts.
+- [Open ASR Leaderboard](https://arxiv.org/abs/2510.06961) — Srivastav et al. (arXiv v1 Oct 2025, v4 Mar 2026). Read §2.3 (metrics). Standardizes WER after a Whisper-style English normalizer and RTFx across 86 systems and 12 datasets, and ranks by the average of per-dataset WERs. Used in Lessons SP5.2 and SP5.4; no leaderboard numbers are imported because they change between versions.
+- [The AudioMOS Challenge 2025](https://arxiv.org/abs/2509.01336) — Huang et al. (arXiv, Sep 2025). Abstract-level. Extends automatic MOS prediction from natural speech to synthetic speech, music, and audio, including a track on different sampling rates; 24 teams.
+- [SpeechJudge: Towards Human-Level Judgment for Speech Naturalness](https://arxiv.org/abs/2511.07931) — Zhang et al. (arXiv, Nov 2025). Abstract-level. A 99K-pair human preference dataset for TTS naturalness and intelligibility; the authors report that existing metrics and Audio-LLMs struggle, with the best model under 70% agreement with humans, and train a generative reward model on the data.
+- [Beyond Naturalness: Probing Automated Text-To-Speech Evaluators on Linguistically Grounded Dimensions](https://arxiv.org/abs/2608.09930) — Bamgbose et al. (arXiv v1 Aug 2026, v2 Oct 2026). Abstract-level. 860 utterances rated by trained linguists on 10 dimensions; the authors report that MOS predictors track acoustic and prosodic properties, Audio-LLM judges detect mainly word-level errors depending on the prompt, and neither covers the full range of errors listeners hear.
+
+These do not change the CURRENT DEFAULT below; they strengthen it: listener tests remain the reference, and any automatic judge must be validated on the systems being compared.
+
 **CURRENT DEFAULT:** pooled WER after a declared normalizer, with an utterance- or speaker-level bootstrap interval and per-slice results; paired comparison for system decisions; listener MOS with an interval for TTS, plus speaker similarity and ASR WER on synthesized audio; latency as p50/p95/p99 with sample size.
 
 **LEGACY / INSUFFICIENT:** WER without the normalizer; mean of per-utterance WER as a headline; dropping no-speech utterances; MOS from fewer than a handful of listeners; predicted MOS reported as human MOS; mean latency only; one overall number with no slices.
 
-**PRODUCTION SOURCE TRACE** (pin the version you read; none was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (read 2026-11-28 at the commits below; static reading, nothing executed)
 
-- `openai/whisper`, file `whisper/normalizers/english.py`: `EnglishTextNormalizer` and its number and spelling standardizers (Lesson SP5.1).
-- `jiwer` package: the word-level measure functions (`wer`, `process_words`) and their default transforms (`TODO_VERIFY` names and defaults in the version you install).
-- `usnistgov/SCTK`, tool `sclite`: alignment, report formats, and pooled error rates (Lesson SP5.2).
+- `openai/whisper@86098128c0b4f24f0e2aa2994de830614b474227`, file `whisper/normalizers/english.py`: `EnglishNumberNormalizer`, `EnglishSpellingNormalizer`, and `EnglishTextNormalizer` (Lesson SP5.1). `whisper/normalizers/__init__.py` also exports `BasicTextNormalizer`, the non-English fallback that the 2024 normalization study examines.
+- `jitsi/jiwer@2227002889f20f3fb19d523eeb322732cb67b431` (latest tag at reading: `v4.0.0`):
+  - `src/jiwer/measures.py`: `wer`, `mer`, `wip`, `wil`, and `cer`, each with `reference_transform` and `hypothesis_transform` arguments. The WER default is `wer_default` in `src/jiwer/transformations.py`, which only collapses and strips whitespace and splits words: **no** lowercasing or punctuation removal. `wer_standardize` adds lowercasing, contraction expansion, and Kaldi non-word removal.
+  - `src/jiwer/process.py::process_words`: aligns with `rapidfuzz.distance.Levenshtein.opcodes(reference, hypothesis)`, sums hits, substitutions, deletions, and insertions over all sentences (pooled), and returns the insertion count as WER when the total reference length is zero.
+- `usnistgov/SCTK@9688a26882a688132a5e414cadcb4c19b6fffaba`, `doc/outputs.htm`: `sclite` summary tables with "Sum/Avg" (pooled), "Mean", "S.D.", and "Median" rows over speakers (Lesson SP5.2).
 - Scope: reference tools, not the only valid implementations. Check that the tool's default transforms match the normalizer you declare.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -456,7 +473,7 @@ assert math.isclose(10 * math.log10(0.01 / (alpha ** 2 * 0.04)), 10.0)
 lat = sorted([180, 185, 190, 190, 195, 200, 200, 205, 210, 210,
               215, 220, 225, 230, 240, 250, 260, 300, 650, 1400])
 assert lat[math.ceil(0.95 * len(lat)) - 1] == 650 and sum(lat) / 20 == 297.75
-assert 12 / 60 == 0.2                                    # RTF
+assert 12 / 60 == 0.2 and 60 / 12 == 5                  # RTF and RTFx
 
 rng = random.Random(0)                                   # paired bootstrap
 E_a = [rng.randint(0, 3) for _ in range(200)]
