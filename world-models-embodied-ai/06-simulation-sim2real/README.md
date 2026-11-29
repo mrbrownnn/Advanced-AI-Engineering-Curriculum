@@ -19,7 +19,12 @@ This module covers GPU-parallel simulation and its numerical limits, the sources
 - Planning with a model (MPC) belongs to [World Models Module 03](../03-planning/README.md).
 - Robot task loops, manipulation, and navigation belong to [World Models Module 05](../05-embodied-agents/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Statements attributed to papers and to the `google-deepmind/mujoco` and `leggedrobotics/legged_gym` code were written from the cited sources but were **not** re-read against a pinned commit or paper revision in this revision (`TODO_VERIFY`). No benchmark numbers from papers are reproduced. All timings and prices in worked examples are **illustrative**, chosen to make the arithmetic visible, not measured.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (original 2026-11-26). Formulas below are derived in the text.
+- Verified on 2026-11-28: the Isaac Gym, Brax, ADR, and Rudin et al. statements against their arXiv abstracts; the Hwangbo et al. actuator-network statement against the full text; the `google-deepmind/mujoco` and `leggedrobotics/legged_gym` symbols against pinned commits (see the source trace).
+- Corrected on 2026-11-28: the semi-implicit Euler stability bound is strict ($\omega\Delta t < 2$); at equality the update grows linearly.
+- Added on 2026-11-28: four 2025–2026 frameworks and methods in §05 (MuJoCo Playground, ASAP, Isaac Lab, mjlab), read at abstract level.
+- Still `TODO_VERIFY`: none of the cited claims. Genesis is named but was not opened.
+- No benchmark numbers from papers are reproduced except where marked author-reported. All timings and prices in worked examples are **illustrative**, chosen to make the arithmetic visible, not measured.
 
 **Module Orientation**
 
@@ -134,12 +139,12 @@ where:
 
 **Mechanism Explanation:**
 
-GPU simulators keep the state of all environments in device arrays and step them in one kernel launch, so $t_b$ grows slowly with $N$ until the device saturates (**O** for Isaac Gym and Brax, `TODO_VERIFY`). The timestep cannot be raised freely to buy throughput. Stiff contacts behave like very stiff springs, and explicit or semi-implicit integrators become unstable when the step is too large relative to the fastest oscillation.
+GPU simulators keep the state of all environments in device arrays and step them in one kernel launch, so $t_b$ grows slowly with $N$ until the device saturates. Isaac Gym keeps both physics and policy training on the GPU and passes physics buffers to PyTorch tensors without a CPU round trip; Brax compiles environments and learning algorithms in JAX to run on the same accelerator (**O**, verified 2026-11-28 against both arXiv abstracts). The timestep cannot be raised freely to buy throughput. Stiff contacts behave like very stiff springs, and explicit or semi-implicit integrators become unstable when the step is too large relative to the fastest oscillation.
 
 For an undamped mass–spring system integrated with semi-implicit (symplectic) Euler, the update is stable only when:
 
 $$
-\omega \, \Delta t \le 2, \qquad \omega = \sqrt{k / m}
+\omega \, \Delta t < 2, \qquad \omega = \sqrt{k / m}
 $$
 
 where:
@@ -152,9 +157,10 @@ where:
 *Step-by-step reading.*
 
 1. Semi-implicit Euler updates velocity first, $v_{n+1} = v_n - \omega^2 x_n \Delta t$, then position with the new velocity, $x_{n+1} = x_n + v_{n+1}\Delta t$.
-2. Writing this as a $2\times2$ linear map, its eigenvalues have magnitude 1 (no growth) exactly when $(\omega \Delta t)^2 \le 4$.
-3. Above that bound one eigenvalue exceeds 1 in magnitude, so the oscillation amplitude grows every step: the simulation "explodes."
-4. Stiffer contacts (larger $k$) or lighter bodies (smaller $m$) raise $\omega$ and shrink the stable $\Delta t$.
+2. Writing this as a $2\times2$ linear map with $h = \omega\Delta t$, its trace is $2 - h^2$ and its determinant is 1. For $h < 2$ the two eigenvalues are distinct complex conjugates of magnitude 1, so the solution stays bounded (no growth).
+3. At $h = 2$ the eigenvalues collapse to a repeated $-1$ with only one eigenvector, so the amplitude grows linearly. Example with $\omega = 2$, $\Delta t = 1$, $x_0 = 1$, $v_0 = 0$: positions $1, -3, 5, -7, \dots$.
+4. Above $h = 2$ one eigenvalue exceeds 1 in magnitude, so the amplitude grows geometrically every step: the simulation "explodes."
+5. Stiffer contacts (larger $k$) or lighter bodies (smaller $m$) raise $\omega$ and shrink the stable $\Delta t$.
 
 **Worked Example (throughput and stability):**
 *Input (illustrative).* $N = 4{,}096$ environments, control at 50 Hz ($T_c = 0.02$ s), physics $\Delta t = 0.005$ s, batched step $t_b = 0.02$ s. A contact modeled as $k = 10^4$ N/m on a $0.1$ kg link.
@@ -164,7 +170,7 @@ where:
 - $\rho = 4{,}096 \times 0.02 / 0.02 = 4{,}096$ robot-seconds per second.
 - Per wall-clock hour: 4,096 robot-hours, i.e. about 170 robot-days.
 - Policy steps per second: $4{,}096 / 0.02 = 204{,}800$.
-- $\omega = \sqrt{10^4 / 0.1} = 316.2$ rad/s, so the stable bound is $\Delta t \le 2 / 316.2 = 6.32$ ms.
+- $\omega = \sqrt{10^4 / 0.1} = 316.2$ rad/s, so the update is stable only for $\Delta t < 2 / 316.2 = 6.32$ ms.
 - The chosen 5 ms step is inside the bound, with about 21% margin. Doubling stiffness to $2\times10^4$ N/m gives $\omega = 447.2$ and a bound of 4.47 ms: the same 5 ms step is now unstable.
 
 *Result.* Throughput comes from $N$, not from a larger timestep; the timestep is capped by the stiffest element in the scene.
@@ -264,7 +270,7 @@ How wide should randomization ranges be, and why does randomization not guarante
 **Concepts & Definitions:**
 
 - **Domain randomization (DR):** sample simulator parameters $\xi$ from a distribution $P(\xi)$ for each episode and train one policy across them. Visual DR randomizes textures, lighting, and cameras (Tobin et al., **O**); dynamics DR randomizes physical parameters and latency (Peng et al., **O**).
-- **Automatic domain randomization (ADR):** grow the ranges as the policy succeeds at the current ones (OpenAI et al., 2019, **O**, `TODO_VERIFY`).
+- **Automatic domain randomization (ADR):** grow the ranges as the policy succeeds at the current ones. OpenAI et al. (2019) describe ADR as automatically generating "a distribution over randomized environments of ever-increasing difficulty" (**O**, verified 2026-11-28 against the arXiv abstract).
 
 DR trains a policy for the objective:
 
@@ -323,8 +329,9 @@ When should you measure the robot instead of randomizing, and what does a real r
 
 **Concepts & Definitions:**
 
-- **System identification (SysID):** estimate simulator parameters from real trajectories, for example by minimizing the error between recorded and simulated motion under the same commands. Learned actuator models trained on real motor data are one variant (Hwangbo et al., **O**, `TODO_VERIFY`).
+- **System identification (SysID):** estimate simulator parameters from real trajectories, for example by minimizing the error between recorded and simulated motion under the same commands. Learned actuator models trained on real motor data are one variant: Hwangbo et al. train an "actuator net" on the physical robot by supervised learning, mapping a history of position errors and velocities to joint torque, and run it inside the simulation loop for all 12 ANYmal joints (**O**, verified 2026-11-28 against the full text, methods section on the actuator network).
 - **Residual policy:** $a = \pi_{base}(s) + \pi_{res}(s)$, where $\pi_{base}$ is a fixed controller or a simulation-trained policy and $\pi_{res}$ is a small learned correction trained on real data (Silver et al.; Johannink et al., **O**).
+- **Delta (residual) action model in the simulator:** put the learned correction into the *simulator* instead of the policy. Real rollouts train a model that outputs an action correction, written here as $\Delta a(s, a)$, which is applied inside the simulator to compensate for the dynamics mismatch; the policy is then fine-tuned in that corrected simulator. (The notation is this module's; check the paper's exact inputs and outputs before implementing.) ASAP (He et al., 2025) uses this for agile humanoid skills and reports lower tracking error than SysID, DR, and delta-dynamics baselines (**O**, author-reported, abstract-level). It is a third way to spend real data, alongside SysID and a residual policy.
 
 One simple SysID case: damping from a free-decay test. For an underdamped oscillation with successive peaks $x_1$ and $x_2$ one period apart:
 
@@ -382,11 +389,18 @@ SysID narrows the ranges that DR must cover, and residual learning absorbs what 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - [Isaac Gym: High Performance GPU-Based Physics Simulation For Robot Learning](https://arxiv.org/abs/2108.10470) — Makoviychuk et al. (2021) and [Brax](https://arxiv.org/abs/2106.13281) — Freeman et al. (2021): GPU-batched simulation. Speedups are author-reported and hardware-specific.
-- [Learning to Walk in Minutes Using Massively Parallel Deep RL](https://arxiv.org/abs/2109.11978) — Rudin et al. (2022): thousands of parallel environments for legged locomotion (`TODO_VERIFY` training-time claims; not reproduced here).
-- [Learning Agile and Dynamic Motor Skills for Legged Robots](https://arxiv.org/abs/1901.08652) — Hwangbo et al. (2019): learned actuator network from real motor data (`TODO_VERIFY`).
+- [Learning to Walk in Minutes Using Massively Parallel Deep RL](https://arxiv.org/abs/2109.11978) — Rudin et al. (2022): thousands of parallel environments on a single workstation GPU for legged locomotion. Author-reported: flat-terrain policies in under four minutes and uneven-terrain policies in twenty minutes, transferred to the real ANYmal (verified 2026-11-28 against the arXiv abstract; hardware-specific).
+- [Learning Agile and Dynamic Motor Skills for Legged Robots](https://arxiv.org/abs/1901.08652) — Hwangbo et al. (2019): learned actuator network from real motor data, run inside the simulation loop (verified 2026-11-28 against the full text).
 - [RMA: Rapid Motor Adaptation for Legged Robots](https://arxiv.org/abs/2107.04034) — Kumar et al. (2021): online inference of environment parameters from history.
-- [Solving Rubik's Cube with a Robot Hand](https://arxiv.org/abs/1910.07113) — OpenAI et al. (2019): automatic domain randomization (`TODO_VERIFY`).
-- Newer engines such as Genesis and MuJoCo MJX change throughput and differentiability, not the need for real evaluation. Their performance claims are not reproduced here.
+- [Solving Rubik's Cube with a Robot Hand](https://arxiv.org/abs/1910.07113) — OpenAI et al. (2019): automatic domain randomization; the authors also report signs of emergent meta-learning in memory-augmented policies (verified 2026-11-28 against the arXiv abstract).
+- Newer engines such as Genesis, MuJoCo MJX, and MuJoCo Warp change throughput and differentiability, not the need for real evaluation. Their performance claims are not reproduced here; Genesis was not opened in this revision.
+
+**FRONTIER / NEWER WORK (added 2026-11-28; abstract-level reading, author-reported, none is a replacement for real-world evaluation)**
+
+- [MuJoCo Playground](https://arxiv.org/abs/2502.08844) — Zakka et al. (February 2025). An open-source MJX-based stack (physics, batch renderer, environments) for quadrupeds, humanoids, dexterous hands, and arms. Authors report training in minutes on one GPU and zero-shot sim-to-real from both state and pixel inputs. Relevance: Lesson WM6.1 throughput and LAB A; the pixel-input claim extends the gap discussion of Lesson WM6.2 to rendering.
+- [ASAP: Aligning Simulation and Real-World Physics for Learning Agile Humanoid Whole-Body Skills](https://arxiv.org/abs/2502.01143) — He et al. (February 2025). Two stages: pretrain motion tracking in simulation, then learn a delta (residual) action model from real rollouts, put it inside the simulator, and fine-tune. Authors report lower tracking error than SysID, DR, and delta-dynamics baselines across IsaacGym→IsaacSim, IsaacGym→Genesis, and IsaacGym→real Unitree G1. Relevance: Lesson WM6.4, a third way to spend real data.
+- [Isaac Lab: A GPU-Accelerated Simulation Framework for Multi-Modal Robot Learning](https://arxiv.org/abs/2511.04831) — NVIDIA et al. (November 2025). Presented as the successor to Isaac Gym; integrates actuator models, multi-frequency sensor simulation, photorealistic rendering, and domain randomization tools, and announces integration with the Newton physics engine. Relevance: where randomization and actuator models live in a current framework (source trace scope note).
+- [mjlab: A Lightweight Framework for GPU-Accelerated Robot Learning](https://arxiv.org/abs/2601.22074) — Zakka et al. (January 2026). Adopts Isaac Lab's manager-based API (observations, rewards, events) on top of MuJoCo Warp with direct access to native MuJoCo data structures. Relevance: the same randomization "events" pattern as Isaac Lab on a MuJoCo backend; useful for LAB B pseudo-real setups with two engines.
 
 **CURRENT DEFAULT:** GPU-parallel training with dynamics, latency, and sensor-noise randomization whose ranges are justified by measurement where possible; SysID for the parameters you can measure; real-world evaluation reported with intervals.
 
@@ -394,11 +408,13 @@ SysID narrows the ranges that DR must cover, and residual learning absorbs what 
 
 **Known hard cases:** deformable objects, cloth, cables, fluids, granular media, and contact-rich manipulation with sliding and sticking transitions remain poorly matched by rigid-body contact models. Expect a larger residual gap and plan more real data for them.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (pinned and read on 2026-11-28; static inspection only, nothing executed)
 
-- `google-deepmind/mujoco`: `mj_step` and the `mjOption` fields `timestep` and `integrator` (Lesson WM6.1). Record which integrator your model file selects.
-- `leggedrobotics/legged_gym`, file `legged_gym/envs/base/legged_robot.py`: friction randomization in `_process_rigid_shape_props` and external pushes in `_push_robots` (Lesson WM6.3) (`TODO_VERIFY` method names).
-- Scope: one engine and one training framework, not a universal implementation of randomization. Isaac Lab and other frameworks organize randomization differently; record where yours does it.
+- `google-deepmind/mujoco@87aa53496f2154d9ae07f3ad94dc103db1e00955`: `mj_step(const mjModel*, mjData*)` in `include/mujoco/mujoco.h`; `mjOption.timestep` and `mjOption.integrator` in `include/mujoco/mjmodel.h`; the `mjtIntegrator` enum in `include/mujoco/mjtype.h`, where `mjINT_EULER = 0` is commented "semi-implicit Euler" (the integrator analysed in Lesson WM6.1), followed by `mjINT_RK4`, `mjINT_IMPLICIT`, `mjINT_IMPLICITFAST`, and `mjINT_DISCRETE`. Record which integrator your model file selects; MuJoCo's contact solver and damping handling mean the Lesson WM6.1 bound is a guide, not an exact limit, for a full scene.
+- `leggedrobotics/legged_gym@8fa29acc6fd1910c3d9659eef6310bdd301cde0a`, file `legged_gym/envs/base/legged_robot.py` (Lesson WM6.3):
+  - `_process_rigid_shape_props`: when `cfg.domain_rand.randomize_friction` is set, samples friction coefficients from `friction_range` into buckets and assigns one per environment.
+  - `_push_robots`: emulates an impulse by setting a random base x/y velocity up to `max_push_vel_xy`; called every `push_interval` steps when `push_robots` is set.
+- Scope: one engine and one training framework, not a universal implementation of randomization. Isaac Lab (and mjlab, which adopts its API) organize randomization as composable event terms instead; record where yours does it.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -443,6 +459,11 @@ def peak(dt_, w_, steps=2000):
         v -= w_ * w_ * x * dt_; x += v * dt_; m = max(m, abs(x))
     return m
 assert peak(0.006, w) < 10 and peak(0.0066, w) > 1e3
+# exactly at w*dt = 2: repeated eigenvalue -1, linear growth (bound is strict)
+x, v, xs = 1.0, 0.0, []
+for _ in range(3):
+    v -= 4 * x; x += v; xs.append(x)                       # w = 2, dt = 1
+assert xs == [-3.0, 5.0, -7.0]
 assert math.isclose(360 * 2 * 0.04, 28.8)                   # phase lag
 def wilson(s, n, z=1.96):
     p = s / n; d = 1 + z * z / n

@@ -21,7 +21,10 @@ This module covers the InfoNCE/CLIP objective, temperature and batch-size effect
 - Using a contrastive image encoder as the vision tower of a generative VLM belongs to [Vision-Language Module 03](../03-vlm-architectures/README.md).
 - Retrieval indexing, ANN search, and ranking metrics are taught in depth in core [Module 09](../../advanced-ai-engineering/09-retrieval-engineering/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Loss formulas are derived in the text, and every worked number is recomputed in the LAB check block. Training constants attributed to the CLIP and SigLIP papers or to the `openai/CLIP` and `mlfoundations/open_clip` code (temperature initialization and clipping, SigLIP bias initialization, batch sizes, dataset sizes) were written from the cited sources but were **not** re-read against a pinned paper version or commit in this revision (`TODO_VERIFY`). No benchmark accuracy is quoted. Pin and re-check them in the source trace before citing them elsewhere.
+**Research status:** satellite 80/20 revision 2026-11-28 (first written 2026-11-26). Loss formulas are derived in the text, and every worked number is recomputed in the LAB check block.
+- Verified on 2026-11-28 against primary sources: CLIP's temperature initialization (0.07), logit clipping at 100, and batch of 32,768 (CLIP arXiv v1, §2.5 and Appendix F, Table 18); SigLIP's initialization $t' = \log 10$, $b = -10$, its $1/n$ loss normalization, and the chunked neighbour-permute implementation (SigLIP arXiv 2303.15343, §3.2–3.3, Algorithm 1, Table 4); and the code paths in the source trace at the pinned commits listed there.
+- Added in this revision: 2025–2026 work in §05 (SigLIP 2, Perception Encoder, Meta CLIP 2, concept-centric compositional training, sigmoid-loss theory), read at abstract level only. No benchmark number from them is used in a lesson.
+- Remaining `TODO_VERIFY`: none in this module. Claims about other papers (InfoNCE bound, Winoground/ARO, modality gap) were not re-read in this revision.
 
 **Module Orientation**
 
@@ -177,7 +180,7 @@ Why do contrastive models train with very large batches, and what does a large b
 
 **Concepts & Definitions:**
 
-- **Temperature $\tau$:** small $\tau$ sharpens the softmax so hard negatives dominate the gradient; large $\tau$ spreads the gradient over all negatives. CLIP learns $\log(1/\tau)$, initialized to the equivalent of $\tau = 0.07$ and clipped so $1/\tau \le 100$ (**O**, `TODO_VERIFY`).
+- **Temperature $\tau$:** small $\tau$ sharpens the softmax so hard negatives dominate the gradient; large $\tau$ spreads the gradient over all negatives. CLIP learns $\log(1/\tau)$, initialized to the equivalent of $\tau = 0.07$ and clipped so $1/\tau \le 100$ (**O**, verified 2026-11-28: CLIP §2.5 and Table 18; `openai/CLIP` `CLIP.__init__` sets `logit_scale = log(1/0.07)`, and `open_clip` clamps it to $[0, \log 100]$ after each step).
 - **Negatives per positive:** $N-1$. More negatives make the task harder and raise the $\log N$ ceiling from Lesson VL2.1.
 - **Global batch:** with data parallelism, each device embeds a local batch, then **all-gathers** embeddings so every device can score its local items against the full batch.
 
@@ -206,7 +209,7 @@ where:
 Embedding cost grows linearly in $N$, but the score matrix grows as $N^2$. At small $d$ and large $N$, the matrix and the all-gather, not the encoders, set the batch-size limit. Gradient accumulation does not reproduce a large contrastive batch, because negatives come only from the same forward pass; methods such as gradient caching exist for this reason ([core Module 09](../../advanced-ai-engineering/09-retrieval-engineering/README.md), Lesson 9.7).
 
 **Worked Example (a 32,768 batch):**
-*Input.* $N = 32{,}768$, $P = 256$, fp32 logits, $d = 512$, bf16 embeddings. CLIP reports a batch of 32,768 (**O**, `TODO_VERIFY`).
+*Input.* $N = 32{,}768$, $P = 256$, fp32 logits, $d = 512$, bf16 embeddings. CLIP reports a batch of 32,768 (**O**, verified 2026-11-28: CLIP §2.5 and Table 18).
 
 *Steps.*
 - $M_{\text{full}} = 32{,}768^2 \times 4 = 4{,}294{,}967{,}296$ bytes, about 4.29 GB.
@@ -238,7 +241,7 @@ What changes when every image–caption pair is scored as an independent yes/no 
 **Concepts & Definitions:**
 
 - **Pairwise sigmoid loss:** each of the $N^2$ pairs is a binary classification: match or not. There is no normalization across the row or column (**O**, Zhai et al.).
-- **Learned scale $t$ and bias $b$:** logits are $t \cdot s_{ij} + b$. The paper initializes $t = 10$ and $b = -10$ (**O**, `TODO_VERIFY`).
+- **Learned scale $t$ and bias $b$:** logits are $t \cdot s_{ij} + b$. The paper learns $t = e^{t'}$ and initializes $t' = \log 10$ (so $t = 10$) and $b = -10$ (**O**, verified 2026-11-28: SigLIP §3.2, Algorithm 1, Table 4).
 
 $$
 \mathcal{L}_{\text{SigLIP}} = -\frac{1}{N}\sum_{i=1}^{N}\sum_{j=1}^{N}
@@ -261,7 +264,7 @@ where:
 
 **Mechanism Explanation:**
 
-There are $N$ positives and $N^2 - N$ negatives. Starting from $b = 0$, every pair predicts 0.5 and the loss is dominated by the negatives. A strongly negative initial bias makes the model start by predicting "no match" for every pair, so the large negative term is already near zero and early gradients focus on the positives. Because no row softmax is needed, the authors compute the loss chunk by chunk across devices, exchanging text embeddings between neighbors instead of materializing the full matrix (**O**, `TODO_VERIFY`).
+There are $N$ positives and $N^2 - N$ negatives. Starting from $b = 0$, every pair predicts 0.5 and the loss is dominated by the negatives. A strongly negative initial bias makes the model start by predicting "no match" for every pair, so the large negative term is already near zero and early gradients focus on the positives. Because no row softmax is needed, the authors compute the loss chunk by chunk across devices, exchanging text embeddings between neighbors instead of materializing the full matrix (**O**, verified 2026-11-28: SigLIP §3.3, where each device's pairwise memory drops from $|B|^2$ to $b^2$ for local batch $b$). Do not assume every codebase does this: `open_clip`'s `SigLipLoss` defaults to an all-gather (`dist_impl='gather'`) and uses neighbour exchange only with `dist_impl='bidir'` or `'shift'`.
 
 **Worked Example (initialization and a trained state):**
 *Input.* The same 3 × 3 similarity matrix as Lesson VL2.1.
@@ -320,6 +323,10 @@ where:
 
 The argmax depends only on the cosine ranking, so it is unaffected by $\lambda$. The probabilities depend on $\lambda$ and on the candidate set: adding a class changes every probability. Retrieval is ordinary dense retrieval, so every lesson of core Module 09 applies: pinned embedding versions, normalization, exact-versus-ANN checks, and slice metrics.
 
+Two 2025–2026 results refine this picture (**O**, abstract-level, author-reported):
+- Perception Encoder reports that a contrastively trained encoder's most useful features for VLM and dense tasks sit in **intermediate layers**, not at the pooled output, so "the CLIP embedding" and "the vision-tower feature" are different contracts ([Vision-Language Module 03](../03-vlm-architectures/README.md)).
+- Concept-centric training (C2LIP) attributes part of the bag-of-words behavior to long training captions and to the final global pooling, and reports better compositional scores without hard negatives. Treat this as a hypothesis to test on your own probe set, not as a fix you can assume.
+
 **Worked Example (zero-shot probabilities):**
 *Input.* An image scores cosine $0.28$, $0.31$, $0.22$ against the prompts for "cat," "dog," and "fox," with $\lambda = 100$.
 
@@ -357,14 +364,28 @@ The argmax depends only on the cosine ranking, so it is unaffected by $\lambda$.
 - [Winoground](https://arxiv.org/abs/2204.03162) — Thrush et al. (2022), and [When and Why Vision-Language Models Behave like Bags-of-Words (ARO)](https://arxiv.org/abs/2210.01936) — Yuksekgonul et al. (2023). Compositional probes for Lesson VL2.4.
 - [Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning](https://arxiv.org/abs/2203.02053) — Liang et al. (2022).
 
-**CURRENT DEFAULT:** a pretrained open checkpoint loaded with its own preprocessing, L2-normalized embeddings, pinned embedding version in any index, and task-specific evaluation before use.
+**FRONTIER / NEWER WORK** (abstract-level reading on 2026-11-28; all results author-reported and scoped to the authors' data and compute):
+
+- [SigLIP 2](https://arxiv.org/abs/2502.14786) — Tschannen et al. (arXiv v1, February 2025). Extends the sigmoid image–text loss with captioning-based pretraining, self-distillation and masked prediction, and online data curation; adds multilingual data and variants that keep native aspect ratio at several resolutions. Released at four sizes (B, L, So400m, g). `open_clip` ships SigLIP 2 configs at the pinned commit (`ViT-B-16-SigLIP2.json`).
+- [Perception Encoder](https://arxiv.org/abs/2504.13181) — Bolya et al. (arXiv v1, April 2025). Reports that contrastive vision–language training alone yields general features, but that the best features for VLMs and dense prediction lie in intermediate layers; adds language and spatial alignment stages to expose them.
+- [Meta CLIP 2: A Worldwide Scaling Recipe](https://arxiv.org/abs/2507.22062) — Chuang et al. (arXiv v1, July 2025). A data-curation recipe for training CLIP from scratch on worldwide (non-English) web pairs, reported to avoid the English regression ("curse of multilinguality") seen in earlier multilingual CLIP models.
+- [No Hard Negatives Required (C2LIP)](https://arxiv.org/abs/2603.25722) — Pham et al. (arXiv v1 March 2026, v2 May 2026). Aligns short concept-centric caption parts with the image and adds parameter-free cross-modal attention pooling; reports state-of-the-art compositionality while keeping zero-shot and retrieval quality, without hard negatives.
+- [Global Minimizers of Sigmoid Contrastive Loss](https://arxiv.org/abs/2509.18552) — Bangachev et al. (arXiv v1 September 2025, v2 March 2026). Theory for why trainable temperature and bias help under the sigmoid loss, with an account of the modality gap; proposes a relative-bias reparameterization tested on synthetic data only.
+
+**CURRENT DEFAULT:** a pretrained open checkpoint loaded with its own preprocessing, L2-normalized embeddings, pinned embedding version in any index, and task-specific evaluation before use. Recent open encoders (for example SigLIP 2) are trained with auxiliary captioning and self-supervised losses on top of the contrastive loss, so the pure CLIP/SigLIP objective in Lessons VL2.1–VL2.3 explains their ranking behavior but not every property of their features.
 
 **LEGACY / INSUFFICIENT:** treating softmax zero-shot probabilities as calibrated confidence; comparing cosine thresholds across checkpoints; assuming gradient accumulation reproduces a large contrastive batch.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28; nothing was executed)
 
-- `openai/CLIP`, file `clip/model.py`: `CLIP.forward` (normalization, `logit_scale.exp()`, logits in both directions) and the `logit_scale` parameter initialization.
-- `mlfoundations/open_clip`, file `src/open_clip/loss.py`: `ClipLoss` (embedding gather across devices, local-loss option, symmetric cross-entropy) and `SigLipLoss` (pairwise sigmoid, neighbor exchange of text features).
+- `openai/CLIP@d05afc436d78f1c48dc0dbf8e5980a9d471f35f6`, file `clip/model.py`:
+  - `CLIP.__init__`: `logit_scale = nn.Parameter(torch.ones([]) * np.log(1 / 0.07))`.
+  - `CLIP.forward`: L2-normalizes both feature sets, applies `logit_scale.exp()`, and returns logits in both directions. The repository has no training loop, so it does not show the clipping at 100.
+- `mlfoundations/open_clip@0b347c221047344318a76b5769a11d5b25855b36`:
+  - `src/open_clip/loss.py`, `ClipLoss`: gathers features across devices and applies symmetric cross-entropy.
+  - `src/open_clip/loss.py`, `SigLipLoss`: labels are `2·eye − ones`; the loss is `−logsigmoid(labels · logits).sum() / batch`, reduced in fp32. Distributed modes are `gather` (default), `bidir` and `shift` (neighbour exchange, negatives only for remote blocks), and `reduce`; an optional `chunk_size` checkpoints the per-device logit computation.
+  - `src/open_clip_train/main.py`: with `--siglip`, `init_logit_scale = log(10)` and `init_logit_bias = -10`.
+  - `src/open_clip/task/image_text_task.py`, `clamp_logit_scale`: clamps `logit_scale` to $[0, \log 100]$.
 - Scope: two reference implementations; other training codebases may gather, shard, or initialize differently.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -430,8 +451,10 @@ A product-image search swaps its CLIP-style encoder for a newer checkpoint. Offl
 **Diagnostic Protocol (Task):**
 1. **Form Competing Hypotheses:** old corpus embeddings mixed with new query embeddings, a changed preprocessing transform, missing normalization on one path, a changed tokenizer or context length, a stale ANN index, or a real change in query traffic.
 2. **Identify Missing Evidence:** embedding model version stored per indexed item, the query encoder version, preprocessing config on both paths, embedding norms, and the index build time.
-3. **Design Discriminating Measurements:** re-embed a sample of old products with the new model and query them exactly (no ANN); compare against the served results for the same queries.
-4. **Rank Explanations:** if exact search over re-embedded items recovers recall, the cause is the embedding-version mix, not the model; a traffic shift predicts no difference between old and new items.
+3. **Design Discriminating Measurements:** change one factor at a time.
+   - *Embedding version, under exact search:* for the same queries and a sample of old products, compare exact (brute-force) search over the **old** stored embeddings with exact search over embeddings **re-computed** with the new model. No ANN index is involved, so any recall difference is due to the embedding version.
+   - *Index, with fixed embeddings:* using the re-computed embeddings, compare exact search with the served ANN index built from those same embeddings. Any difference here is due to the index.
+4. **Rank Explanations:** if recall recovers in the first comparison, the embedding-version mix is the primary cause; if it recovers only in the second, the ANN index is. Both can contribute. A traffic shift predicts no difference between old and new items in either comparison.
 5. **Intervene:** re-embed the corpus or roll back the query encoder; store and check the embedding version at query time.
 6. **Remeasure:** Recall@10 on the same judged sample, split by product age, with an exact-search audit (core [Module 09](../../advanced-ai-engineering/09-retrieval-engineering/README.md), Lesson 9.3).
 

@@ -22,7 +22,11 @@ This module covers staged training, loss masking and token accounting, data mixt
 - Measuring the result, including hallucination, belongs to [VL Module 06](../06-vlm-evaluation/README.md).
 - General fine-tuning methods (SFT, LoRA, DPO) are taught in core [Module 19](../../advanced-ai-engineering/19-model-adaptation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Dataset sizes, stage recipes, and code locations attributed to the LLaVA, LLaVA-1.5, ShareGPT4V, and Prismatic papers or to the `haotian-liu/LLaVA` repository were written from those sources but were **not** re-read against a pinned version in this revision (`TODO_VERIFY`). No benchmark numbers are quoted. All accuracy and timing values in worked examples are illustrative.
+**Research status:** satellite 80/20 revision 2026-11-28 (first written 2026-11-26). Formulas below are derived in the text.
+- **Verified 2026-11-28:** LLaVA-1.5 stage data (558K / 665K) and two-layer MLP connector (arXiv 2310.03744, §3.3 and Tables 3, 7); ShareGPT4V caption pipeline (arXiv 2311.12793, abstract); Prismatic single-stage finding (arXiv 2402.07865, §4.1 and Fig. 4); the `haotian-liu/LLaVA` source trace at commit `c121f0432da2`.
+- **Added 2026-11-28:** three 2025–2026 sources on staging and data mixtures (§05, FRONTIER), read at abstract level, plus one recipe table read at section level.
+- **Corrected 2026-11-28:** "gradient share" renamed to supervised-token share (VL4.3); a sparse-discordance rule added to the paired interval (VL4.4).
+- No benchmark numbers are quoted. All accuracy and timing values in worked examples are illustrative.
 
 **Module Orientation**
 
@@ -109,8 +113,8 @@ For each stage, how many parameters are trained, how much memory does that need,
 
 **Concepts & Definitions:**
 
-- **Stage 1, feature alignment:** vision encoder and LLM frozen; only the projector trains, usually on image–caption pairs. In LLaVA-1.5 this is a two-layer MLP projector trained on about 558K caption pairs (**O**, `TODO_VERIFY`).
-- **Stage 2, visual instruction tuning:** projector and LLM train on conversational and question-answer data; the vision encoder usually stays frozen. LLaVA-1.5 uses a mixture of about 665K samples (**O**, `TODO_VERIFY`).
+- **Stage 1, feature alignment:** vision encoder and LLM frozen; only the projector trains, usually on image–caption pairs. In LLaVA-1.5 this is a two-layer MLP projector trained on 558K caption pairs (**O**, verified 2026-11-28: arXiv 2310.03744 §3.3 and Table 3).
+- **Stage 2, visual instruction tuning:** projector and LLM train on conversational and question-answer data; the vision encoder usually stays frozen. LLaVA-1.5 uses a mixture of 665K samples, all splits concatenated and sampled with equal probability (**O**, verified 2026-11-28: arXiv 2310.03744 Table 7 and App. A.2).
 - **Stage 3, unfreezing the encoder:** some recipes also update the vision encoder, typically with a smaller learning rate, to improve fine detail such as text in images.
 
 Approximate training memory for weights and optimizer state with mixed-precision Adam:
@@ -144,7 +148,7 @@ $$
 
 **Mechanism Explanation:**
 
-Stage 1 is cheap in *memory* because few parameters carry optimizer state, but not cheap in *compute*: every token still costs about two-thirds of full training. Staging exists mainly to protect the pretrained components while the randomly initialized projector learns a usable mapping; a random projector feeding gradients into an unfrozen LLM can damage it early. Some later studies report that the separate alignment stage can be shortened or skipped for some recipes (**O**, author-reported, Prismatic; `TODO_VERIFY`). Treat staging as a hypothesis to test, not a law.
+Stage 1 is cheap in *memory* because few parameters carry optimizer state, but not cheap in *compute*: every token still costs about two-thirds of full training. The usual rationale for staging is to protect the pretrained components while the randomly initialized projector learns a usable mapping, on the theory that a random projector feeding gradients into an unfrozen LLM can damage it early (**H**). Prismatic tested this directly on the LLaVA-1.5 data: skipping the projector-only stage and fine-tuning projector and LLM together matched or beat two-stage training in their evaluation suite and removed 20–25% of training cost (**O**, author-reported, verified 2026-11-28: arXiv 2402.07865 §4.1, Fig. 4). Newer recipes go further and add images during LLM pre-training itself (§05, FRONTIER). Treat staging as a hypothesis to test on your model and data, not a law.
 
 **Worked Example (LLaVA-1.5-like 7B):**
 *Input.* Vision encoder with output width 1,024 and about 0.3B parameters, LLM hidden size 4,096 and about 7B parameters, projector = Linear(1,024→4,096), GELU, Linear(4,096→4,096), both with bias.
@@ -229,7 +233,7 @@ How do mixture weights decide what the model is trained on, and when does synthe
 **Concepts & Definitions:**
 
 - **Data sources:** web image–text pairs (noisy, short alt-text), synthetic dense captions written by a stronger captioning model, instruction datasets (conversations, VQA, OCR, grounding), and text-only instruction data.
-- **Synthetic captioning:** ShareGPT4V reports collecting about 100K detailed captions from a proprietary VLM, training a captioner on them, and using it to caption about 1.2M images (**O**, author-reported, `TODO_VERIFY`). The caption model's errors and style become training targets.
+- **Synthetic captioning:** ShareGPT4V reports collecting 100K detailed captions from GPT-4V, training a captioner on them, and expanding the set to 1.2M captions (**O**, author-reported, verified 2026-11-28: arXiv 2311.12793 abstract). The caption model's errors and style become training targets.
 - **Temperature sampling:** a common rule for drawing from sources of very different sizes:
 
 $$
@@ -269,10 +273,10 @@ Mixture weights are hyperparameters with large effects and are rarely ablated on
 **Feedback Contract:**
 - *Expected Evidence*: a mixture table whose probabilities sum to 1, with effective epochs and the share of *supervised tokens* (not samples) per source.
 - *Common Failure*: reporting mixture by sample count when the loss is averaged per token.
-- *Diagnostic Hint*: multiply $p_i$ by mean answer tokens per source; the result is the gradient share.
+- *Diagnostic Hint*: multiply $p_i$ by mean answer (supervised) tokens per source, then divide each product by their sum; the result is the supervised-token share. It is not a gradient share: two sources with equal token share can produce gradients of different size and direction, so measure per-source gradient norms separately if you need gradient attribution.
 - *Concept to Revisit*: Data mixtures; contamination (core Module 08).
 
-**Learning Outcome:** Design a mixture table with sampling probabilities, effective epochs, and gradient share, and name the risks of each synthetic source.
+**Learning Outcome:** Design a mixture table with sampling probabilities, effective epochs, and supervised-token share, and name the risks of each synthetic source.
 
 *(Effort: 30m instruction, 20m practice)*
 
@@ -303,6 +307,8 @@ where:
 1. Accuracy change is (new correct − base correct)/$n$. Items both models agree on cancel, leaving $(c - b)/n$.
 2. Per item, the paired difference is $+1$, $-1$, or $0$. Its variance is $\frac{b + c}{n} - \Delta^2$; dividing by $n$ and taking the square root gives the standard error above.
 3. An approximate 95% interval is $\Delta \pm 1.96\,SE$. Pairing removes item difficulty from the variance, so it is much tighter than comparing two independent accuracies.
+4. *Validity.* This Wald interval is a large-sample approximation and needs a reasonable number of discordant items; use it only when $b + c \ge 20$ (rule of thumb, **H**). It fails badly when discordances are rare: with $b = c = 0$ it returns $[0, 0]$, which would claim zero regression from a finite sample.
+5. *Sparse discordances ($b + c < 20$).* Because $|\Delta| \le q$, where $q$ is the population discordance rate, a conservative 95% interval is $[-q_U, q_U]$, with $q_U$ the exact (Clopper–Pearson) upper bound for $q$ from $b + c$ discordances in $n$ items. With $b + c = 0$ this bound is $q_U = 1 - 0.025^{1/n}$. For $n = 500$: $q_U = 0.0074$, so the data rule out regressions larger than 0.74 points but not smaller ones. For $b + c > 0$, compute $q_U$ with a statistics library (for example the 0.975 quantile of $\mathrm{Beta}(b + c + 1,\, n - b - c)$). Compare this bound, not the point estimate, with the release margin.
 
 **Mechanism Explanation:**
 
@@ -324,7 +330,7 @@ Stage 2 shifts the LLM toward short, image-conditioned answers. Without replay, 
 
 **Feedback Contract:**
 - *Expected Evidence*: a two-curve plot (text regression and visual gain against $r$) with paired intervals, and a stated choice of $r$ with the criterion used.
-- *Common Failure*: comparing to the base model on a different item sample, or treating overlapping unpaired intervals as "no regression."
+- *Common Failure*: comparing to the base model on a different item sample, treating overlapping unpaired intervals as "no regression," or reporting a Wald interval of $[0, 0]$ when no item changed.
 - *Diagnostic Hint*: save per-item correctness for both models; $b$ and $c$ come straight from that table.
 - *Concept to Revisit*: Paired comparison (core Module 00).
 
@@ -346,16 +352,23 @@ Stage 2 shifts the LLM toward short, image-conditioned answers. Without replay, 
 - [Prismatic VLMs](https://arxiv.org/abs/2402.07865) — Karamcheti et al. (2024). A controlled study of VLM design choices, including whether the separate alignment stage is needed. Author-reported; scope to their setup.
 - [Cambrian-1](https://arxiv.org/abs/2406.16860) — Tong et al. (2024). Data-mixture and vision-encoder studies; author-reported.
 
-**CURRENT DEFAULT** (the module's recommended baseline, not a survey of industry practice): a pinned chat template, decoded loss-mask audit, a mixture table with explicit text-only share, and paired text-only regression reported with every visual gain.
+**FRONTIER / NEWER WORK** (added 2026-11-28; none is a universal recipe):
+
+- [Should VLMs be Pre-trained with Image Data?](https://arxiv.org/abs/2503.07603) — Keh et al. (March 2025). Trains models that add image tokens at different points of LLM pre-training. Author-reported: for a 1B model, introducing visual tokens 80% of the way through pre-training gave a 2% average gain on six tasks over adding them to a fully pre-trained model, while keeping text-only performance. Abstract-level reading; scope to their 1B-scale setup. It challenges the assumption in Lesson VL4.1 that vision is always added after the LLM is finished.
+- [InternVL3](https://arxiv.org/abs/2504.10479) — Zhu et al. (April 2025). Replaces post-hoc adaptation with "native multimodal pre-training": multimodal and pure-text data in a single pre-training stage, followed by SFT and preference optimization. Author-reported, abstract-level reading; text retention is claimed, not measured here.
+- [DataComp-VLM](https://arxiv.org/abs/2606.28551) — Farina et al. (June 2026). A controlled benchmark of VLM data curation across 1B–8B models. Author-reported: mixing matters more than filtering, and instruction-heavy mixtures scale better than caption-heavy ones. Their baseline mix is 10% image–caption, 5% multimodal documents, 15% text-only, 70% instruction data (section-level reading, "DCVLM-Baseline"). A useful published reference point for the replay share $r$ in Lesson VL4.4 and LAB B, not a default to copy.
+
+**CURRENT DEFAULT** (the module's recommended baseline, not a survey of industry practice): a pinned chat template, decoded loss-mask audit, a mixture table with explicit text-only share, and paired text-only regression reported with every visual gain. Run a single-stage (no projector-only warm-up) arm as a baseline alongside the two-stage recipe, since the 2024–2026 sources above report that the separate alignment stage is not always needed.
 
 **LEGACY / INSUFFICIENT:** reporting only visual benchmarks; mixtures stated by sample count; unaudited synthetic captions; "we kept some text data" without a share or a measured effect.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (`haotian-liu/LLaVA` at commit `c121f0432da27facab705978f83c4ada465e46fd`, read 2026-11-28; static inspection, nothing executed)
 
 - `haotian-liu/LLaVA`:
-  - `llava/train/train.py`: the preprocessing functions that build conversations from the template and set masked labels to `IGNORE_INDEX` (Lesson VL4.2).
-  - `llava/model/multimodal_projector/builder.py`: projector construction, including the `mlp2x_gelu` option (Lesson VL4.1).
-  - `scripts/v1_5/pretrain.sh` and `scripts/v1_5/finetune.sh`: which components are frozen per stage and the learning rates used.
+  - `llava/train/train.py`: `preprocess_v1` and `preprocess_plain` build conversations from the template and set masked labels to `IGNORE_INDEX`, which `llava/constants.py` defines as `-100` (Lesson VL4.2).
+  - `llava/model/multimodal_projector/builder.py`: `build_vision_projector` parses `mlp(\d+)x_gelu`, so `mlp2x_gelu` is Linear → GELU → Linear (Lesson VL4.1).
+  - `scripts/v1_5/pretrain.sh`: stage 1 on `blip_laion_cc_sbu_558k.json` with `--tune_mm_mlp_adapter True` (projector only) at learning rate `1e-3`.
+  - `scripts/v1_5/finetune.sh`: stage 2 on `llava_v1_5_mix665k.json`, loading the stage-1 projector, at learning rate `2e-5`. Both scripts take features from `--mm_vision_select_layer -2`.
 - Scope: one reference implementation. Other training stacks build masks and freeze modules differently; trace yours the same way.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -406,6 +419,8 @@ delta = (c - b) / items
 se = math.sqrt(b + c - (b - c) ** 2 / items) / items
 assert delta == -0.07 and round(se, 4) == 0.0182
 assert [round(delta - 1.96 * se, 3), round(delta + 1.96 * se, 3)] == [-0.106, -0.034]
+q_u = 1 - 0.025 ** (1 / 500)                             # b = c = 0: exact upper bound
+assert round(q_u, 4) == 0.0074
 ```
 
 ## 07 Break / Incident Scenarios
@@ -416,7 +431,7 @@ assert [round(delta - 1.96 * se, 3), round(delta + 1.96 * se, 3)] == [-0.106, -0
 A new VLM checkpoint improves internal visual QA accuracy by a large margin. After release, users report that text-only chats got terse, the model sometimes says "In the image…" when no image was sent, and it answers some safety-relevant text prompts it used to decline. The training run changed the mixture, unfroze the vision encoder, and updated the chat template.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** no or reduced text-only replay; template change moved loss onto the wrong tokens; short-answer VQA dominating the gradient share; evaluation contamination inflating VQA; encoder unfreezing; the old model's safety data missing from the new mixture.
+1. **Form Competing Hypotheses:** no or reduced text-only replay; template change moved loss onto the wrong tokens; short-answer VQA dominating the supervised-token share; evaluation contamination inflating VQA; encoder unfreezing; the old model's safety data missing from the new mixture.
 2. **Identify Missing Evidence:** mixture tables (by samples and by supervised tokens) for both runs, decoded loss masks under both templates, per-item text-only results for both checkpoints, overlap between training images and the VQA evaluation set.
 3. **Design Discriminating Measurements:** retrain or replay one factor at a time on a small model: template only, mixture only, encoder unfreeze only; compute paired $\Delta$ on text-only and safety items for each.
 4. **Rank Explanations:** keep the explanations whose single-factor change reproduces the regression; treat the VQA gain as unproven until the contamination check is done.
@@ -458,14 +473,14 @@ Submit the stage plan, mask audit, mixture table, LAB A and LAB B results, the I
 |---|---|---|---|---|
 | Stage plan cost accounting | VL4.1 | VL4.1 Guided Practice; LAB A | Deliverable 1 | Predicted vs measured memory and step-time table |
 | Loss-mask audit | VL4.2 | VL4.2 Guided Practice; LAB A | Deliverable 2; Incident VL4.1 step 2 | Decoded loss-carrying tokens per source |
-| Mixture design and synthetic data | VL4.3 | VL4.3 Guided Practice; LAB B | Deliverables 3, 4 | Mixture table with gradient share and provenance |
+| Mixture design and synthetic data | VL4.3 | VL4.3 Guided Practice; LAB B | Deliverables 3, 4 | Mixture table with supervised-token share and provenance |
 | Forgetting measurement | VL4.4 | VL4.4 Guided Practice; LAB B | Deliverables 5, 6; Incident VL4.1 steps 3–6 | Replay curve with paired intervals |
 
 ## 11 Exit Criteria & Module Wrap-Up
 
 ### Exit Criteria
 
-A learner passes when they can predict per-stage memory and compute, prove which tokens carry loss, express a mixture as gradient share with effective epochs, measure text-only regression as a paired interval, and choose a replay share from a measured curve.
+A learner passes when they can predict per-stage memory and compute, prove which tokens carry loss, express a mixture as supervised-token share with effective epochs, measure text-only regression as a paired interval, and choose a replay share from a measured curve.
 
 ### Module Wrap-Up (Final Mental Model Reconstruction)
 

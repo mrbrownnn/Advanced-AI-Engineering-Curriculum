@@ -19,7 +19,18 @@ This module covers the TTS pipeline, text normalization, codec language models, 
 - MOS, UTMOS, speaker similarity, and ASR round-trip WER are defined in [Speech Module 05](../05-speech-evaluation/README.md).
 - Flow matching and diffusion as general generative models are treated in depth in the [Generative Media track](../../generative-media/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Architecture facts and constants attributed to papers (VALL-E, Voicebox, Matcha-TTS, HiFi-GAN, BigVGAN) or to reference code were written from the cited sources but were **not** re-read against a pinned paper version or commit in this revision (`TODO_VERIFY`). All latency figures in worked examples are hypothetical inputs for arithmetic, not measurements. Pin and re-check sources before citing them elsewhere.
+**Research status:** satellite 80/20 revision, 2026-11-28 (first written 2026-11-26). Formulas below are derived in the text.
+- *Verified 2026-11-28 against primary sources:*
+  - VALL-E codec setup and AR/NAR factorization: arXiv 2301.02111 LaTeX source, §"Training: Conditional Codec Language Modeling".
+  - The conditional OT path: arXiv 2210.02747 LaTeX source, §4.1 Example II, Eq. `e:cfm_cond_ot`; it matches `Matcha-TTS` code at a pinned commit.
+  - HiFi-GAN V1 sample rate, hop, upsampling rates, padding, and discriminators: `jik876/hifi-gan` at a pinned commit.
+  - BigVGAN Snake activation with anti-aliased `Activation1d`: `NVIDIA/BigVGAN` at a pinned commit.
+  - arXiv IDs and abstracts of every paper in §05. Commits are listed in the source trace.
+- *Added 2026-11-28:* 2025 work on low-frame-rate tokenizers, duration control in AR models, fast flow-matching TTS, and inference-time scaling (§05, Lessons SP3.2–SP3.3). Read at abstract level plus the cited sections.
+- *Fixed 2026-11-28:* the frame-budget formula in Lesson SP3.1 now separates analysis framing from synthesis length (PR #10 review).
+- *Still unverified:* AudioSeal robustness is quoted only as its authors' claim. No `TODO_VERIFY` items remain.
+
+All latency figures in worked examples are hypothetical inputs for arithmetic, not measurements.
 
 **Module Orientation**
 
@@ -112,24 +123,29 @@ Which part of the output is fixed before any neural network runs, and how many a
 - **Grapheme-to-phoneme (G2P):** converting words to phonemes. Some modern systems skip it and model characters or subwords directly, which moves pronunciation errors into the acoustic model.
 - **Duration:** how many acoustic frames each phoneme occupies. Systems such as FastSpeech 2 predict it explicitly; codec LMs decide it implicitly by when they stop generating (**O**).
 
-Acoustic frame count for a mel-based model:
+Frame budget for synthesis with a mel vocoder that emits exactly $h$ samples per frame:
 
 $$
-N_{\text{frames}} = 1 + \left\lfloor \frac{D \cdot f_s}{h} \right\rfloor
+N_{\text{frames}} = \left\lceil \frac{D \cdot f_s}{h} \right\rceil, \qquad
+L_{\text{out}} = N_{\text{frames}} \cdot h, \qquad
+\text{trim} = L_{\text{out}} - D \cdot f_s
 $$
 
 where:
 
-- $N_{\text{frames}}$ is the number of mel frames the acoustic model must produce (center padding, as in Speech Module 01);
-- $D$ is the output duration in seconds;
+- $N_{\text{frames}}$ is the number of mel frames the acoustic model must produce;
+- $D$ is the target output duration in seconds, and $D \cdot f_s$ is assumed to be a whole number of samples;
 - $f_s$ is the vocoder's sample rate in Hz;
-- $h$ is the hop in samples.
+- $h$ is the hop in samples, equal to the product of the vocoder's upsampling rates;
+- $L_{\text{out}}$ is the number of samples the vocoder produces;
+- $\text{trim}$ is the number of trailing samples to cut so the output lasts exactly $D$ seconds ($0 \le \text{trim} < h$).
 
 *Step-by-step reading.*
 
-1. $D \cdot f_s$ is the number of waveform samples.
-2. Dividing by $h$ counts hops; center padding adds one frame (Speech Module 01, Lesson SP1.2).
-3. The vocoder must upsample each frame by exactly $h$ samples, so $f_s$ and $h$ are a shared contract between acoustic model and vocoder.
+1. $D \cdot f_s$ is the number of waveform samples wanted.
+2. Each frame becomes exactly $h$ samples, so $\lceil D f_s / h \rceil$ frames is the fewest that cover the target.
+3. The vocoder output is a whole number of hops, so it is up to $h - 1$ samples too long; trimming the tail gives the exact duration.
+4. *Analysis framing is a separate convention.* When mels are computed from real audio for training, the frame count depends on padding. Speech Module 01's centered STFT gives $1 + \lfloor L/h \rfloor$ frames. HiFi-GAN pads $(n_{fft} - h)/2$ samples on each side with `center=False`, which gives $\lfloor L/h \rfloor$ frames, and its training segments are whole multiples of $h$ (**O**, verified at the pinned commit, `meldataset.py`). Use the acoustic model's own convention when matching training data, and the formula above when sizing synthesis output.
 
 **Mechanism Explanation:**
 
@@ -142,14 +158,16 @@ Normalization is rule- or model-based and runs before synthesis, so its errors a
 - a URL or code identifier passed through unchanged and spelled letter by letter.
 
 **Worked Example (frame budget):**
-*Input.* A 22.05 kHz vocoder with hop 256 (a common HiFi-GAN configuration, **O**, `TODO_VERIFY`), and a sentence whose target duration is 10 s.
+*Input.* A 22.05 kHz vocoder with hop 256, which is HiFi-GAN's V1 configuration (`sampling_rate` 22050, `hop_size` 256, 80 mels; **O**, verified in `config_v1.json` at the pinned commit). The target duration is 10 s.
 
 *Steps.*
-- Samples: $10 \times 22{,}050 = 220{,}500$.
+- Samples wanted: $10 \times 22{,}050 = 220{,}500$.
 - Frame rate: $22{,}050 / 256 = 86.13$ frames per second.
-- Frames: $1 + \lfloor 220{,}500 / 256 \rfloor = 1 + 861 = 862$.
+- Frames: $\lceil 220{,}500 / 256 \rceil = \lceil 861.33 \rceil = 862$.
+- Vocoder output: $862 \times 256 = 220{,}672$ samples, so trim $172$ samples (7.8 ms).
+- For comparison, analysis of a real 10 s clip gives 862 frames with Speech Module 01's centered STFT and $\lfloor 861.33 \rfloor = 861$ frames with HiFi-GAN's padding.
 
-*Result.* The acoustic model must produce an $862 \times n_{mels}$ matrix. A duration error of 10% changes this by about 86 frames and changes speaking rate audibly.
+*Result.* The acoustic model must produce an $862 \times 80$ matrix, and the waveform must be trimmed to the requested length. A duration error of 10% changes the frame count by about 86 frames and changes speaking rate audibly.
 
 **Knowledge Check:** A transcript says "Call 555-0123 at 3:30 pm." Which errors here are normalization errors, and which would only appear after synthesis?
 
@@ -173,7 +191,7 @@ How many sequential steps does a codec LM need for one utterance, and why does i
 **Concepts & Definitions:**
 
 - **Codec LM TTS:** treat speech generation as language modeling over neural-codec tokens ([Speech Module 01](../01-audio-representation/README.md), Lesson SP1.4). VALL-E conditions on phonemes and a short acoustic prompt from the target speaker and generates EnCodec tokens (**O**).
-- **VALL-E factorization:** the first codebook is generated autoregressively over time; codebooks 2 to $Q$ are each generated non-autoregressively, one codebook per step, conditioned on all earlier codebooks (**O**, `TODO_VERIFY`):
+- **VALL-E factorization:** the first codebook is generated autoregressively over time; codebooks 2 to $Q$ are each generated non-autoregressively, one codebook per step, conditioned on all earlier codebooks (**O**, verified 2026-11-28, arXiv 2301.02111 §"Training: Conditional Codec Language Modeling"). In the paper the AR stage is prompted with the first-codebook tokens of the enrolled recording, and the NAR stage with all eight prompt codebooks summed; the formula below writes both as $P$:
 
 $$
 p(C \mid x, P) = \prod_{t=1}^{T} p\!\left(c_{t,1} \mid c_{<t,1}, x, P\right) \cdot \prod_{j=2}^{Q} p\!\left(c_{:,j} \mid c_{:,<j}, x, P\right)
@@ -192,14 +210,14 @@ where:
 1. The first product has $T$ factors, each conditioned on earlier frames of codebook 1: that is $T$ sequential forward passes.
 2. The second product has $Q - 1$ factors, each producing a whole codebook column in one pass: that is $Q - 1$ further passes.
 3. Total sequential passes: $T + Q - 1$, instead of $T \cdot Q$ for a flat autoregressive sequence.
-4. Duration is not predicted: the AR stage decides when to emit an end token, so length errors and alignment errors come from the same place.
+4. Duration is not predicted: the AR stage decides when to emit an end token, so length errors and alignment errors come from the same place. This is a property of VALL-E's design, not of all AR models. IndexTTS2 (2025) adds a mode where the caller fixes the number of generated tokens, and so the duration, while keeping a free-length mode (**O**, author-reported, §05).
 
 **Mechanism Explanation:**
 
 Nothing in the AR stage forces attention over phonemes to move monotonically forward. If it attends back to an earlier phoneme, the model repeats a word; if it jumps forward, it skips one; if it never emits the end token, it babbles until a length limit. Sampling temperature and prompt quality change how often this happens (**H**, measure in LAB A). Duration-explicit models (FastSpeech 2, Matcha-TTS) avoid this class of failure by construction but give up the free-form prosody an LM can produce.
 
 **Worked Example (sequential steps for 10 s):**
-*Input.* EnCodec 24 kHz at $r = 75$ frames per second with $Q = 8$ codebooks (6 kbit/s), as in VALL-E (**O**, `TODO_VERIFY`). A 3 s prompt and 10 s of target speech.
+*Input.* EnCodec 24 kHz at $r = 75$ frames per second (a 320-fold reduction) with $Q = 8$ codebooks of 1,024 entries (6 kbit/s), as in VALL-E. The paper itself states that 10 s becomes a $750 \times 8$ matrix (**O**, verified 2026-11-28, arXiv 2301.02111 §"Problem Formulation"). A 3 s prompt and 10 s of target speech.
 
 *Steps.*
 - Target frames: $T = 10 \times 75 = 750$.
@@ -212,6 +230,11 @@ Nothing in the AR stage forces attention over phonemes to move monotonically for
 *Result.* The hybrid design cuts sequential passes by about 7.9 times. The AR stage still dominates: 750 of the 757 passes.
 
 *Hypothetical timing.* If one AR pass takes 12 ms and one NAR pass 30 ms on some GPU, generation takes $750 \times 0.012 + 7 \times 0.030 = 9.21$ s for 10 s of audio, an RTF near 0.92 before the codec decoder runs. These timings are assumptions for the arithmetic only.
+
+*Newer lever: lower the frame rate.* Because AR passes equal $D \cdot r$, the 2025 direction has been to shrink $r$ rather than only speed up each pass.
+- VibeVoice uses a continuous causal tokenizer that downsamples 24 kHz audio by 3,200, to $r = 7.5$ Hz. It generates each latent frame autoregressively with a small diffusion head ("next-token diffusion") (**O**, author-reported, §05).
+- For the same 10 s, that is $10 \times 7.5 = 75$ AR steps instead of 750, ten times fewer. Each step now also runs a diffusion head, so compare measured time, not step counts.
+- The authors report a speech-to-text token ratio of about 2:1, which is what makes a long multi-speaker script fit in one LM context.
 
 **Knowledge Check:** Why does a longer acoustic prompt improve speaker similarity but increase the cost of every AR pass?
 
@@ -234,7 +257,7 @@ What does a flow-matching TTS model compute per step, and what do fewer solver s
 
 **Concepts & Definitions:**
 
-- **Conditional flow matching (CFM):** learn a velocity field that moves samples from noise $x_0$ to data $x_1$ along a chosen path. With the optimal-transport-style straight path (**O**, Lipman et al., `TODO_VERIFY`):
+- **Conditional flow matching (CFM):** learn a velocity field that moves samples from noise $x_0$ to data $x_1$ along a chosen path. With the optimal-transport-style straight path (**O**, verified 2026-11-28: Lipman et al., arXiv 2210.02747 §4.1 Example II, and the identical lines in `Matcha-TTS` `compute_loss` at the pinned commit):
 
 $$
 x_t = \bigl(1 - (1 - \sigma_{\min})\,t\bigr)\,x_0 + t\,x_1, \qquad u_t = x_1 - (1 - \sigma_{\min})\,x_0
@@ -255,7 +278,8 @@ where:
 3. Sampling starts from fresh noise and integrates $dx/dt = v_\theta$ from $t = 0$ to $1$, for example with $N$ Euler steps $x \leftarrow x + \frac{1}{N} v_\theta(x, t)$.
 4. Each step processes the whole utterance at once: cost is $N$ full-sequence passes, independent of duration in step count.
 
-- **Voicebox** trains a flow-matching model to infill masked speech given text and surrounding audio, which supports zero-shot TTS, editing, and denoising (**O**). **Matcha-TTS** uses an OT-CFM decoder with an explicit duration model and reports good quality with few solver steps (**O**, author-reported).
+- **Voicebox** trains a flow-matching model to infill masked speech given text and surrounding audio, which supports zero-shot TTS, editing, and denoising (**O**). **Matcha-TTS** uses an OT-CFM decoder with an explicit duration model and reports good quality with few solver steps (**O**, author-reported). Its sampler is plain fixed-step Euler over `torch.linspace(0, 1, N + 1)` with default $\sigma_{\min} = 10^{-4}$ (**O**, verified at the pinned commit).
+- **Newer flow-matching TTS (2024–2025):** F5-TTS drops the separate duration model and phoneme alignment, padding text with filler tokens to the target length, so only the total duration must be chosen. ZipVoice adds flow distillation to cut solver steps and remove the classifier-free-guidance overhead (**O**, author-reported, §05). Both reduce $N$ or per-step cost, the two terms in the step budget below.
 
 **Mechanism Explanation:**
 
@@ -295,8 +319,8 @@ Where does the remaining latency go, and how do we know the output is still the 
 
 **Concepts & Definitions:**
 
-- **Neural vocoder:** maps mel frames to waveform. HiFi-GAN upsamples with transposed convolutions and is trained adversarially with multi-period and multi-scale discriminators; BigVGAN adds periodic (Snake) activations and anti-aliasing for better generalization to unseen speakers and recording conditions (**O**, `TODO_VERIFY`).
-- **Upsampling contract:** the product of the vocoder's upsampling rates must equal the hop $h$. HiFi-GAN V1 uses rates $8 \times 8 \times 2 \times 2 = 256$ (**O**, `TODO_VERIFY`).
+- **Neural vocoder:** maps mel frames to waveform. HiFi-GAN upsamples with transposed convolutions and is trained adversarially with multi-period and multi-scale discriminators (**O**, verified: `MultiPeriodDiscriminator` and `MultiScaleDiscriminator` in `models.py` at the pinned commit). BigVGAN adds periodic Snake activations, $x + \frac{1}{\alpha}\sin^2(\alpha x)$, wrapped in anti-aliased resampling, for better generalization to unseen speakers and recording conditions (**O**, verified: arXiv 2206.04658 abstract and `activations.py` / `bigvgan.py` at the pinned commit; generalization claims are author-reported).
+- **Upsampling contract:** the product of the vocoder's upsampling rates must equal the hop $h$. HiFi-GAN V1 uses rates $8 \times 8 \times 2 \times 2 = 256$, which equals its `hop_size` (**O**, verified in `config_v1.json`). Each `ConvTranspose1d` has kernel $k$, stride $u$, and padding $(k-u)/2$, so it maps length $L$ to $(L-1)u - (k-u) + k = uL$: exactly $u$ samples per input step, and $h$ samples per mel frame overall.
 - **Real-time factor:**
 
 $$
@@ -360,8 +384,28 @@ Zero-shot cloning conditions on a few seconds of a new speaker. **Speaker drift*
 - [Voicebox](https://arxiv.org/abs/2306.15687) — Le et al. (2023). Text-guided flow-matching infilling; author-reported results, scope to their data.
 - [Matcha-TTS](https://arxiv.org/abs/2309.03199) — Mehta et al. (2023). OT-CFM decoder with few solver steps; author-reported speed and quality.
 - [BigVGAN](https://arxiv.org/abs/2206.04658) — Lee et al. (2022). Universal vocoder; author-reported out-of-distribution robustness.
-- [Conditional Variational Autoencoder with Adversarial Learning for End-to-End TTS (VITS)](https://arxiv.org/abs/2106.06103) — Kim et al. (2021). End-to-end alternative that removes the separate vocoder stage (`TODO_VERIFY` arXiv ID).
+- [Conditional Variational Autoencoder with Adversarial Learning for End-to-End TTS (VITS)](https://arxiv.org/abs/2106.06103) — Kim et al. (2021). End-to-end alternative that removes the separate vocoder stage (arXiv ID and title verified 2026-11-28).
+- [F5-TTS](https://arxiv.org/abs/2410.06885) — Chen et al. (Oct 2024). Fully non-autoregressive flow matching with a DiT; text is padded with filler tokens to the speech length, so there is no duration model or phoneme aligner, and an inference-time "Sway Sampling" schedule for flow steps. Author-reported RTF 0.15. Abstract-level reading.
 - Bark and other open codec-LM systems: check the repository's own documentation; no paper-level claim is made here.
+
+**NEWER WORK, 2025** (added 2026-11-28; read at abstract level plus the sections cited; all results author-reported and scoped to the authors' data and baselines)
+
+- [VibeVoice Technical Report](https://arxiv.org/abs/2508.19205) — Peng et al. (Aug 2025).
+  - Continuous causal speech tokenizer: 24 kHz audio downsampled 3,200 times to 7.5 frames per second.
+  - "Next-token diffusion": an LLM generates the latent frames autoregressively, with a diffusion head producing each frame.
+  - Reported limits: up to 90 minutes in a 64K context with up to 4 speakers. A later conference version may state a different length, so check the version you cite.
+  - Changes Lesson SP3.2: frame rate is now the main lever on AR step count.
+- [IndexTTS2](https://arxiv.org/abs/2506.21619) — Zhou et al. (Jun 2025).
+  - An AR zero-shot TTS with two modes: a fixed generated-token count for exact duration (for example, dubbing), and free generation.
+  - Separates emotion from speaker identity.
+  - Changes Lesson SP3.2: AR models are not inherently duration-blind.
+- [ZipVoice](https://arxiv.org/abs/2506.13053) — Zhu et al. (Jun 2025).
+  - Compact flow-matching zero-shot TTS: Zipformer vector-field estimator, average-upsampling alignment, and flow distillation to cut steps and remove CFG overhead.
+  - Reported as 3 times smaller and up to 30 times faster than a DiT flow-matching baseline.
+- [Llasa](https://arxiv.org/abs/2502.04128) — Ye et al. (Feb 2025).
+  - A single Transformer over a single-codebook VQ codec, aligned with Llama-style LLMs (1B/3B/8B released).
+  - Reports that more training compute improves naturalness and prosody, and that inference-time search with speech-understanding verifiers shifts outputs toward the verifiers' preferences.
+  - Links to test-time compute in core [Module 06](../../advanced-ai-engineering/06-reasoning-test-time-compute/README.md).
 
 **CURRENT DEFAULT:** a logged, testable text normalizer; an acoustic model chosen by measured robustness (round-trip WER) and latency; a vocoder whose sample rate, hop, and mel contract match the acoustic model exactly; per-segment speaker similarity for cloning.
 
@@ -370,14 +414,20 @@ Zero-shot cloning conditions on a few seconds of a new speaker. **Speaker drift*
 **SAFETY AND CONSENT (production requirement)**
 
 - Zero-shot cloning can impersonate a real person from a few seconds of audio. Production systems must record consent from the voice owner, restrict cloning to verified voices, and keep an audit log of prompts and outputs.
-- Add a detectable signal to generated audio. Audio watermarking methods such as [AudioSeal](https://arxiv.org/abs/2401.17264) — San Roman et al. (2024) — embed a mark designed to survive common edits (author-reported robustness, `TODO_VERIFY`). A watermark helps detection but does not replace consent.
+- Add a detectable signal to generated audio. Audio watermarking methods such as [AudioSeal](https://arxiv.org/abs/2401.17264) — San Roman et al. (2024) — embed a mark that the generator/detector pair is trained to localize down to the sample level (arXiv ID and abstract verified 2026-11-28). Robustness to real-world edits and detection speed are the authors' own claims; test them against your own transformations. A watermark helps detection but does not replace consent.
 - Treat reference audio as personal data: retention limits, deletion on request, and no reuse for training without permission. Threat modeling for such features belongs to core [Module 18](../../advanced-ai-engineering/18-ai-security/README.md).
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28 at the commits below; nothing was executed)
 
-- `shivammehta25/Matcha-TTS`, file `matcha/models/components/flow_matching.py`: the CFM training loss and the fixed-step Euler sampler (Lesson SP3.3).
-- `jik876/hifi-gan`, file `models.py` (`Generator`) and `config_v1.json` (`upsample_rates`): the upsampling contract (Lesson SP3.4).
-- `facebookresearch/encodec`: the codec whose token contract VALL-E-style models generate (Speech Module 01 source trace).
+- `shivammehta25/Matcha-TTS@bd4d90d93214b37f7a159cf205ae85762c2c10aa`, file `matcha/models/components/flow_matching.py`:
+  - `compute_loss`: `y = (1 - (1 - sigma_min) * t) * z + t * x1` and `u = x1 - (1 - sigma_min) * z` (Lesson SP3.3).
+  - `solve_euler`: fixed-step Euler over `linspace(0, 1, n_timesteps + 1)`.
+- `jik876/hifi-gan@4769534d45265d52a904b850da5a622601885777`:
+  - `config_v1.json`: `upsample_rates [8,8,2,2]`, `hop_size 256`, `sampling_rate 22050`, `num_mels 80`.
+  - `models.py`: `Generator` uses `ConvTranspose1d(k, u, padding=(k-u)//2)`, and the file defines `MultiPeriodDiscriminator` and `MultiScaleDiscriminator` (Lesson SP3.4).
+  - `meldataset.py`: `mel_spectrogram` reflect-pads `(n_fft-hop_size)/2` per side with `center=False` (Lesson SP3.1).
+- `NVIDIA/BigVGAN@7d2b454564a6c7d014227f635b7423881f14bdac`: `activations.py` (`Snake`, `SnakeBeta`) and `bigvgan.py` (`AMPBlock1` wraps them in `Activation1d`).
+- `facebookresearch/encodec@0e2d0aed29362c8e8f52494baf3e6f99056b214f`: the codec whose token contract VALL-E-style models generate (Speech Module 01 source trace).
 - Scope: reference implementations. Production TTS stacks often reimplement vocoders and samplers; check each one separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -409,8 +459,14 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 **Runnable arithmetic check (CPU; not a quality experiment):**
 ```python
 import math
-assert 1 + (10 * 22_050) // 256 == 862                   # mel frames for 10 s
+L = 10 * 22_050
+N = -(-L // 256)                                         # ceil: frames to synthesize
+assert (L, N, N * 256, N * 256 - L) == (220_500, 862, 220_672, 172)
+assert 1 + L // 256 == 862 and L // 256 == 861           # centered vs HiFi-GAN analysis
 assert math.isclose(22_050 / 256, 86.1328125)
+k, u = 16, 8                                             # ConvTranspose1d length map
+assert all((n - 1) * u - (k - u) + k == u * n for n in range(1, 100))
+assert 24_000 / 3_200 == 7.5 and 10 * 7.5 == 75          # VibeVoice AR steps for 10 s
 r, Q = 24_000 // 320, 8
 T = 10 * r
 assert (T, 3 * r) == (750, 225)                          # target and prompt frames

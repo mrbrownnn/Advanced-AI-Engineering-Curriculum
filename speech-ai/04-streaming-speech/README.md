@@ -21,7 +21,11 @@ This module covers chunked and sliding-window ASR, the latency anatomy of a chun
 - The full turn-taking state machine belongs to [Speech Module 06](../06-voice-agent-systems/README.md).
 - Queueing under concurrent streams builds on core [Module 04](../../advanced-ai-engineering/04-serving-scheduling-capacity/README.md); media clocks build on core [Module 21, Lesson 21.4](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Latency, RTF, re-transcription, and buffering formulas are derived in the text. Constants attributed to papers or code (WebRTC VAD frame sizes and modes, Silero VAD chunk size, the LocalAgreement policy and its default $n$ in `whisper_streaming`) were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). All per-chunk compute times in worked examples are hypothetical inputs, not measurements.
+**Research status:** satellite 80/20 revision 2026-11-28 (first written 2026-11-26).
+- Latency, RTF, re-transcription, capacity, and buffering formulas are derived in the text. The capacity rule now keeps utilization headroom, and the playout bound now includes first-chunk startup (review fixes).
+- Verified on 2026-11-28 against pinned source: the LocalAgreement commit rule and buffer-trimming default in `ufal/whisper_streaming`, WebRTC VAD frame sizes, rates, and modes in `wiseman/py-webrtcvad`, and Silero VAD chunk sizes and segmenter defaults in `snakers4/silero-vad` (commits listed in the source trace).
+- Added 2025–2026 work, read at abstract level plus the authors' repository READMEs: SimulStreaming / AlignAtt, Delayed Streams Modeling, a codec-feature streaming endpointer, and endpoint anticipation. Their reported numbers are author-reported and were not reproduced.
+- No `TODO_VERIFY` items remain. All per-chunk compute times in worked examples are hypothetical inputs, not measurements.
 
 **Module Orientation**
 
@@ -32,7 +36,7 @@ This module covers chunked and sliding-window ASR, the latency anatomy of a chun
   - measure partial-transcript stability under a commit policy;
   - tune VAD endpointing and barge-in against false triggers;
   - size a playback buffer for streaming TTS.
-- **Environment:** Python 3.10+, a streaming-capable ASR runtime (for example `faster-whisper` with the `whisper_streaming` policy, or a chunked RNN-T/CTC model), a VAD (Silero or WebRTC VAD), any streaming TTS, and a way to replay audio in real time with injected network jitter. CPU works for single streams; a GPU is optional for concurrency tests.
+- **Environment:** Python 3.10+, a streaming-capable ASR runtime (for example `faster-whisper` with the `whisper_streaming` LocalAgreement policy, the AlignAtt policy in `SimulStreaming`, or a chunked RNN-T/CTC model), a VAD (Silero or WebRTC VAD), any streaming TTS, and a way to replay audio in real time with injected network jitter. CPU works for single streams; a GPU is optional for concurrency tests.
 - **Evidence rule:** separate source observations (**O**), derivations (**D**), and hypotheses that need measurement (**H**).
 - **If You Only Have One Week**: Lessons SP4.1 and SP4.2. They give the latency decomposition and the RTF/capacity arithmetic that every other streaming decision depends on.
 
@@ -140,6 +144,10 @@ where:
 
 Shrinking $C$ lowers the algorithmic term but increases the number of updates per second, which multiplies compute (Lesson SP4.2) and usually lowers accuracy because each decision has less context. Lookahead $A$ buys accuracy at a fixed latency cost. A commit policy buys stability at a cost of $(n-1)C$.
 
+Two newer designs remove the confirming update ($n = 1$) and pay a fixed delay instead, so they fit the same formula with $A$ reinterpreted:
+- **AlignAtt** (used by `SimulStreaming`, the 2025 successor to `whisper_streaming`) uses Whisper's cross-attention to stop decoding when the attended audio frame is within a threshold of the end of the buffer; that threshold plays the role of $A$ (**O**, `--frame_threshold`, in 0.02 s frames for large-v3).
+- **Delayed Streams Modeling** trains a decoder-only model on time-aligned audio and text streams with the text stream delayed by a fixed amount; Kyutai's released STT models use 0.5 s and 2.5 s delays (**O**, repository README). That delay is $A$, with $n = 1$.
+
 **Worked Example (sliding-window loop with agreement):**
 *Input.* $C = 1.0$ s, $A = 0$, $n = 2$, $t_c = 0.30$ s, $t_n = 0.05$ s (hypothetical inputs).
 
@@ -195,15 +203,21 @@ where:
 1. In real time, one update happens every $C$ seconds of audio.
 2. Each update costs $t_e + t_d$ seconds of device time.
 3. Device seconds per audio second is therefore $(t_e + t_d)/C$.
-4. If the encoder were not padded and the buffer grew by $C$ per update up to $k$ updates, total encoder work would be proportional to $C(1 + 2 + \dots + k) = C\,k(k+1)/2$: quadratic in stream length until the buffer is trimmed. Trimming the buffer at committed sentence boundaries is what keeps this bounded.
+4. If the encoder were not padded and the buffer grew by $C$ per update up to $k$ updates, total encoder work would be proportional to $C(1 + 2 + \dots + k) = C\,k(k+1)/2$: quadratic in stream length until the buffer is trimmed. Trimming the buffer at committed boundaries is what keeps this bounded. `whisper_streaming` defaults to trimming completed segments once the buffer exceeds 15 s, with an option to trim at completed sentences instead (**O**, `OnlineASRProcessor`, `buffer_trimming=("segment", 15)`).
 
-Capacity without batching: a device serving streams one update at a time saturates when the sum of per-stream RTF reaches 1:
+Capacity without batching: a device serving streams one update at a time saturates when the sum of per-stream RTF reaches 1. At exactly 1 there is no spare capacity, so any variation in $t_e$ or $t_d$ creates a backlog that never clears. Admit streams only up to a utilization target $u_{\max} < 1$:
 
 $$
-N_{\max} = \left\lfloor \frac{1}{\text{RTF}_{\text{stream}}} \right\rfloor
+N_{\max} = \left\lfloor \frac{u_{\max}}{\text{RTF}_{\text{stream}}} \right\rfloor
 $$
 
-where $N_{\max}$ is the largest number of concurrent streams whose total device time per second stays below one second. Beyond it, updates queue and latency grows without bound (core Module 04).
+where:
+
+- $N_{\max}$ is the largest number of concurrent streams to admit;
+- $u_{\max}$ is the target utilization, strictly below 1, chosen from the measured variability of per-update time (this module uses $0.8$);
+- $\text{RTF}_{\text{stream}}$ is the per-stream RTF above.
+
+Total device time per second is then at most $u_{\max}$. Above $1/\text{RTF}_{\text{stream}}$ streams, updates queue and latency grows without bound; between $u_{\max}/\text{RTF}$ and $1/\text{RTF}$ the queue is stable on average but tail latency rises sharply (core Module 04).
 
 **Mechanism Explanation:**
 
@@ -212,12 +226,12 @@ Offline benchmarks report RTF for one long file processed once. A sliding-window
 **Worked Example (chunk size versus capacity):**
 *Input.* Hypothetical per-update times $t_e = 0.12$ s, $t_d = 0.08$ s.
 
-*Steps.*
-- $C = 1.0$ s: $\text{RTF} = 0.20/1.0 = 0.20$, $N_{\max} = 5$.
+*Steps* (with $u_{\max} = 0.8$).
+- $C = 1.0$ s: $\text{RTF} = 0.20/1.0 = 0.20$, $N_{\max} = \lfloor 0.8/0.20 \rfloor = 4$. Five streams would load the device to exactly 100%, with no headroom.
 - $C = 0.5$ s: $\text{RTF} = 0.40$, $N_{\max} = 2$.
 - $C = 0.25$ s: $\text{RTF} = 0.80$, $N_{\max} = 1$.
 
-*Result.* Cutting the chunk from 1 s to 0.25 s saves at most 0.75 s of algorithmic latency per word but cuts capacity from five streams to one on the same device.
+*Result.* Cutting the chunk from 1 s to 0.25 s saves at most 0.75 s of algorithmic latency per word but cuts capacity from four streams to one on the same device.
 
 *Unpadded growth check.* With $C = 1$ s and no trimming, 30 updates process $1 + 2 + \dots + 30 = 465$ audio-seconds for 30 s of speech, 15.5 times the audio length.
 
@@ -243,11 +257,11 @@ When should the system show, commit, or end a transcript, and when should it sto
 **Concepts & Definitions:**
 
 - **Partial hypothesis:** the current best transcript of uncommitted audio. It may change at the next update.
-- **LocalAgreement-$n$:** commit the longest common prefix of the last $n$ hypotheses. `whisper_streaming` (Macháček et al., 2023) uses this policy, with $n = 2$ as its default (**O**, `TODO_VERIFY`).
+- **LocalAgreement-$n$:** commit the longest common prefix of the last $n$ hypotheses. `whisper_streaming` (Macháček et al., 2023) implements $n = 2$: `HypothesisBuffer.flush` commits the longest common prefix of the two most recent inserts, and $n$ is not a parameter there (**O**, verified 2026-11-28). Its authors describe it as superseded in 2025 by `SimulStreaming`, which uses AlignAtt instead (Lesson SP4.1).
 - **Revision (flicker):** a displayed word that is later changed or removed. A simple stability metric is revisions per committed word.
 - **VAD:** a classifier that labels short frames as speech or non-speech.
-  - WebRTC VAD: a lightweight statistical detector working on 10, 20, or 30 ms frames at 8, 16, 32, or 48 kHz, with aggressiveness modes 0–3 (**O**, `TODO_VERIFY`).
-  - Silero VAD: a small neural detector run on fixed-size chunks (512 samples at 16 kHz, 32 ms, in recent versions) that outputs a speech probability (**O**, `TODO_VERIFY`).
+  - WebRTC VAD: a lightweight statistical detector that accepts only 16-bit mono PCM at 8, 16, 32, or 48 kHz, in 10, 20, or 30 ms frames, with aggressiveness modes 0–3 (**O**, `py-webrtcvad` README, verified 2026-11-28).
+  - Silero VAD: a small neural detector run on fixed-size chunks of 512 samples at 16 kHz or 256 samples at 8 kHz (32 ms either way) that outputs a speech probability. Its segmenter `get_speech_timestamps` defaults to threshold 0.5, minimum speech 250 ms, minimum silence 100 ms, and 30 ms padding (**O**, `utils_vad.py`, verified 2026-11-28).
 - **Endpointing:** declaring the user's turn finished, usually after a silence timeout $T_s$.
 - **Barge-in:** detecting that the user started speaking while the system is playing audio, then stopping playback.
 
@@ -266,7 +280,7 @@ where:
 
 **Mechanism Explanation:**
 
-A short $T_s$ makes the system respond quickly but cuts users off during natural pauses. A long $T_s$ feels sluggish. For barge-in, the system's own TTS played through a speaker reaches the microphone; without echo cancellation, VAD fires on the system's own voice. Requiring a minimum speech duration before barge-in reduces false triggers at the cost of reacting later.
+A short $T_s$ makes the system respond quickly but cuts users off during natural pauses. A long $T_s$ feels sluggish. Learned endpointers replace the fixed timeout with a model of turn completion; recent work reports fewer cut-offs at a fixed median latency, and forecasting the endpoint before the silence so downstream LLM and TTS work can start speculatively (§05, frontier; author-reported). For barge-in, the system's own TTS played through a speaker reaches the microphone; without echo cancellation, VAD fires on the system's own voice. Requiring a minimum speech duration before barge-in reduces false triggers at the cost of reacting later.
 
 **Worked Example (LocalAgreement-2 stability):**
 *Input.* Three consecutive hypotheses over the same uncommitted audio:
@@ -315,47 +329,56 @@ How long until the first audio plays, and how much buffering prevents gaps once 
 - **Jitter buffer:** a playout delay that absorbs variable packet arrival times. **Underrun:** playback reaches the end of buffered audio before the next chunk arrives, producing a gap.
 - **Transport:** WebSocket runs over TCP, so one lost packet delays every later packet (head-of-line blocking). WebRTC carries media over UDP (RTP), tolerates loss, and includes its own jitter buffer; audio and other streams keep their own media clocks (core Module 21, Lesson 21.4).
 
-Pre-buffer needed to play an utterance without underrun:
+Pre-buffer needed to play an utterance without underrun, in general:
 
 $$
-B \ge \max\big(0,\; (\rho - 1)\,U\big) + J
+B \ge \max_{0 \le \tau \le U}\big(a(\tau) - \tau\big) + J
+$$
+
+and under a constant-rate model with a startup delay:
+
+$$
+B \ge t_0 + \max\big(0,\; (\rho - 1)\,U\big) + J
 $$
 
 where:
 
-- $B$ is the playout delay before starting playback, in seconds;
-- $\rho$ is the TTS RTF;
+- $B$ is the playout delay from the start of synthesis to the start of playback, in seconds;
+- $a(\tau)$ is the time, measured from the start of synthesis, at which audio for utterance time $\tau$ is available at the client before jitter;
+- $t_0$ is the startup delay until the first chunk is available, in seconds;
+- $\rho$ is the TTS RTF after the first chunk;
 - $U$ is the utterance duration in seconds;
 - $J$ is the worst-case arrival jitter to absorb, in seconds.
 
 *Step-by-step reading.*
 
-1. Audio up to time $\tau$ of the utterance finishes generating at about $\rho\tau$ after synthesis starts.
-2. If playback starts after delay $B$, audio at $\tau$ is needed at $B + \tau$.
-3. No underrun requires $B + \tau \ge \rho\tau$ for every $\tau \le U$, i.e. $B \ge (\rho - 1)\tau$. The worst case is $\tau = U$, giving $(\rho - 1)U$ when $\rho > 1$ and zero otherwise.
+1. If playback starts after delay $B$, audio at utterance time $\tau$ is needed at $B + \tau$. No underrun requires $a(\tau) \le B + \tau$ for every $\tau$, which gives the general bound. Measure $a(\tau)$ from logged chunk arrival times; average RTF alone does not tell you when each chunk arrives.
+2. Constant-rate model: the first audio is available at $t_0$, and audio up to $\tau$ is available at about $a(\tau) = t_0 + \rho\tau$.
+3. Substituting, $B \ge t_0 + (\rho - 1)\tau$ for every $\tau \le U$. The worst case is $\tau = U$ when $\rho > 1$ and $\tau = 0$ otherwise, giving $t_0 + \max(0, (\rho - 1)U)$.
 4. Network jitter adds independently: each chunk can arrive up to $J$ late, so add $J$.
 
 **Mechanism Explanation:**
 
-When $\rho < 1$, generation stays ahead of playback and only jitter needs buffering, so TTFA is dominated by the first sentence: waiting for its text, then generating its first chunk. When $\rho > 1$ (overloaded TTS or a slow model), the required buffer grows with utterance length and long answers either start late or stutter.
+When $\rho < 1$, generation stays ahead of playback and only startup and jitter need buffering, so TTFA is dominated by the first sentence: waiting for its text, then generating its first chunk. If the first chunk is slow (large $t_0$, for example a model that must warm up or generate a long first chunk), starting playback after only $J$ underruns immediately, even with $\rho$ well below 1. When $\rho > 1$ (overloaded TTS or a slow model), the required buffer grows with utterance length and long answers either start late or stutter.
 
 **Worked Example:**
-*Input.* $U = 8$ s, $J = 0.10$ s.
+*Input.* $U = 8$ s, $J = 0.10$ s, first chunk after $t_0 = 0.15$ s (hypothetical).
 
 *Steps.*
-- $\rho = 0.5$: $B \ge 0 + 0.10 = 0.10$ s.
-- $\rho = 1.25$: $B \ge 0.25 \times 8 + 0.10 = 2.10$ s.
+- $\rho = 0.5$: $B \ge 0.15 + 0 + 0.10 = 0.25$ s.
+- $\rho = 1.25$: $B \ge 0.15 + 0.25 \times 8 + 0.10 = 2.25$ s.
+- Same $\rho = 0.5$ with a slow first chunk, $t_0 = 0.50$ s: $B \ge 0.60$ s. A 0.10 s buffer would underrun at the very start.
 
-*TTFA example.* First sentence complete 0.40 s after the LLM starts, first TTS chunk generated in 0.15 s, transport 0.05 s, jitter buffer 0.10 s: TTFA $= 0.40 + 0.15 + 0.05 + 0.10 = 0.70$ s from the start of LLM output.
+*TTFA example.* First sentence complete 0.40 s after the LLM starts, first TTS chunk generated in 0.15 s ($t_0$), transport 0.05 s, jitter buffer 0.10 s: TTFA $= 0.40 + 0.15 + 0.05 + 0.10 = 0.70$ s from the start of LLM output.
 
-*Result.* A 25% slowdown in TTS turns a 0.1 s buffer into a 2.1 s one for an 8 s answer.
+*Result.* A 25% slowdown in TTS turns a 0.25 s playout delay into a 2.25 s one for an 8 s answer.
 
 **Knowledge Check:** Why can splitting a long answer into sentences, each synthesized and buffered separately, avoid the $(\rho - 1)U$ penalty only partly when $\rho > 1$?
 
 **Guided Practice:** Stream a TTS response to a client through a link with injected delay and jitter. Vary playout delay and record TTFA and underrun count. Repeat with TTS artificially slowed to $\rho = 1.2$.
 
 **Feedback Contract:**
-- *Expected Evidence*: underruns vanish once $B$ exceeds the predicted bound; at $\rho = 1.2$ the needed $B$ grows with utterance length.
+- *Expected Evidence*: underruns vanish once $B$ exceeds the bound computed from logged chunk arrival times; the constant-rate bound matches it only when chunks arrive evenly; at $\rho = 1.2$ the needed $B$ grows with utterance length.
 - *Common Failure*: measuring TTFA at the server send time instead of first audible sample at the client, missing transport and playout delay.
 - *Diagnostic Hint*: timestamp first-chunk send on the server and first-sample render on the client against one clock; the gap is transport plus buffer.
 - *Concept to Revisit*: Jitter buffer; TTS RTF.
@@ -375,18 +398,27 @@ When $\rho < 1$, generation stays ahead of playback and only jitter needs buffer
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - Chunked and lookahead-limited Conformer/transducer models trade a fixed lookahead for not needing confirmation updates; reported latencies depend on model, chunk configuration, and hardware.
+- [Simultaneous Translation with Offline Speech and LLM Models in CUNI Submission to IWSLT 2025](https://arxiv.org/abs/2506.17077) — Macháček and Polák (June 2025). Abstract-level reading plus the `ufal/SimulStreaming` README. Runs offline Whisper in simultaneous mode with the AlignAtt policy (building on Simul-Whisper); the repository describes it as the successor to `whisper_streaming` and reports it about 5 times faster than the previous release. Author-reported; the speed claim was not reproduced.
+- [Streaming Sequence-to-Sequence Learning with Delayed Streams Modeling](https://arxiv.org/abs/2509.08753) — Zeghidour et al., Kyutai (September 2025, v2 the same month). Abstract-level reading plus repository README. ASR and TTS as one decoder-only model over time-aligned streams, where the delay between streams sets latency; released STT models use 0.5 s and 2.5 s delays. Authors report state-of-the-art quality and latency on their benchmarks.
+- [Streaming Endpointer for Spoken Dialogue using Neural Audio Codecs and Label-Delayed Training](https://arxiv.org/abs/2506.07081) — Udupa, Watanabe, Schwarz, and Černocký (June 2025). Abstract-level reading. At a fixed 160 ms median latency the authors report 42.7% (single-stream) and 37.5% (two-stream) relative cut-off error reductions against their baselines.
+- [Endpoint Anticipation for Low-Latency Spoken Dialogue](https://arxiv.org/abs/2606.13450) — Udupa et al. (June 2026, Interspeech 2026). Abstract-level reading. Forecasts end of turn up to 2.56 s early so LLM and TTS can start speculatively; the authors report a 505 ms average latency reduction for a 28.4% increase in speculative computation in one framework. The trade-off between saved latency and wasted compute is the reusable idea.
 - End-to-end full-duplex speech models remove explicit endpointing; see [Speech Module 06](../06-voice-agent-systems/README.md).
 
-**CURRENT DEFAULT:** a measured latency budget split into algorithmic, compute, and transport terms; a commit policy with stability metrics; VAD-gated processing; WebRTC for interactive two-way audio; client-side playout buffering sized from measured jitter.
+**CURRENT DEFAULT:** a measured latency budget split into algorithmic, compute, and transport terms; a commit policy with stability metrics (LocalAgreement, or an attention-guided policy such as AlignAtt for Whisper-family models); VAD-gated processing; WebRTC for interactive two-way audio; client-side playout buffering sized from measured chunk arrival and jitter.
 
 **LEGACY / INSUFFICIENT:** offline RTF quoted as streaming capacity; latency measured from chunk boundaries; a single fixed silence timeout with no cut-off measurement; TTFA measured at the server.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (read 2026-11-28; static reading, nothing executed)
 
-- `ufal/whisper_streaming`, file `whisper_online.py`: the hypothesis buffer and its insert/flush logic (LocalAgreement commit), and the online processor's buffer-trimming rule.
-- `snakers4/silero-vad`: the model's expected chunk size and sample rates, and the iterator that turns probabilities into speech segments (threshold, minimum silence, padding).
-- `wiseman/py-webrtcvad`: accepted frame durations, sample rates, and modes.
-- Scope: reference implementations of one policy each, not the only valid designs.
+- `ufal/whisper_streaming@6da90b44b7e50d79695e68166d2a2c7609c75abb`, file `whisper_online.py`:
+  - `HypothesisBuffer.insert` and `HypothesisBuffer.flush`: the commit is the longest common prefix of the two most recent inserts (LocalAgreement-2).
+  - `OnlineASRProcessor.__init__` defaults to `buffer_trimming=("segment", 15)`; `process_iter` trims completed segments once the audio buffer exceeds that length, or completed sentences with the `"sentence"` option.
+  - The README states that the project is being replaced in 2025 by `ufal/SimulStreaming`.
+- `ufal/SimulStreaming@077ea37d5ab4ff98bc567e4507f140dc4e5d5ad6`, README: AlignAtt `--frame_threshold` (frames of 0.02 s for large-v3), `--min-chunk-size`, and the `--vac` voice-activity controller.
+- `snakers4/silero-vad@446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4`, file `src/silero_vad/utils_vad.py`: `OnnxWrapper.__call__` requires 512 samples at 16 kHz or 256 at 8 kHz; `get_speech_timestamps` and `VADIterator` turn probabilities into segments (threshold, minimum speech and silence, padding).
+- `wiseman/py-webrtcvad@e283ca41df3a84b0e87fb1f5cb9b21580a286b09`, `README.rst`: 16-bit mono PCM at 8/16/32/48 kHz, 10/20/30 ms frames, modes 0–3.
+- `kyutai-labs/delayed-streams-modeling@4c4f65e147df056adf3346290d64c7b9649b18c9`, README: released STT models and their delays.
+- Scope: reference implementations of one policy each, not the only valid designs. Re-pin before relying on defaults; they change between commits.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -407,7 +439,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB B — Endpointing, Barge-In, and Playback Buffer
 
 - **Objective:** tune VAD endpointing and size a playout buffer for a streaming TTS response under jitter.
-- **Pre-Registered Hypothesis:** premature endpoints fall and response latency rises monotonically with $T_s$; underruns disappear once playout delay exceeds the Lesson SP4.4 bound.
+- **Pre-Registered Hypothesis:** premature endpoints fall and response latency rises monotonically with $T_s$; underruns disappear once playout delay exceeds the Lesson SP4.4 bound computed from measured chunk arrival times.
 - **Independent Variables:** VAD type and threshold, $T_s$, minimum barge-in duration, playout delay, injected jitter, TTS RTF.
 - **Dependent Variables:** premature-endpoint rate, false barge-ins from echo, $L_{\text{end}}$, TTFA at the client, underrun count.
 - **Break & Falsify:** play TTS through a speaker into the mic without echo cancellation; inject 200 ms jitter bursts; slow TTS to $\rho > 1$.
@@ -424,9 +456,12 @@ lo, hi = commit_range(1.0, 0.0, 2, 0.30, 0.05)
 assert math.isclose(lo, 1.35) and math.isclose(hi, 2.35)
 lo, hi = commit_range(0.64, 0.32, 1, 0.30, 0.05)
 assert math.isclose(lo, 0.67) and math.isclose(hi, 1.31)
-for C, n_max in [(1.0, 5), (0.5, 2), (0.25, 1)]:
+u_max = 0.8                                             # utilization target < 1
+for C, n_max in [(1.0, 4), (0.5, 2), (0.25, 1)]:
     rtf = (0.12 + 0.08) / C
-    assert math.floor(1 / rtf + 1e-9) == n_max
+    assert math.floor(u_max / rtf + 1e-9) == n_max
+    assert n_max * rtf <= u_max + 1e-9 < 1               # headroom kept
+assert math.floor(1 / 0.20 + 1e-9) * 0.20 >= 1 - 1e-9   # 5 streams = 100% load
 assert sum(range(1, 31)) == 465                          # unpadded re-transcription
 def lcp(a, b):
     out = []
@@ -437,8 +472,14 @@ def lcp(a, b):
 assert lcp("the cat", "the cap sat") == ["the"]
 assert lcp("the cap sat", "the cap sat on") == ["the", "cap", "sat"]
 assert math.isclose(0.50 + 0.03 + 0.15, 0.68)            # endpoint budget
-buf = lambda rho, U, J: max(0.0, (rho - 1) * U) + J
-assert math.isclose(buf(0.5, 8, 0.10), 0.10) and math.isclose(buf(1.25, 8, 0.10), 2.10)
+buf = lambda t0, rho, U, J: t0 + max(0.0, (rho - 1) * U) + J
+assert math.isclose(buf(0.15, 0.5, 8, 0.10), 0.25)
+assert math.isclose(buf(0.15, 1.25, 8, 0.10), 2.25)
+assert math.isclose(buf(0.50, 0.5, 8, 0.10), 0.60)
+def buf_measured(arrivals, J):                          # [(tau, a(tau)), ...]
+    return max(0.0, max(a - tau for tau, a in arrivals)) + J
+chunks = [(0.0, 0.50), (1.0, 1.00), (2.0, 1.50)]         # slow first chunk
+assert math.isclose(buf_measured(chunks, 0.10), 0.60)
 assert math.isclose(0.40 + 0.15 + 0.05 + 0.10, 0.70)     # TTFA
 ```
 
@@ -454,7 +495,7 @@ A live-caption service is fine in the morning. During afternoon peaks, caption l
 2. **Identify Missing Evidence:** concurrent stream count, per-update $t_e$ and $t_d$ over meeting time, buffer length per update, server queue depth, client receive timestamps.
 3. **Design Discriminating Measurements:** replay one long meeting alone and with peak concurrency; plot lag, buffer length, and $t_d$ against time. Saturation predicts lag growth only under concurrency; untrimmed buffers predict growth even alone.
 4. **Rank Explanations:** compare measured total RTF at peak with 1; check whether lag slope equals (total RTF $-$ 1).
-5. **Intervene:** enforce buffer trimming at committed sentence boundaries, cap concurrency per device with admission control, increase $C$ under load, or batch updates.
+5. **Intervene:** enforce buffer trimming at committed segment or sentence boundaries, cap concurrency per device at $u_{\max}/\text{RTF}$ with admission control, increase $C$ under load, or batch updates.
 6. **Remeasure:** lag over time for long meetings at peak, capacity per device, and WER, with the intervention active.
 
 ### LAYER 3: MASTERY / ASSESSMENT LAYER
@@ -467,7 +508,7 @@ Design the streaming path for a support line that shows live captions to an agen
 
 **Required Deliverables:**
 1. a latency budget table splitting each target into algorithmic, compute, and transport terms, with $C$, $A$, $n$, $T_s$, and playout delay chosen and justified;
-2. RTF and $N_{\max}$ per device from measured $t_e$, $t_d$, with an admission-control rule above $N_{\max}$;
+2. RTF and $N_{\max}$ per device from measured $t_e$, $t_d$, and a justified $u_{\max} < 1$, with an admission-control rule above $N_{\max}$;
 3. LAB A evidence for the chosen chunk size and commit policy, including revisions per committed word;
 4. LAB B evidence for endpoint timeout, barge-in rule, and playout buffer;
 5. a diagnosis plan for Incident SP4.1 applied to this system.

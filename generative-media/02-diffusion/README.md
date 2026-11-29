@@ -21,7 +21,11 @@ This module covers the forward noising process, noise schedules, training target
 - Running diffusion in a learned latent space belongs to [Module 03](../03-latent-diffusion/README.md). Transformer denoisers belong to [Module 04](../04-diffusion-transformers/README.md).
 - Flow matching and straight-path samplers belong to [Module 05](../05-flow-matching/README.md). Conditioning and classifier-free guidance belong to [Module 06](../06-image-generation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text, and the arithmetic is checked by the runnable block in §06. Constants attributed to papers (DDPM's linear schedule, the cosine schedule offset, the zero-terminal-SNR finding) and the `huggingface/diffusers` scheduler names were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Pin and re-check them in the source trace before citing them elsewhere. No benchmark numbers (FID, IS) are quoted.
+**Research status:** satellite 80/20 revision, 2026-11-28 (audit of the 2026-11-26 draft). Formulas below are derived in the text, and the arithmetic is checked by the runnable block in §06.
+- Verified on 2026-11-28 against full text: DDPM's $T$ and linear schedule (Ho et al. §4), the cosine schedule's offset and clip (Nichol and Dhariwal §3.2), the $v$ definition (Salimans and Ho §4), and the zero-terminal-SNR findings (Lin et al., abstract and §3.2–3.3).
+- Verified on 2026-11-28 against `huggingface/diffusers@509b7658e8d9`: scheduler function names, configuration fields, and timestep-spacing rules (§05 source trace).
+- Added 2025–2026 work on prediction targets and pixel-space diffusion (§05 Frontier, Lessons GM2.2 and GM2.4). These are author-reported results, read at the level stated for each entry.
+- No benchmark numbers (FID, IS) are quoted. No `TODO_VERIFY` items remain.
 
 **Module Orientation**
 
@@ -114,7 +118,7 @@ How much signal is left at step $t$, and does the schedule actually reach pure n
 **Concepts & Definitions:**
 
 - **Forward process:** a fixed Markov chain that adds Gaussian noise: $q(x_t \mid x_{t-1}) = \mathcal{N}(\sqrt{1-\beta_t}\,x_{t-1}, \beta_t I)$. Nothing in it is learned.
-- **Variance schedule $\beta_1, \dots, \beta_T$:** the noise variance added at each step. DDPM uses $T = 1000$ with $\beta_t$ linear from $10^{-4}$ to $0.02$ (**O**, `TODO_VERIFY`).
+- **Variance schedule $\beta_1, \dots, \beta_T$:** the noise variance added at each step. DDPM uses $T = 1000$ with $\beta_t$ linear from $10^{-4}$ to $0.02$ (**O**, verified 2026-11-28: Ho et al. §4).
 - **Cumulative signal fraction:** $\alpha_t = 1 - \beta_t$ and $\bar\alpha_t = \prod_{s=1}^{t} \alpha_s$.
 - **Signal-to-noise ratio:** $\mathrm{SNR}(t) = \bar\alpha_t / (1 - \bar\alpha_t)$. It decreases with $t$.
 
@@ -141,15 +145,15 @@ where:
 
 **Mechanism Explanation:**
 
-The schedule decides how training effort is spread across noise levels. The linear schedule destroys most of the signal well before $t = T$, so many late steps see almost pure noise. The cosine schedule of Nichol and Dhariwal defines $\bar\alpha_t$ directly so it falls more evenly (**O**, `TODO_VERIFY`):
+The schedule decides how training effort is spread across noise levels. The linear schedule destroys most of the signal well before $t = T$, so many late steps see almost pure noise. The cosine schedule of Nichol and Dhariwal defines $\bar\alpha_t$ directly so that it drops roughly linearly in the middle of the process and changes little near both ends (**O**, verified 2026-11-28: Nichol and Dhariwal §3.2):
 
 $$
 \bar\alpha_t = \frac{f(t)}{f(0)}, \qquad f(t) = \cos^2\!\left(\frac{t/T + s}{1 + s}\cdot\frac{\pi}{2}\right)
 $$
 
-where $s = 0.008$ is a small offset that keeps $\beta_t$ from being too small near $t = 0$, and $\beta_t = 1 - \bar\alpha_t / \bar\alpha_{t-1}$ is clipped (to at most 0.999 in the paper).
+where $s = 0.008$ is a small offset that keeps $\beta_t$ from being too small near $t = 0$ (the authors chose it so that $\sqrt{\beta_0}$ is slightly smaller than one pixel bin, $1/127.5$), and $\beta_t = 1 - \bar\alpha_t / \bar\alpha_{t-1}$ is clipped to at most 0.999 to avoid singularities near $t = T$.
 
-A schedule whose $\bar\alpha_T$ is not close to zero leaves a small amount of signal at the last training step. Sampling starts from pure noise, which the model never saw at $t = T$. Lin et al. report that this mismatch limits how dark or bright generated images can be, and propose rescaling to zero terminal SNR (**O**, `TODO_VERIFY`).
+A schedule whose $\bar\alpha_T$ is not close to zero leaves a small amount of signal at the last training step. Sampling starts from pure noise, which the model never saw at $t = T$. Lin et al. report that in Stable Diffusion this mismatch limits samples to medium brightness. They propose four fixes: rescale the schedule to zero terminal SNR, train with $v$-prediction, start sampling from the last timestep, and rescale classifier-free guidance (**O**, verified 2026-11-28: Lin et al., abstract and §3).
 
 **Break cases:**
 - loading a checkpoint with a different $T$ or schedule than it was trained with;
@@ -176,7 +180,7 @@ A schedule whose $\bar\alpha_T$ is not close to zero leaves a small amount of si
 **Guided Practice:** Compute $\bar\alpha_t$ and $\log \mathrm{SNR}(t)$ for $t = 1 \dots 1000$ under the linear and cosine schedules. Plot both. Record the step where SNR first drops below 1 and the terminal $\bar\alpha_T$ for each.
 
 **Feedback Contract:**
-- *Expected Evidence*: two curves; the linear schedule's $\log\mathrm{SNR}$ falls fast early and spends many late steps near pure noise; the cosine curve is closer to linear in $\log\mathrm{SNR}$ over the middle range. Terminal $\bar\alpha_T$ is stated for both.
+- *Expected Evidence*: two curves; the linear schedule's $\bar\alpha_t$ reaches near zero well before $t = T$, so many late steps are almost pure noise; the cosine schedule's $\bar\alpha_t$ falls roughly linearly in the middle range. Terminal $\bar\alpha_T$ is stated for both.
 - *Common Failure*: computing $\bar\alpha_t$ as a sum instead of a product, or forgetting the cosine schedule's clipping.
 - *Diagnostic Hint*: check that $\bar\alpha_t$ is monotone decreasing and that $\bar\alpha_1 = 1 - \beta_1$.
 - *Concept to Revisit*: Schedule contract.
@@ -194,7 +198,7 @@ What should the network predict, and how does that choice weight different noise
 
 - **$\varepsilon$-prediction:** the network $\varepsilon_\theta(x_t, t)$ predicts the noise that was added. DDPM trains it with the simplified loss below (**O**).
 - **$x_0$-prediction:** the network predicts the clean sample directly.
-- **$v$-prediction:** the network predicts $v = \sqrt{\bar\alpha_t}\,\varepsilon - \sqrt{1-\bar\alpha_t}\,x_0$, introduced by Salimans and Ho (**O**, `TODO_VERIFY`).
+- **$v$-prediction:** the network predicts $v = \sqrt{\bar\alpha_t}\,\varepsilon - \sqrt{1-\bar\alpha_t}\,x_0$, introduced by Salimans and Ho, who write it as $v \equiv \alpha_t\varepsilon - \sigma_t x$ with $\alpha_t = \sqrt{\bar\alpha_t}$ and $\sigma_t = \sqrt{1-\bar\alpha_t}$ in this module's notation (**O**, verified 2026-11-28: Salimans and Ho §4).
 - All three are interchangeable given $x_t$ and $\bar\alpha_t$; they differ in how the loss weights each noise level and in numerical behavior.
 
 Simplified DDPM objective:
@@ -218,6 +222,18 @@ $$
 
 where $\hat\varepsilon = \varepsilon_\theta(x_t, t)$ and $\hat x_0$ is the implied clean sample.
 
+*Valid domain of each conversion.* Write $a = \sqrt{\bar\alpha_t}$ and $b = \sqrt{1-\bar\alpha_t}$, so $x_t = a\,x_0 + b\,\varepsilon$ and $a^2 + b^2 = 1$.
+
+| From | To $\hat x_0$ | Requires |
+|---|---|---|
+| $\hat\varepsilon$ | $(x_t - b\,\hat\varepsilon)/a$ | $\bar\alpha_t > 0$ |
+| $\hat v$ | $a\,x_t - b\,\hat v$ | any $\bar\alpha_t \in [0, 1]$ |
+| $\hat x_0$ | $\hat\varepsilon = (x_t - a\,\hat x_0)/b$ | $\bar\alpha_t < 1$ |
+
+- At zero terminal SNR ($\bar\alpha_T = 0$), $x_T = \varepsilon$ exactly. An $\varepsilon$-prediction then carries no information about $x_0$, and the first row divides by zero.
+- The $v$ row still works there: with $a = 0$ and $b = 1$, $\hat x_0 = -\hat v$. This is why zero-terminal-SNR schedules are paired with $v$-prediction (Lesson GM2.1, Lin et al.).
+- To check the $v$ row, substitute $v = a\,\varepsilon - b\,x_0$: $a\,x_t - b\,v = a^2 x_0 + ab\,\varepsilon - ab\,\varepsilon + b^2 x_0 = x_0$.
+
 *Step-by-step: the hidden weighting.*
 
 1. Subtract the true relation $x_0 = (x_t - \sqrt{1-\bar\alpha_t}\,\varepsilon)/\sqrt{\bar\alpha_t}$ from the estimate: $\hat x_0 - x_0 = -\frac{\sqrt{1-\bar\alpha_t}}{\sqrt{\bar\alpha_t}}(\hat\varepsilon - \varepsilon)$.
@@ -227,7 +243,12 @@ where $\hat\varepsilon = \varepsilon_\theta(x_t, t)$ and $\hat x_0$ is the impli
 
 **Mechanism Explanation:**
 
-$\varepsilon$-prediction keeps the regression target at unit variance at every $t$, which helps optimization. Its weakness is at very low SNR: step 1 shows that converting $\hat\varepsilon$ to $\hat x_0$ multiplies the error by $\sqrt{1-\bar\alpha_t}/\sqrt{\bar\alpha_t}$, which becomes very large as $\bar\alpha_t \to 0$. $v$-prediction keeps both ends bounded, which is why it is used with zero-terminal-SNR schedules and for distillation to few steps (**O**, `TODO_VERIFY`).
+$\varepsilon$-prediction keeps the regression target at unit variance at every $t$, which helps optimization. Its weakness is at very low SNR: step 1 shows that converting $\hat\varepsilon$ to $\hat x_0$ multiplies the error by $\sqrt{1-\bar\alpha_t}/\sqrt{\bar\alpha_t}$, which becomes very large as $\bar\alpha_t \to 0$. $v$-prediction keeps both ends bounded, which is why Salimans and Ho introduced it for distillation to few steps and Lin et al. recommend it with zero-terminal-SNR schedules (**O**, verified 2026-11-28).
+
+*Newer evidence (2025).* Li and He argue that the choice also depends on input dimension and network capacity, not only on SNR weighting (**O**, Li and He 2025, §3 and Table 1, section-level reading):
+- The *loss space* and the *network output space* are separate choices. For example, a network can output $\hat x_0$ while the loss is computed on the $v$ implied by it, which is an $x_0$ loss reweighted by noise level.
+- For Transformers on raw pixels with large patches (16 or 32 pixels per side, so hundreds to thousands of values per token), they report that $x_0$-prediction works while $\varepsilon$- and $v$-prediction "fail catastrophically" on ImageNet at 256 and 512 pixels. Their explanation is the manifold assumption: clean images lie near a low-dimensional manifold, noise does not.
+- Scope: author-reported, class-conditional ImageNet, Transformer denoisers. It does not overturn the SNR analysis above; it adds that a high-dimensional noise target can exceed what an under-width network can represent.
 
 **Worked Example (error amplification):**
 *Input.* From Lesson GM2.1: $x_t = 0.7464$, $\bar\alpha_t = 0.25$, true $\varepsilon = 0.4$, true $x_0 = 0.8$.
@@ -345,6 +366,11 @@ where $s_\theta$ approximates $\nabla_{x_t} \log q_t(x_t)$, the score of the noi
 
 Sampling is many small moves along an estimated score at decreasing noise levels. Each move needs a full network call over the whole image. In pixel space, the network input has $H \times W \times 3$ values, and U-Net self-attention layers at resolution $h \times w$ cost memory and compute proportional to $(hw)^2$ per head. That is why pixel-space models attend only at low internal resolutions and why [Module 03](../03-latent-diffusion/README.md) moves diffusion into a compressed latent space.
 
+*Newer evidence (2025–2026).* Pixel-space models have been revived by keeping the token count down with large patches instead of a VAE:
+- Li and He (2025) train Transformers directly on pixels with 16- or 32-pixel patches and $x_0$-prediction (Lesson GM2.2).
+- Jiang et al. (2026) report that direct large-scale pixel-space pre-training converges much more slowly than latent-space training. They propose learning in latent space first and moving to pixels in post-training. They report text-to-image pixel models that match their latent counterparts with 3.18–4.75 times end-to-end inference speedups, partly because there is no VAE decoding stage (author-reported, abstract and §1 reading).
+- The cost formula above still applies. A patch of side $p$ cuts the token count by $p^2$ and the attention score matrix by $p^4$. The trade-off moves into how much detail each token must carry.
+
 **Worked Example (attention cost at two resolutions):**
 *Input.* A self-attention layer at internal resolution $32 \times 32$ versus $64 \times 64$, one head, fp16 (2 bytes).
 
@@ -385,15 +411,29 @@ Sampling is many small moves along an estimated score at decreasing noise levels
 - [Common Diffusion Noise Schedules and Sample Steps are Flawed](https://arxiv.org/abs/2305.08891) — Lin et al. (2023). Zero terminal SNR and timestep spacing; scope its findings to the models they tested.
 - [Elucidating the Design Space of Diffusion-Based Generative Models (EDM)](https://arxiv.org/abs/2206.00364) — Karras et al. (2022). A reparameterized view of schedules, preconditioning, and samplers.
 
+**FRONTIER / NEWER WORK** (read on 2026-11-28; none replaces a measured frontier on your own model)
+
+- [Back to Basics: Let Denoising Generative Models Denoise (JiT)](https://arxiv.org/abs/2511.13720) — Li and He (arXiv v1 November 2025, v2 January 2026). Separates loss space from prediction space and argues for $x_0$-prediction in high-dimensional pixel space. Section-level reading of §1, §3, and Table 1; author-reported, class-conditional ImageNet only. Used in Lesson GM2.2.
+- [Spectrally-Guided Diffusion Noise Schedules](https://arxiv.org/abs/2603.19222) — Esteves and Makadia (arXiv v1 March 2026, v2 May 2026). Per-image noise schedules for pixel diffusion derived from the image's frequency spectrum, with bounds on useful minimum and maximum noise levels; reported gains are largest at low step counts. Abstract-level reading. Relevant to Lesson GM2.1: the "right" schedule depends on the data's spectrum and resolution, not only on $T$.
+- [An Empirical Study of Training Pixel-Space Text-to-Image Diffusion Models](https://arxiv.org/abs/2608.16887) — Jiang et al. (arXiv August 2026). Latent-to-pixel training recipe; studies initialization, data, prediction target, decoder, and noise schedule; reports 3.18–4.75 times end-to-end speedups over latent counterparts. Abstract and §1 reading. Used in Lesson GM2.4.
+
 **CURRENT DEFAULT:** a pinned schedule and prediction target read from the checkpoint's own configuration, a deterministic or low-$\eta$ sampler with tens of steps, and a step count chosen from a measured quality–NFE curve.
 
 **LEGACY / INSUFFICIENT:** "1,000 steps" as a fixed cost; swapping samplers without checking the prediction target; judging a step-count change from a handful of cherry-picked samples.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** — `huggingface/diffusers@509b7658e8d99a811050f26ce4ed0a40b65ccfee` (`main`, read 2026-11-28; static reading, nothing executed)
 
-- `huggingface/diffusers`, file `src/diffusers/schedulers/scheduling_ddpm.py`: `DDPMScheduler.add_noise` (closed-form forward process) and `DDPMScheduler.step` (ancestral update); `betas_for_alpha_bar` (cosine-style schedule).
-- `huggingface/diffusers`, file `src/diffusers/schedulers/scheduling_ddim.py`: `DDIMScheduler.set_timesteps` (timestep spacing) and `DDIMScheduler.step` (the update of Lesson GM2.3, including `eta`).
-- Scheduler configuration fields to record: `num_train_timesteps`, `beta_schedule`, `prediction_type`, `timestep_spacing`, and terminal-SNR rescaling, if present (`TODO_VERIFY` field names at your pinned commit).
+- File `src/diffusers/schedulers/scheduling_ddpm.py`:
+  - `DDPMScheduler.add_noise` (closed-form forward process) and `DDPMScheduler.step` (ancestral update). `step` converts the model output to $\hat x_0$ by `prediction_type`: `"epsilon"` uses the first row of the Lesson GM2.2 table, `"v_prediction"` the second, `"sample"` passes $\hat x_0$ through.
+  - `betas_for_alpha_bar`: the cosine schedule `cos((t + 0.008) / 1.008 * pi / 2) ** 2` with `max_beta=0.999`, selected by `beta_schedule="squaredcos_cap_v2"`.
+  - `rescale_zero_terminal_snr`: shifts and rescales $\sqrt{\bar\alpha_t}$ so the last value is zero, citing Lin et al. Algorithm 1; enabled by `rescale_betas_zero_snr=True`.
+  - Defaults at this commit: `num_train_timesteps=1000`, `beta_start=0.0001`, `beta_end=0.02`, `beta_schedule="linear"`, `timestep_spacing="leading"`, `rescale_betas_zero_snr=False`.
+- File `src/diffusers/schedulers/scheduling_ddim.py`: `DDIMScheduler.set_timesteps` (timestep spacing) and `DDIMScheduler.step` (the update of Lesson GM2.3, including `eta`).
+- Timestep spacing (0-indexed timesteps, from `set_timesteps`, labelled after Lin et al. Table 2):
+  - `"leading"` with 1,000 training steps and 50 sampling steps starts at timestep 980, so sampling never sees the noisiest trained step (the Knowledge Check in Lesson GM2.3 uses 1-indexed 981).
+  - `"trailing"` starts at 999, the last trained step.
+  - `"linspace"` uses rounded evenly spaced values from 999 down to 0.
+- Configuration fields to record: `num_train_timesteps`, `beta_schedule`, `prediction_type`, `timestep_spacing`, `steps_offset`, and `rescale_betas_zero_snr`.
 - Scope: one widely used library's implementation, not the definition of DDPM or DDIM. Other runtimes reimplement schedulers and must be checked separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -447,6 +487,12 @@ assert math.isclose(x_next, 0.8485, abs_tol=1e-4)
 f = lambda t, s=0.008: math.cos((t / T + s) / (1 + s) * math.pi / 2) ** 2
 assert f(T) / f(0) < 1e-8 and 0.99 < f(1) / f(0) < 1.0      # cosine schedule ends
 assert (64 * 64) ** 2 // (32 * 32) ** 2 == 16 and 1000 // 50 == 20
+to_x0_v = lambda xt, v, a: math.sqrt(a) * xt - math.sqrt(1 - a) * v
+assert math.isclose(to_x0_v(xt, v, a), x0)                  # v -> x0 round trip
+assert math.isclose(to_x0_v(eps, -x0, 0.0), x0)             # zero terminal SNR: x0 = -v
+leading = [i * (1000 // 50) for i in range(50)][::-1]
+trailing = [round(1000 - i * 1000 / 50) - 1 for i in range(50)]
+assert leading[0] == 980 and trailing[0] == 999             # first sampled timestep
 ```
 
 ## 07 Break / Incident Scenarios

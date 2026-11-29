@@ -19,7 +19,11 @@ This module covers the physical agent loop, rate hierarchies, state estimation f
 - Training in simulation and transferring to hardware belongs to [Module 06](../06-simulation-sim2real/README.md).
 - Software agent loops, durable execution, and capability scoping are core [Module 12](../../advanced-ai-engineering/12-agent-loop-engineering/README.md), [Module 14](../../advanced-ai-engineering/14-durable-agent-runtime/README.md), and [Module 18](../../advanced-ai-engineering/18-ai-security/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas are derived in the text. Rates such as "5 Hz planning, 50 Hz actions, 500 Hz joint control" are typical orders of magnitude, not a standard. Claims attributed to papers, safety standards, or the `ros2_control` and `lerobot` code were written from the cited sources but were **not** re-read against a pinned commit or edition in this revision (`TODO_VERIFY`). All latencies and speeds in worked examples are illustrative.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26). Formulas are derived in the text. Rates such as "5 Hz planning, 50 Hz actions, 500 Hz joint control" are typical orders of magnitude, not a standard.
+- Verified on 2026-11-28: ACT chunking and temporal ensembling (paper abstract and the `lerobot` implementation); the `ros2_control` read–update–write loop and the `lerobot` ACT action queue at the pinned commits in §05; the arXiv identifiers in §05; the February 2025 editions of ISO 10218-1/-2 (ISO catalogue pages only, not the standard text).
+- Added: real-time and asynchronous chunk execution (2025), semantic-safety benchmarks (2025), and a shared-space stopping budget that includes human approach speed (Lesson WM5.3).
+- Still `TODO_VERIFY`: how ISO 10218-2:2025 relates to ISO/TS 15066 (no standard text was read). Papers added in this revision were read at abstract level; their numbers are author-reported.
+- All latencies and speeds in worked examples are illustrative.
 
 **Module Orientation**
 
@@ -111,7 +115,7 @@ How old is a model's command when the motors finally execute it, and what does t
 
 - **Rate hierarchy:** slow deliberation (task planning, VLM reasoning), medium-rate action generation, and fast feedback control. Each faster loop tracks the setpoint from the slower loop above it.
 - **Command age:** time from the sensor observation a command was based on to the moment the command is applied.
-- **Action chunking:** the policy outputs $H$ future actions per inference, and the controller executes them while the next inference runs. ACT popularized this for low-cost manipulation (**O**, `TODO_VERIFY`).
+- **Action chunking:** the policy outputs $H$ future actions per inference, and the controller executes them while the next inference runs. ACT popularized this for low-cost manipulation and also introduced *temporal ensembling*: query the policy every step and average the overlapping chunk predictions with exponential weights (**O**, verified 2026-11-28: Zhao et al. 2023 abstract; `lerobot` `ACTTemporalEnsembler`, which uses $w_i = e^{-k i}$ with $k = 0.01$ as the original default).
 
 Command age and the resulting error:
 
@@ -158,6 +162,11 @@ A fast joint controller cannot fix a wrong setpoint; it only tracks it well. Slo
 - Age of the last action: add $24 / 50 = 0.48$ s of queue, giving $0.85$ s and $e \approx 0.17$ m.
 
 *Result.* The chunk covers inference time, but by its end the robot acts on a 0.85 s old view of an object that moved 17 cm. Shorter chunks with overlap (or temporal ensembling of overlapping chunks), or a faster closed-loop tracker for the object, are needed.
+
+*2025 update — overlapping inference with execution.* The example assumes the next inference starts only when the current chunk runs out.
+- **Asynchronous inference** starts the next inference while the current chunk is still executing, so the robot does not pause between chunks. SmolVLA's async stack and the `lerobot` policy server implement this (**O**, Shukor et al. 2025, abstract-level).
+- **Real-time chunking (RTC)** goes further for flow-matching policies: actions that will execute during the inference delay are frozen, and the rest of the new chunk is generated as an inpainting problem consistent with them, so consecutive chunks join without a jump (**O**, Black et al. 2025, abstract-level; implemented in `lerobot/policies/rtc` at the pinned commit).
+- Neither changes the age arithmetic above: the first action of a new chunk is still based on an observation $t_{	ext{sense}} + t_{	ext{infer}}$ old. They remove pauses and discontinuities between chunks, not staleness.
 
 **Knowledge Check:** Why does doubling the joint controller rate from 500 Hz to 1 kHz do almost nothing for the error in this example?
 
@@ -249,7 +258,7 @@ What independent mechanism keeps the robot safe when the model outputs something
 - **Safety governor (filter):** a deterministic layer between policy and controller that clips or rejects commands that violate speed, acceleration, force, joint, or workspace limits. Control barrier functions are one formal version (**O**, Ames et al. 2019).
 - **Watchdog:** if no fresh, valid command arrives within a timeout, the system goes to a defined safe state (decelerate to stop, hold, or compliant mode). The safe state is chosen per robot; "hold position" is not safe for every task.
 - **Emergency stop:** a hardware path that removes or limits power without depending on any software in the stack.
-- **Safety standards:** industrial and collaborative robot standards (for example ISO 10218 and ISO/TS 15066) define requirements such as speed and separation monitoring; consult the current editions directly (`TODO_VERIFY`, no values quoted here).
+- **Safety standards:** industrial and collaborative robot standards define requirements such as speed and separation monitoring. ISO 10218-1:2025 (industrial robots) and ISO 10218-2:2025 (robot applications and cells) were published in February 2025, replacing the 2011 editions (**O**, verified 2026-11-28 on the ISO catalogue pages; standard text not read). ISO's page describes Part 2 as complementing ISO/TS 15066 for collaborative applications; whether the 2025 edition absorbs ISO/TS 15066 is `TODO_VERIFY`. No values from any standard are quoted here.
 
 Stopping distance and the speed limit it implies:
 
@@ -267,6 +276,26 @@ where:
 - $D$ is the distance at which obstacles are reliably detected;
 - $m$ is a safety margin;
 - $v_{\max}$ is the largest speed with $d_{\text{stop}} \le D - m$.
+
+These equations assume the obstacle is **stationary**. In a shared space a person keeps moving toward the robot while it reacts and brakes, so the separation must also cover their approach:
+
+$$
+d_{\text{sep}} = d_{\text{stop}} + v_h \left(t_r + \frac{v}{a_{\max}}\right) \le D - m
+$$
+
+where:
+
+- $v_h$ is a conservative human approach speed (choose it from the applicable standard and your risk assessment, plus its uncertainty);
+- $v / a_{\max}$ is the braking time, so $t_r + v / a_{\max}$ is the whole interval during which the person keeps closing;
+- the other symbols are as above.
+
+Solving $d_{\text{sep}} = D - m$ for $v$ again gives a quadratic, $\frac{v^2}{2a_{\max}} + v\left(t_r + \frac{v_h}{a_{\max}}\right) + v_h t_r - (D - m) = 0$, whose positive root is
+
+$$
+v_{\max}^{\text{shared}} = a_{\max}\left(-b + \sqrt{b^2 + \frac{2 (D - m - v_h t_r)}{a_{\max}}}\right), \qquad b = t_r + \frac{v_h}{a_{\max}}.
+$$
+
+If $v_h t_r \ge D - m$, no positive speed is safe: the person can reach the margin before the robot even starts braking.
 
 *Step-by-step reading.*
 
@@ -286,7 +315,10 @@ The governor must be simpler than the thing it guards: no learned components, no
 - $v_{\max} = 2.0 \left(-0.1 + \sqrt{0.01 + 0.8}\right) = 2.0 \times 0.8 = 1.6$ m/s.
 - If a slow planner adds 0.3 s to the reaction path ($t_r = 0.4$ s): $v_{\max} = 2.0(-0.4 + \sqrt{0.16 + 0.8}) = 2.0 \times 0.5798 = 1.16$ m/s.
 
-*Result.* Putting the model inside the reaction path cuts the safe speed by about 28%. Obstacle stops belong in the fast loop, not behind the planner.
+- *Shared space.* Keep $v = 1.0$ m/s and $t_r = 0.1$ s, and let a person approach at $v_h = 1.0$ m/s (illustrative). Braking takes $1.0 / 2.0 = 0.5$ s, so the person closes $1.0 \times 0.6 = 0.6$ m. Total $0.35 + 0.6 = 0.95$ m, which exceeds $D - m = 0.8$ m: the speed that was safe for a static shelf is unsafe near a walking person.
+- Shared-space limit: $b = 0.1 + 0.5 = 0.6$, so $v_{\max}^{\text{shared}} = 2.0\left(-0.6 + \sqrt{0.36 + 0.7}\right) = 2.0 \times 0.4296 = 0.859$ m/s.
+
+*Result.* Putting the model inside the reaction path cuts the safe speed by about 28%, and accounting for a moving person cuts it from 1.6 to about 0.86 m/s even with a fast reaction path. Obstacle stops belong in the fast loop, not behind the planner, and the obstacle-motion assumption must be stated with every speed limit.
 
 **Knowledge Check:** Why must the watchdog timeout be derived from stopping distance and loop rates, rather than set to "a few seconds"?
 
@@ -294,7 +326,7 @@ The governor must be simpler than the thing it guards: no learned components, no
 
 **Feedback Contract:**
 - *Expected Evidence*: a table mapping each case to exactly one check (validation, workspace, joint limit, acceleration limit, watchdog/age) and to a defined safe action; none relies on the model to fix itself.
-- *Common Failure*: checking only the final target pose, so a straight-line path through an obstacle passes.
+- *Common Failure*: checking only the final target pose, so a straight-line path through an obstacle passes; or deriving speed limits for static obstacles and applying them where people move.
 - *Diagnostic Hint*: for each check, ask "would this still work if the policy were replaced by random numbers?"
 - *Concept to Revisit*: Safety contract.
 
@@ -370,20 +402,30 @@ Physical trials are slow and costly, so results are reported from small $n$. Tre
 - [ORB-SLAM: a Versatile and Accurate Monocular SLAM System](https://arxiv.org/abs/1502.00956) — Mur-Artal et al. (2015).
 - [Control Barrier Functions: Theory and Applications](https://arxiv.org/abs/1903.11199) — Ames et al. (2019). Reading pointer: safety filters as constrained optimization over control inputs.
 
+**Identifiers and claims above verified 2026-11-28** (arXiv abstract pages for SayCan, ACT, SPL, CBF; SPL is defined in Anderson et al. as success weighted by normalized inverse path length). Later work notes that SPL is not comparable across datasets with very different optimal path lengths ([ObjectNav Revisited](https://arxiv.org/abs/2006.13171), Batra et al. 2020).
+
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - [Diffusion Policy](https://arxiv.org/abs/2303.04137) — Chi et al. (2023): action sequences generated by diffusion; author-reported results are scoped to their tasks and hardware.
 - [Code as Policies](https://arxiv.org/abs/2209.07753) — Liang et al. (2022): an LLM writes policy code that calls perception and control APIs. Generated code still runs under the same governor.
 - VLA policies such as RT-2 are covered in [World Models Module 04](../04-vision-language-action/README.md).
 
-**CURRENT DEFAULT:** foundation models choose goals or skills, or emit short action chunks; a deterministic governor, watchdog, and hardware e-stop sit below them; every command carries a timestamp.
+**NEWER WORK, 2025** (added 2026-11-28; abstract-level reading; numbers are author-reported and scoped to their tasks):
+- [Real-Time Execution of Action Chunking Flow Policies (RTC)](https://arxiv.org/abs/2506.07339) — Black, Galliker, Levine (June 2025; NeurIPS 2025). Asynchronous chunking posed as inpainting at inference time, no retraining. Evaluated on 12 dynamic Kinetix simulation tasks and 6 real bimanual tasks; the authors report robustness to inference delays above 300 ms. Adds some compute over plain sampling. Used in Lesson WM5.1.
+- [SmolVLA](https://arxiv.org/abs/2506.01844) — Shukor et al. (June 2025). A compact VLA trained on community LeRobot data, with an asynchronous inference stack that decouples action execution from observation processing and prediction. The LeRobot team reports roughly 2× faster task completion at comparable success with async inference (blog-reported).
+- [Generating Robot Constitutions & Benchmarks for Semantic Safety (ASIMOV)](https://arxiv.org/abs/2503.08663) — Sermanet et al. (March 2025). Benchmarks *semantic* safety: common-sense constraints ("do not put the metal bowl in the microwave") that limit checks in a governor cannot express. The [Gemini Robotics 1.5 report](https://arxiv.org/abs/2510.03342) (Oct 2025) describes an upgraded ASIMOV-2.0. Semantic safety checks complement, and never replace, the physical governor of Lesson WM5.3: they are learned, and so they fail in the ways a governor must not.
+
+**CURRENT DEFAULT:** foundation models choose goals or skills, or emit short action chunks, increasingly with asynchronous or real-time chunk execution so inference overlaps motion; a deterministic governor, watchdog, and hardware e-stop sit below them; every command carries a timestamp.
 
 **LEGACY / INSUFFICIENT:** letting a model's output drive actuators directly; a single success rate from a handful of trials; safety limits stored in the same config the model or its prompt can change.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (statically read 2026-11-28 at the commits below; nothing was executed)
 
-- `ros-controls/ros2_control`: the controller manager's periodic `update` loop, which reads hardware state, updates active controllers, and writes commands at a fixed rate (`TODO_VERIFY` file and symbol names at your pinned commit).
-- `huggingface/lerobot`: the ACT policy's action selection, which keeps a queue of predicted actions and runs inference only when the queue empties (`TODO_VERIFY` path; it has moved between versions).
+- `ros-controls/ros2_control` @ `f5acad30ca40e520cec4ef445c46d5765a59b264`, file `controller_manager/src/ros2_control_node.cpp`: the controller-manager thread loops `while (rclcpp::ok())`, calling `cm->read(...)`, `cm->update(...)`, and `cm->write(...)` with the measured period each cycle, then sleeps to the configured `get_update_rate()`. This is the fast loop of the rate hierarchy.
+- `huggingface/lerobot` @ `712d75a8ae62b1ddb9219992ad10c118241eb13a`, file `src/lerobot/policies/act/modeling_act.py`:
+  - `ACTPolicy.select_action` keeps `_action_queue` and calls `predict_action_chunk` only when the queue is empty, taking the first `n_action_steps` actions (synchronous chunking: inference blocks between chunks).
+  - When `temporal_ensemble_coeff` is set, it instead predicts every step and averages through `ACTTemporalEnsembler` (weights $e^{-k i}$, oldest first).
+  - The same commit contains `src/lerobot/policies/rtc/` (real-time chunking for flow-matching policies) and `src/lerobot/scripts/lerobot_policy_server.py` (async inference server). Paths have moved between releases.
 - Scope: these show one rate-hierarchy and one chunking implementation, not a certified safety architecture.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -404,11 +446,12 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 ### LAB B — Safety Governor Under an Untrusted Policy
 
-- **Objective:** wrap a deliberately bad policy (random, adversarial, and stale outputs) with a governor and watchdog, and show that no safety limit is violated.
+- **Objective:** wrap a deliberately bad policy (random, adversarial, and stale outputs) with a governor and watchdog, and show that no safety limit is violated **within the declared fault set**.
 - **Pre-Registered Hypothesis:** with path-aware workspace checks, acceleration limits, and an age-based watchdog, the violation count is zero across all injected faults; removing any one check produces violations.
+- **Scope of the claim:** a finite fault-injection suite in simulation is evidence, not proof. Report the fault set, robot states, and obstacle motions tested, and list residual risks that were not tested (for example moving people, sensor failures, unmodelled dynamics).
 - **Independent Variables:** policy type, enabled checks, watchdog timeout, injected faults (NaN, out-of-workspace, sudden reversal, 2 s old command).
-- **Dependent Variables:** limit violations (must be 0), collisions with a virtual obstacle, commands clipped or rejected by reason, and task progress.
-- **Break & Falsify:** disable one check at a time; place an obstacle between two allowed targets to test path versus endpoint checking.
+- **Dependent Variables:** limit violations (must be 0 in the tested set), collisions with a virtual obstacle, commands clipped or rejected by reason, and task progress.
+- **Break & Falsify:** disable one check at a time; place an obstacle between two allowed targets to test path versus endpoint checking; add a virtual person approaching at $v_h$ and check the shared-space limit of Lesson WM5.3.
 - **Alignment:** Lessons WM5.3 and WM5.4 and Incident WM5.1.
 - **Effort Estimate:** 1.5h.
 
@@ -433,6 +476,18 @@ assert math.isclose(d_stop(1.0, 0.1, 2.0), 0.35)
 assert math.isclose(v_max(0.1, 2.0, 1.0, 0.2), 1.6)
 assert math.isclose(d_stop(v_max(0.4, 2.0, 1.0, 0.2), 0.4, 2.0), 0.8)
 assert abs(v_max(0.4, 2.0, 1.0, 0.2) - 1.1596) < 1e-3
+# WM5.3 shared space: person approaching at v_h during reaction + braking
+d_sep = lambda v, tr, a, vh: d_stop(v, tr, a) + vh * (tr + v / a)
+assert math.isclose(d_sep(1.0, 0.1, 2.0, 1.0), 0.95) and d_sep(1.0, 0.1, 2.0, 1.0) > 0.8
+def v_shared(tr, a, D, m, vh):
+    b = tr + vh / a
+    return a * (-b + math.sqrt(b * b + 2 * (D - m - vh * tr) / a))
+vs = v_shared(0.1, 2.0, 1.0, 0.2, 1.0)
+assert abs(vs - 0.859) < 1e-3 and math.isclose(d_sep(vs, 0.1, 2.0, 1.0), 0.8)
+assert math.isclose(v_shared(0.1, 2.0, 1.0, 0.2, 0.0), v_max(0.1, 2.0, 1.0, 0.2))
+# ACT temporal ensembling weights, oldest first, k = 0.01
+w = [math.exp(-0.01 * i) for i in range(3)]
+assert w[0] > w[1] > w[2]
 # WM5.4 Wilson interval
 def wilson(s, n, z=1.96):
     p = s / n; d = 1 + z * z / n
@@ -471,8 +526,8 @@ Design the control stack for a robot arm that takes spoken or typed instructions
 **Required Deliverables:**
 1. a rate hierarchy with each loop's rate, the component at each level, and the timing contract (maximum command age, late-command behavior);
 2. hand-computed command age, chunk coverage, and position error for the chosen design;
-3. the safety contract: governor checks, watchdog timeout derived from stopping distance, e-stop path, and who may change limits;
-4. LAB A and LAB B evidence, including zero violations under fault injection;
+3. the safety contract: governor checks, watchdog timeout derived from stopping distance, a speed limit that includes human approach speed, e-stop path, and who may change limits;
+4. LAB A and LAB B evidence, including zero violations within the declared fault set, plus the list of untested residual risks;
 5. an evaluation plan with matched trial conditions and Wilson intervals, and a failure taxonomy by loop stage.
 
 ## 09 Required Evidence & Rubric
@@ -484,7 +539,7 @@ Submit the three contracts, LAB A age/error measurements, the LAB B fault-inject
 ### Rubric Dimensions
 
 - **Mechanism:** *Insufficient* says "the VLM controls the robot." *Competent* places each component in a rate hierarchy. *Strong* bounds command age at every boundary and states late-command behavior.
-- **Safety:** *Insufficient* relies on the model to behave. *Competent* adds limits and an e-stop. *Strong* proves, by fault injection, that safety does not depend on model correctness, and derives timeouts from physics.
+- **Safety:** *Insufficient* relies on the model to behave. *Competent* adds limits and an e-stop. *Strong* shows, by fault injection over a declared fault set, that the tested limits hold regardless of model output, states the residual risks outside that set, and derives timeouts and speed limits from physics including obstacle motion.
 - **Quantitative:** *Insufficient* quotes rates. *Competent* computes age, stopping distance, and SPL. *Strong* links them to a speed limit and an error budget.
 - **Evaluation:** *Insufficient* reports one success rate. *Competent* adds intervals. *Strong* uses matched conditions and stage-level failure attribution.
 
@@ -501,7 +556,7 @@ Submit the three contracts, LAB A age/error measurements, the LAB B fault-inject
 
 ### Exit Criteria
 
-A learner passes when they can compute command age and chunk coverage, fuse estimates with uncertainty, derive a speed limit and watchdog timeout from stopping distance, demonstrate a governor with zero violations under fault injection, and report small-sample physical results with intervals and stage-level failure attribution.
+A learner passes when they can compute command age and chunk coverage, fuse estimates with uncertainty, derive a speed limit and watchdog timeout from stopping distance (including a moving person in shared spaces), demonstrate a governor with zero violations within a declared fault set and name its residual risks, and report small-sample physical results with intervals and stage-level failure attribution.
 
 ### Module Wrap-Up (Final Mental Model Reconstruction)
 

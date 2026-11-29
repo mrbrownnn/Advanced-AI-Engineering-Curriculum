@@ -22,7 +22,11 @@ This module covers conditioned pipelines (text-to-image, image-to-image, inpaint
 - Transformer denoisers belong to [Generative Media Module 04](../04-diffusion-transformers/README.md); flow-matching samplers to [Module 05](../05-flow-matching/README.md).
 - Temporal extensions belong to [Generative Media Module 07](../07-video-generation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Constants and behaviors attributed to papers or to the `huggingface/diffusers`, `lllyasviel/ControlNet`, and `torchmetrics` code were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). All timings in worked examples are illustrative, not measurements. No benchmark numbers are imported.
+**Research status:** satellite 80/20 revision, 2026-11-28 (first written 2026-11-26). Formulas below are derived in the text.
+- Verified on 2026-11-28 against pinned code: `huggingface/diffusers@509b7658e8d99a811050f26ce4ed0a40b65ccfee` (img2img `get_timesteps`, CFG batching and the CFG on/off rule, ControlNet `zero_module`), `lllyasviel/ControlNet@ed85cd1e25a5ed592f7d8178495b4483de0331bf` (`zero_module` in `cldm/cldm.py`), `Lightning-AI/torchmetrics@276a987b751cafa6ff64953c7dcb1b94d6dc7c94` (CLIP score scaling and clipping, FID trace term), and the SDXL base VAE `config.json` on the Hugging Face Hub.
+- Verified against abstracts or model cards: LCM and ADD step ranges, SDXL-Turbo usage without guidance, and watermark-removal results.
+- Added in this revision (abstract-level reading): limited-interval guidance, CFG-Zero*, SANA-Sprint, the 2026 guidance-evaluation pitfall, and a Tree-Ring removal attack. They change Lessons GM6.1, GM6.3, GM6.4, and the safety note.
+- All timings in worked examples are illustrative, not measurements. Benchmark numbers quoted in §05 are author-reported and scoped to their papers.
 
 **Module Orientation**
 
@@ -133,33 +137,48 @@ where:
 3. $w > 1$ moves past $\epsilon_c$ in the direction $\epsilon_c - \epsilon_u$, which strengthens prompt adherence and usually reduces diversity. Very large $w$ oversaturates images.
 4. A negative prompt replaces the empty prompt in $\epsilon_u$, so it only has an effect when the unconditional branch is computed.
 
-- **Image-to-image (SDEdit-style):** noise an init image to an intermediate step and denoise from there (**O**, Meng et al.). With `strength` $s \in [0,1]$ and $N$ scheduled steps, about $\lfloor sN \rfloor$ steps actually run (**O**, diffusers `get_timesteps`, `TODO_VERIFY`).
+- **Image-to-image (SDEdit-style):** noise an init image to an intermediate step and denoise from there (**O**, Meng et al.). With `strength` $s \in [0,1]$ and $N$ scheduled steps, $\min(\lfloor sN \rfloor, N)$ steps actually run (**O**, verified 2026-11-28: diffusers `StableDiffusionImg2ImgPipeline.get_timesteps` computes `init_timestep = min(int(num_inference_steps * strength), num_inference_steps)` and starts at index $N - $ `init_timestep`). If $sN < 1$, no denoising step runs; the SDXL-Turbo model card warns that `num_inference_steps * strength` must be at least 1.
 - **Inpainting:** denoise only the masked region while the rest is kept from the original; dedicated inpainting checkpoints also take the mask and masked image as extra input channels.
 
-Denoiser evaluations per image:
+Denoiser evaluations per image, counted as batch elements (branch evaluations), and the number of `forward` calls that produce them:
 
 $$
-E = S_{\text{run}} \cdot g
+E = S_{\text{run}} \cdot g, \qquad
+F =
+\begin{cases}
+S_{\text{run}} & \text{branches batched into one call (batch of } g\text{)} \\
+S_{\text{run}} \cdot g & \text{branches run as separate calls}
+\end{cases}
 $$
 
 where:
 
-- $E$ is the number of denoiser forward passes for one image;
-- $S_{\text{run}}$ is the number of sampler steps actually run ($N$ for text-to-image, about $\lfloor sN \rfloor$ for image-to-image);
-- $g$ is the number of guidance branches per step: 2 with CFG, 1 without. Batching the two branches together halves calls but not FLOPs.
+- $E$ is the number of denoiser branch evaluations for one image, i.e. the total batch elements the denoiser processes; it tracks FLOPs;
+- $F$ is the number of denoiser `forward` calls for one image; it is what a call counter or `forward` hook records;
+- $S_{\text{run}}$ is the number of sampler steps actually run ($N$ for text-to-image, $\min(\lfloor sN \rfloor, N)$ for image-to-image);
+- $g$ is the number of guidance branches per step: 2 with CFG, 1 without.
+
+*Step-by-step reading.*
+
+1. Batching the two branches keeps $E$ (and FLOPs) the same and halves $F$, because one call now carries both branches.
+2. In diffusers, CFG is turned on only when `guidance_scale > 1` and the denoiser has no guidance embedding (`time_cond_proj_dim is None`); otherwise $g = 1$ (**O**, verified 2026-11-28 in the `do_classifier_free_guidance` property of `StableDiffusionPipeline`). Guidance-distilled models such as LCM take the guidance scale as an input embedding instead of a second branch.
+3. If guidance runs only on $S_g \le S_{\text{run}}$ of the steps (limited-interval guidance; see Mechanism Explanation below), then $E = S_{\text{run}} + S_g$.
 
 **Mechanism Explanation:**
 
-Pipelines usually concatenate the conditional and unconditional inputs into one batch of 2 per step. Latency rises less than 2× at small batch because the GPU is underused, but throughput at full load roughly halves. Adapters such as ControlNet add their own forward pass per branch per step.
+Pipelines usually concatenate the conditional and unconditional inputs into one batch of 2 per step (**O**, verified 2026-11-28: diffusers `StableDiffusionPipeline.__call__` builds `torch.cat([latents] * 2)` and combines `noise_pred_uncond + guidance_scale * (noise_pred_text - noise_pred_uncond)`). Latency rises less than 2× at small batch because the GPU is underused, but throughput at full load roughly halves. Adapters such as ControlNet add their own forward pass per branch per step.
+
+A constant guidance weight is not required. Kynkäänniemi et al. (2024) report that guidance is harmful at high noise levels, largely unnecessary at low noise levels, and useful in between, and they restrict it to an interval of noise levels; this improved their reported FID and also skips the unconditional branch outside the interval (**O**, author-reported). CFG-Zero* (Fan et al., 2025) reports, for flow-matching models, that zeroing the first few solver steps and rescaling the unconditional prediction improves over plain CFG (**O**, author-reported). Both turn $g$ into a per-step quantity, so the cost formula must count guided steps, not assume $g = 2$ everywhere.
 
 **Worked Example (request cost):**
-*Input.* SDXL-class model, 1024×1024 output, VAE downsampling factor 8, 4 latent channels (**O**, `TODO_VERIFY`). Text-to-image with 30 steps and CFG; image-to-image with 30 steps, strength 0.6, CFG.
+*Input.* SDXL-class model, 1024×1024 output, VAE downsampling factor 8, 4 latent channels (**O**, verified 2026-11-28: the SDXL base VAE `config.json` lists four encoder blocks, i.e. three 2× downsamplings, `latent_channels: 4`, and `scaling_factor: 0.13025`). Text-to-image with 30 steps and CFG; image-to-image with 30 steps, strength 0.6, CFG.
 
 *Steps.*
 - Latent: $1024 / 8 = 128$, so $128 \times 128 \times 4 = 65{,}536$ values per image.
-- Text-to-image: $E = 30 \times 2 = 60$ denoiser passes.
-- Image-to-image: $S_{\text{run}} = \lfloor 0.6 \times 30 \rfloor = 18$, so $E = 36$.
-- Same image-to-image without CFG ($w = 1$): $E = 18$.
+- Text-to-image: $E = 30 \times 2 = 60$ branch evaluations; with batched CFG, $F = 30$ calls on a batch of 2.
+- Image-to-image: $S_{\text{run}} = \lfloor 0.6 \times 30 \rfloor = 18$, so $E = 36$ and $F = 18$.
+- Same image-to-image without CFG ($w = 1$): $E = F = 18$.
+- Text-to-image with guidance on only 12 of the 30 steps: $E = 30 + 12 = 42$.
 
 *Result.* Image-to-image at strength 0.6 costs 60% of text-to-image; removing CFG halves it again. Setting a negative prompt with $w = 1$ would cost nothing and do nothing.
 
@@ -168,9 +187,9 @@ Pipelines usually concatenate the conditional and unconditional inputs into one 
 **Guided Practice:** With a fixed seed and prompt, sweep $w \in \{1, 3, 5, 7.5, 12\}$ and strength $\in \{0.3, 0.6, 0.9\}$. Log $E$ and wall time per image and save a contact sheet.
 
 **Feedback Contract:**
-- *Expected Evidence*: a table of $w$, strength, predicted $E$, measured denoiser calls (from a hook or counter), and wall time; predicted and counted calls match exactly.
+- *Expected Evidence*: a table of $w$, strength, predicted $E$ and $F$, measured `forward` calls and the batch size of each call (from a hook), and wall time. Counted calls match $F$, and the sum of batch sizes over calls matches $E$ (divide by the number of images per prompt if it is above 1).
 - *Common Failure*: assuming wall time is proportional to $E$; text encoding, VAE decoding, and batch-of-2 effects break proportionality.
-- *Diagnostic Hint*: wrap the denoiser `forward` with a counter before timing anything.
+- *Diagnostic Hint*: wrap the denoiser `forward` with a hook that records both the call and the leading (batch) dimension of its input before timing anything.
 - *Concept to Revisit*: Cost question.
 
 **Learning Outcome:** Predict denoiser work for any request and explain what guidance and strength do to output and cost.
@@ -269,12 +288,12 @@ where:
 3. So FID penalizes a shifted mean (wrong content on average) and a wrong spread (too little or too much diversity).
 
 - **Sample-size bias:** covariance estimated from few samples is noisy, and FID computed on small sets is biased upward. FID values are comparable only at the same sample count, reference set, image resizing, and feature extractor implementation.
-- **CLIP score:** cosine similarity between CLIP image and text embeddings, often scaled by 100 and clipped at 0 (**O**, Hessel et al.; scaling convention per `torchmetrics`, `TODO_VERIFY`). It measures prompt alignment, not image quality.
+- **CLIP score:** cosine similarity between CLIP image and text embeddings, scaled by 100 and clipped at 0 in `torchmetrics` (**O**, Hessel et al.; verified 2026-11-28: `functional/multimodal/clip_score.py` computes `100 * (source_features * target_features).sum(axis=-1)` on normalized features and returns `max(score, 0)`). Other implementations may scale differently, so report the implementation. It measures prompt alignment, not image quality.
 - **Preference models:** reward models trained on human comparisons (for example ImageReward, Xu et al.) predict which image people prefer. They are learned judges with their own biases.
 
 **Mechanism Explanation:**
 
-FID compares distributions through features trained for ImageNet classification, so it can reward matching ImageNet-like statistics rather than what users value, and it says nothing about prompt adherence (**O**, Kynkäänniemi et al.; Jayasumana et al.). CLIP score checks alignment but saturates and can be gamed by text rendered in the image. Preference models track human taste on their training distribution. Use each for its question and confirm product decisions with a small, blinded human comparison (core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md)).
+FID compares distributions through features trained for ImageNet classification, so it can reward matching ImageNet-like statistics rather than what users value, and it says nothing about prompt adherence (**O**, Kynkäänniemi et al.; Jayasumana et al.). CLIP score checks alignment but saturates and can be gamed by text rendered in the image. Preference models track human taste on their training distribution, and they can be gamed by the guidance scale itself: Xie et al. (2026) report that common human-preference models are strongly biased toward large CFG scales, so raising $w$ improves those scores even when images are oversaturated, and that several recent guidance methods show little gain once guidance strength is calibrated (**O**, author-reported). Compare guidance methods at matched effective guidance strength, not at default settings. Use each for its question and confirm product decisions with a small, blinded human comparison (core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md)).
 
 **Worked Example (FID in one dimension):**
 *Input.* Reference features with $\mu_r = 0$, $\sigma_r = 1$. Model A: $\mu = 0.3$, $\sigma = 1.0$. Model B: $\mu = 0$, $\sigma = 0.5$.
@@ -306,22 +325,28 @@ What does a 4-step distilled model buy over a 30–50-step model, and what does 
 
 **Concepts & Definitions:**
 
-- **Step distillation:** train a student to produce in few steps what the teacher produces in many. Latent Consistency Models (LCM) target roughly 2–8 steps; adversarial diffusion distillation (SDXL-Turbo) targets 1–4 steps and is typically run without CFG (**O**, Luo et al.; Sauer et al.; `TODO_VERIFY` for recommended settings).
+- **Step distillation:** train a student to produce in few steps what the teacher produces in many. Latent Consistency Models (LCM) are distilled from a classifier-free-guided teacher and report 2–4-step generation (**O**, Luo et al., abstract). Adversarial diffusion distillation (ADD, released as SDXL-Turbo) reports 1–4 steps (**O**, Sauer et al., abstract), and the SDXL-Turbo model card says the model does not use `guidance_scale` or `negative_prompt` and is run with `guidance_scale=0.0` (**O**, verified 2026-11-28). Newer one-step work combines consistency and adversarial distillation (SANA-Sprint, 2025) or trains one-step models from scratch (MeanFlow, 2025); see §05.
 - **Precision:** FP16/BF16 is the usual baseline; FP8 or INT8 weights/activations reduce memory and can raise throughput on supporting hardware, with quality checked per model.
 - **Engine compilation:** graph compilers such as TensorRT fuse kernels for a fixed shape set; changing resolution or batch outside the built profiles costs a rebuild or a fallback.
 
-Per-image GPU time at batch size $b$:
+Per-image GPU time for $b$ images, with guidance branches batched into one call or run as separate calls:
 
 $$
-t_{\text{img}} = \frac{S_{\text{run}}\, g\, t_d(b) + t_{\text{text}}(b) + t_{\text{vae}}(b)}{b}
+t_{\text{img}} =
+\begin{cases}
+\dfrac{S_{\text{run}}\, t_d(g\,b) + t_{\text{text}}(b) + t_{\text{vae}}(b)}{b} & \text{batched branches} \\[2ex]
+\dfrac{S_{\text{run}}\, g\, t_d(b) + t_{\text{text}}(b) + t_{\text{vae}}(b)}{b} & \text{separate branch calls}
+\end{cases}
 $$
 
 where:
 
 - $t_{\text{img}}$ is GPU time per image at steady state;
 - $S_{\text{run}}$ and $g$ are as in Lesson GM6.1;
-- $t_d(b)$ is the time of one denoiser pass on a batch of $b$ images;
+- $t_d(n)$ is the time of one denoiser `forward` call on a batch of $n$ elements, so batched CFG for $b$ images costs $t_d(2b)$ per step;
 - $t_{\text{text}}(b)$ and $t_{\text{vae}}(b)$ are text-encoding and VAE-decoding time for the batch.
+
+*Step-by-step reading.* The two cases differ only in the denoiser term. $t_d(2b) \le 2\,t_d(b)$ in practice, with near-equality only when the GPU is already saturated at batch $b$, so batching helps most at small $b$. With limited-interval guidance, replace $S_{\text{run}} t_d(g b)$ by $(S_{\text{run}} - S_g)\, t_d(b) + S_g\, t_d(2b)$.
 
 **Mechanism Explanation:**
 
@@ -331,7 +356,7 @@ Distillation cuts $S_{\text{run}}$ and often removes the second guidance branch,
 *Input.* Assume $b = 1$, $t_d = 40$ ms, $t_{\text{text}} = 15$ ms, $t_{\text{vae}} = 60$ ms.
 
 *Steps.*
-- Full model, 50 steps with CFG run as a batch of 2: assume $t_d(2) = 60$ ms, so denoiser time $50 \times 60 = 3{,}000$ ms; total $3{,}075$ ms.
+- Full model, 50 steps with CFG batched ($g b = 2$): assume $t_d(2) = 60$ ms, so denoiser time $50 \times t_d(2) = 3{,}000$ ms; total $3{,}075$ ms. Run as separate calls it would be $50 \times 2 \times 40 = 4{,}000$ ms of denoiser time.
 - Distilled model, 4 steps, no CFG: $4 \times 40 = 160$ ms; total $235$ ms.
 - Speedup: $3{,}075 / 235 = 13.1\times$.
 - VAE share of latency: $60 / 3{,}075 = 2\%$ before, $60 / 235 = 26\%$ after.
@@ -339,7 +364,10 @@ Distillation cuts $S_{\text{run}}$ and often removes the second guidance branch,
 *Result.* After distillation, the VAE decoder and text encoder are the next optimization targets, and a GPU that served about 0.33 images/s per stream can serve about 4.3.
 
 **Safety and provenance:**
-- Attach provenance metadata (for example C2PA manifests) and consider an invisible watermark; metadata is stripped easily, and watermarks have documented removal attacks, so neither proves an image is unmodified (**O**, Fernandez et al.; Wen et al., `TODO_VERIFY`).
+- Attach provenance metadata (for example C2PA manifests) and consider an invisible watermark; metadata is stripped easily, and watermarks have documented removal attacks, so neither proves an image is unmodified (**O**, verified 2026-11-28 at abstract level):
+  - Zhao et al. (2023, rev. 2024) report that regeneration attacks (add noise, then reconstruct with a denoiser or diffusion model) remove pixel-level invisible watermarks, and suggest semantic watermarks as an alternative defense.
+  - Lin and Juarez (2025) report that Tree-Ring, a semantic watermark that resisted those attacks, can be removed using only the publicly available VAE of the target model.
+  - A watermark is therefore a detection signal with a false-negative rate under attack, not proof of origin.
 - Run input and output safety classification. IP-Adapter and per-person LoRAs make identity imitation easy; require consent for real-person identity adapters and log adapter IDs per request.
 - Treat user-uploaded LoRA or adapter files as untrusted code paths: load only safe tensor formats. See core [Module 18](../../advanced-ai-engineering/18-ai-security/README.md).
 
@@ -381,18 +409,30 @@ Distillation cuts $S_{\text{run}}$ and often removes the second guidance branch,
 - [Rethinking FID: Towards a Better Evaluation Metric for Image Generation (CMMD)](https://arxiv.org/abs/2401.09603) — Jayasumana et al. (2024).
 - Watermarking: [Stable Signature](https://arxiv.org/abs/2303.15435) — Fernandez et al. (2023); [Tree-Ring Watermarks](https://arxiv.org/abs/2305.20030) — Wen et al. (2023). Both report robustness under their own attack sets.
 
-**CURRENT DEFAULT:** log every request's model, sampler, steps, guidance, seed, size, and adapter IDs; evaluate with a fixed prompt set using an alignment metric, a distribution metric at a declared sample count, and a small blinded human check.
+**NEWER WORK (added 2026-11-28; abstract-level reading unless noted; all results author-reported)**
+
+- Guidance schedule: [Applying Guidance in a Limited Interval Improves Sample and Distribution Quality in Diffusion Models](https://arxiv.org/abs/2404.07724) — Kynkäänniemi et al. (Apr 2024, rev. Nov 2024). Guidance only in a middle range of noise levels; reports ImageNet-512 FID 1.81 → 1.40 and gains on SDXL. Changes the cost model in Lesson GM6.1.
+- Guidance for flow models: [CFG-Zero*](https://arxiv.org/abs/2503.18886) — Fan, Zheng, Yeh, and Liu (Mar 2025). Optimized unconditional scale plus zeroing the first solver steps; reported on Lumina-Next, SD3, Flux, and Wan-2.1. Scope: flow-matching models.
+- Guidance evaluation: [Guidance Matters: Rethinking the Evaluation Pitfall for Text-to-Image Generation](https://arxiv.org/abs/2602.22570) — Xie et al. (Feb 2026). Reports that common human-preference models favor large CFG scales and proposes guidance-aware evaluation (GA-Eval). Changes Lesson GM6.3.
+- One-step distillation: [SANA-Sprint](https://arxiv.org/abs/2503.09641) — Chen et al. (Mar 2025, v4 Sep 2025). Continuous-time consistency distillation combined with latent adversarial distillation in one step-adaptive model for 1–4 steps; reports 7.59 FID and 0.74 GenEval at 1 step and 0.1 s on an H100 versus 1.1 s for FLUX-schnell, on the authors' setup.
+- One-step training without distillation: [Mean Flows for One-step Generative Modeling](https://arxiv.org/abs/2505.13447) — Geng et al. (May 2025). Models average velocity instead of instantaneous velocity; reports ImageNet 256×256 FID 3.43 at 1 NFE from scratch. Class-conditional ImageNet, not text-to-image. See [Module 05](../05-flow-matching/README.md).
+- Distillation for open-ended prompts: [Few-Step Distillation for Text-to-Image Generation: A Practical Guide](https://arxiv.org/abs/2512.13006) — Pu et al. (Dec 2025). Compares distillation methods on a FLUX.1-lite teacher and gives practical settings.
+- Watermark removal: [Invisible Image Watermarks Are Provably Removable Using Generative AI](https://arxiv.org/abs/2306.01953) — Zhao et al. (2023, v3 Oct 2024); [A Crack in the Bark: Leveraging Public Knowledge to Remove Tree-Ring Watermarks](https://arxiv.org/abs/2506.10502) — Lin and Juarez (Jun 2025), which reports Tree-Ring detector ROC-AUC falling from 0.993 to 0.153.
+
+**CURRENT DEFAULT:** log every request's model, sampler, steps, guidance scale and guidance interval, seed, size, and adapter IDs; evaluate with a fixed prompt set using an alignment metric, a distribution metric at a declared sample count, and a small blinded human check; compare guidance settings or methods at matched guidance strength, because preference models reward large $w$.
 
 **LEGACY / INSUFFICIENT:** a single FID number without $n$ and implementation; CLIP score as a quality metric; latency quoted without steps and guidance; distillation shipped on average metrics alone.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (read 2026-11-28 at the pinned commits; static reading, nothing executed)
 
-- `huggingface/diffusers`:
-  - `StableDiffusionPipeline.__call__`: batching of conditional and unconditional inputs and the guidance combination (Lesson GM6.1).
-  - `StableDiffusionImg2ImgPipeline.get_timesteps`: how `strength` selects the starting step.
-  - `ControlNetModel` and the zero-module initialization of its output convolutions (Lesson GM6.2).
-- `lllyasviel/ControlNet`, `cldm/cldm.py`: `zero_module` and the control injection path.
-- `torchmetrics`, `image/fid.py`: `FrechetInceptionDistance` feature extraction and the matrix square root.
+- `huggingface/diffusers@509b7658e8d99a811050f26ce4ed0a40b65ccfee`:
+  - `src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion.py`, `StableDiffusionPipeline.__call__`: `torch.cat([latents] * 2)` batching and the guidance combination; property `do_classifier_free_guidance` returns `guidance_scale > 1 and unet.config.time_cond_proj_dim is None` (Lesson GM6.1).
+  - `src/diffusers/pipelines/stable_diffusion/pipeline_stable_diffusion_img2img.py`, `get_timesteps`: `init_timestep = min(int(num_inference_steps * strength), num_inference_steps)` and `t_start = max(num_inference_steps - init_timestep, 0)`.
+  - `src/diffusers/models/controlnets/controlnet.py`: `zero_module` wraps the conditioning-embedding output convolution and every `controlnet_block` (Lesson GM6.2).
+- `lllyasviel/ControlNet@ed85cd1e25a5ed592f7d8178495b4483de0331bf`, `cldm/cldm.py`: `zero_module` on the hint encoder's last convolution and on the 1×1 `make_zero_conv` blocks.
+- `Lightning-AI/torchmetrics@276a987b751cafa6ff64953c7dcb1b94d6dc7c94`:
+  - `src/torchmetrics/functional/multimodal/clip_score.py`: `100 * cos` and clipping at 0.
+  - `src/torchmetrics/image/fid.py`, `_compute_fid`: the trace term $\mathrm{Tr}\big((\Sigma_r\Sigma_g)^{1/2}\big)$ is computed as the sum of square roots of the eigenvalues of $\Sigma_1\Sigma_2$ (`torch.linalg.eigvals(...).sqrt().real.sum()`), not with an explicit matrix square root.
 - Scope: reference implementations; production engines may reorder or fuse these steps.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -427,6 +467,12 @@ import math
 # GM6.1 request cost
 assert (1024 // 8) ** 2 * 4 == 65_536
 assert 30 * 2 == 60 and math.floor(0.6 * 30) * 2 == 36
+init_timestep = lambda n, s: min(int(n * s), n)          # diffusers get_timesteps
+assert init_timestep(30, 0.6) == 18 and init_timestep(2, 0.5) == 1 and init_timestep(4, 0.2) == 0
+S_run, g = 30, 2
+E, F_batched, F_separate = S_run * g, S_run, S_run * g   # branch evals vs forward calls
+assert (E, F_batched, F_separate) == (60, 30, 60)
+assert 30 + 12 == 42                                    # guidance on 12 of 30 steps
 eps_u, eps_c = 0.2, 0.5
 guided = lambda w: eps_u + w * (eps_c - eps_u)
 assert guided(1.0) == eps_c and guided(0.0) == eps_u
@@ -443,7 +489,9 @@ fid1d = lambda mr, sr, mg, sg: (mr - mg) ** 2 + sr**2 + sg**2 - 2 * sr * sg
 assert math.isclose(fid1d(0, 1, 0.3, 1.0), 0.09)
 assert math.isclose(fid1d(0, 1, 0, 0.5), 0.25)
 # GM6.4 illustrative serving model
-full = 50 * 60 + 15 + 60
+t_d = {1: 40, 2: 60}                                     # illustrative ms per forward call
+full = 50 * t_d[2] + 15 + 60                             # batched CFG: S_run * t_d(g*b)
+assert 50 * 2 * t_d[1] == 4000                           # separate branch calls
 distilled = 4 * 40 + 15 + 60
 assert (full, distilled) == (3075, 235)
 assert round(full / distilled, 1) == 13.1

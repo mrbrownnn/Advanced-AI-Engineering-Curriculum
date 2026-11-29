@@ -20,7 +20,12 @@ This module covers continuous normalizing flows, the conditional flow-matching o
 - Transformer backbones for the velocity network belong to [Module 04](../04-diffusion-transformers/README.md).
 - Flow-matching TTS (Voicebox, Matcha-TTS) is covered in [Speech Module 03](../../speech-ai/03-text-to-speech/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. The objective, the Euler error example, and the parameterization conversions are derived in the text. Statements attributed to papers (Lipman et al., Liu et al., Esser et al.) and to the `huggingface/diffusers` scheduler code were written from the cited sources but were **not** re-read against a pinned version in this revision (`TODO_VERIFY`). No benchmark numbers are imported. Re-check before citing elsewhere.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26). The objective, the Euler error example, and the parameterization conversions are derived in the text. In this revision:
+- Statements attributed to Lipman et al. (arXiv 2210.02747), Liu et al. (2209.03003), and Esser et al. (2403.03206) were re-read in the ar5iv full text on 2026-11-28 and are marked with the section or equation read.
+- The `huggingface/diffusers` scheduler was read at commit `509b7658e8d99a811050f26ce4ed0a40b65ccfee` (main, 2026-11-28).
+- Three 2025 flow-map papers were added to §05 and Lesson GM5.4 at abstract level (MeanFlow also at section level). Their benchmark numbers are author-reported and scoped to their setups.
+- The crossing-paths worked example in Lesson GM5.2 was corrected: a point-mass example cannot define a valid deterministic flow.
+- No open `TODO_VERIFY` items remain. Unchanged claims not listed here were not re-verified.
 
 **Module Orientation**
 
@@ -192,9 +197,9 @@ where:
 1. Draw a data point, a noise point, and a time.
 2. Place a training point on the straight line between them at fraction $t$.
 3. Ask the network for a velocity there; penalize its distance from the straight-line velocity $x_1 - x_0$.
-4. Lipman et al. show that this conditional loss has the same gradient as regressing onto the (intractable) marginal field, so its minimizer is $v^*$ (**O**, `TODO_VERIFY`). This is why no simulation of the ODE is needed during training.
+4. Lipman et al. show that this conditional loss has the same gradient as regressing onto the (intractable) marginal field, so its minimizer is $v^*$ (**O**, Lipman et al., Theorem 2: the FM and CFM objectives have identical gradients in $\theta$; verified 2026-11-28). This is why no simulation of the ODE is needed during training.
 
-The original formulation keeps a small minimum noise level $\sigma_{min}$, giving $x_t = (1 - (1 - \sigma_{min})t)\, x_0 + t\, x_1$ and target $x_1 - (1 - \sigma_{min})\, x_0$ (**O**, `TODO_VERIFY`). Setting $\sigma_{min} = 0$ gives the form above.
+The original formulation keeps a small minimum noise level $\sigma_{min}$, giving $x_t = (1 - (1 - \sigma_{min})t)\, x_0 + t\, x_1$ and target $x_1 - (1 - \sigma_{min})\, x_0$ (**O**, Lipman et al., §4.1 Example II, the optimal-transport conditional path $\psi_t(x) = (1 - (1 - \sigma_{min})t)x + t x_1$; the target is $\frac{d}{dt}\psi_t(x_0)$; verified 2026-11-28). Setting $\sigma_{min} = 0$ gives the form above.
 
 **Mechanism Explanation:**
 
@@ -209,7 +214,9 @@ Many different $(x_0, x_1)$ pairs pass through the same point $x$ at time $t$ wi
 - At $x = +1$: only $(+1, +1)$, target $0$.
 - At $x = 0$: pairs $(-1, +1)$ with target $+2$ and $(+1, -1)$ with target $-2$. The minimizer of the squared error is the mean: $v^*(0, 0.5) = 0$.
 
-*Result.* The learned field sends nothing across the middle at $t = 0.5$. The two straight training paths that crossed there are replaced by paths that never cross, because an ODE trajectory cannot split at a point. The learned flow is a valid transport, but not the straight one the training pairs suggested.
+*Result.* The regression target at the crossing point is the mean, $0$: the two straight training paths that cross there do not survive as two separate straight paths.
+
+*Limitation of this toy.* With point masses, the marginal path itself is singular. At $t = 0.5$, half the mass sits at $x = 0$, and the interpolated distribution later puts that mass back at $\pm 1$ again. A deterministic ODE cannot split mass that has merged into one point, so this example illustrates the **averaging of targets**, not a valid transport. For continuous distributions (for example, add a little Gaussian noise to both $x_0$ and $x_1$), the marginal field is well defined, its trajectories never cross, and they bend around the region where the straight conditional paths would have crossed. LAB A shows that bending on a 2-D target.
 
 **Knowledge Check:** If you could pair each noise sample with "its" data sample so that pairs never cross (as reflow tries to do), what would the marginal field look like along each path?
 
@@ -232,10 +239,10 @@ Which parts of a diffusion setup does flow matching remove, and which inference 
 
 **Concepts & Definitions:**
 
-- **General Gaussian path:** $x_t = \alpha_t\, x_1 + \sigma_t\, x_0$ with $x_0$ noise. The target velocity is $u_t = \alpha'_t\, x_1 + \sigma'_t\, x_0$. The linear path is $\alpha_t = t$, $\sigma_t = 1 - t$. Diffusion's variance-preserving paths are other choices of $\alpha_t, \sigma_t$, and their deterministic probability-flow ODE is the same kind of object (**O**, Lipman et al., `TODO_VERIFY`).
+- **General Gaussian path:** $x_t = \alpha_t\, x_1 + \sigma_t\, x_0$ with $x_0$ noise. The target velocity is $u_t = \alpha'_t\, x_1 + \sigma'_t\, x_0$. The linear path is $\alpha_t = t$, $\sigma_t = 1 - t$. Diffusion's variance-preserving paths are other choices of $\alpha_t, \sigma_t$, and their deterministic probability-flow ODE is the same kind of object (**O**, Lipman et al., §4.1 Example I and the appendix deriving that the VP/VE probability-flow ODE coincides with their conditional vector fields; verified 2026-11-28).
 - **Parameterizations:** a network can predict velocity $v$, clean data $\hat x_1$, or noise $\hat x_0$. On the linear path they are interchangeable given $x_t$ and $t$.
-- **Training time distribution:** how often each $t$ is seen in training. Esser et al. (Stable Diffusion 3) report better results with a logit-normal distribution that emphasizes middle times (**O**, author-reported, `TODO_VERIFY`).
-- **Time shift:** a remapping of the sampling grid that spends more steps at high noise, used for high-resolution images. One common form (in `diffusers`' flow-matching Euler scheduler, applied to the noise level $\sigma$) is $\sigma' = \frac{s\,\sigma}{1 + (s - 1)\,\sigma}$ (**O**, `TODO_VERIFY`).
+- **Training time distribution:** how often each $t$ is seen in training. Esser et al. (Stable Diffusion 3) report better results with a logit-normal distribution that emphasizes middle times; its density vanishes at $t = 0$ and $t = 1$ (**O**, author-reported, Esser et al. §3.1 and App. B.4; verified 2026-11-28).
+- **Time shift:** a remapping of the sampling grid that spends more steps at high noise, used for high-resolution images. One common form (in `diffusers`' flow-matching Euler scheduler, applied to the noise level $\sigma$) is $\sigma' = \frac{s\,\sigma}{1 + (s - 1)\,\sigma}$ (**O**, verified 2026-11-28 in `FlowMatchEulerDiscreteScheduler.__init__` and `set_timesteps` at the pinned commit in §05; the same form is Esser et al. Eq. 23, with $s = \sqrt{m/n}$ and $s = 3.0$ used at 1024×1024). When `use_dynamic_shifting` is enabled, that scheduler instead applies a resolution-dependent `time_shift(mu, ...)`, so read the config before assuming a fixed $s$.
 
 Conversions on the linear path:
 
@@ -258,7 +265,7 @@ where:
 
 Flow matching removes the SDE, the noise-variance schedule as a separate design object, and the need to derive a reverse-process variance: training is one regression on a chosen path. It does **not** remove time-related choices. The training time distribution, the sampling grid, any shift, and the time convention all remain, and they must be consistent between training and serving.
 
-Time convention is the most common silent mismatch. Esser et al. write $z_t = (1 - t)\, x_0 + t\, \epsilon$ with $t = 0$ as **data** (**O**, `TODO_VERIFY`), the reverse of this module. Feeding a model $t$ from the other convention asks it for the velocity at the wrong noise level.
+Time convention is the most common silent mismatch. Esser et al. write $z_t = (1 - t)\, x_0 + t\, \epsilon$ with $t = 0$ as **data** (**O**, Esser et al. Eq. 13; verified 2026-11-28), the reverse of this module. Lipman et al. and Liu et al. use this module's convention ($t = 0$ noise). Feeding a model $t$ from the other convention asks it for the velocity at the wrong noise level.
 
 **Worked Example (shift and conversion):**
 *Input.* Shift $s = 3$ applied to noise levels $\sigma \in \{0.25, 0.5, 0.75\}$; then a conversion at $t = 0.25$ (this module's convention) with $x_t = 0.4$ and predicted $v = 1.2$.
@@ -292,8 +299,8 @@ What does it cost to straighten a flow so it can sample in one to four steps, an
 
 **Concepts & Definitions:**
 
-- **Rectified flow:** Liu et al.'s name for training a velocity field on the linear interpolation between paired noise and data, the same objective as Lesson GM5.2 (**O**, `TODO_VERIFY`).
-- **Reflow:** run the trained model's ODE from many noise samples $z_0$ to get outputs $\hat z_1$, then train a new model on the **pairs** $(z_0, \hat z_1)$ instead of independent pairs. These pairs come from a non-crossing flow, so the new field is straighter (**O**, Liu et al., `TODO_VERIFY`).
+- **Rectified flow:** Liu et al.'s name for training a velocity field on the linear interpolation between paired noise and data, the same objective as Lesson GM5.2 (**O**, Liu et al. Algorithm 1, with $t \sim \mathrm{Uniform}[0,1]$; verified 2026-11-28).
+- **Reflow:** run the trained model's ODE from many noise samples $z_0$ to get outputs $\hat z_1$, then train a new model on the **pairs** $(z_0, \hat z_1)$ instead of independent pairs. These pairs come from a non-crossing flow, so the new field is straighter (**O**, Liu et al. §2.1–2.2, Algorithm 1 "Reflow", and the non-crossing property; verified 2026-11-28).
 - **Straightness:** how far the learned field departs from the constant straight-line velocity along its own trajectories:
 
 $$
@@ -308,7 +315,7 @@ where:
 
 **Mechanism Explanation:**
 
-Reflow trades training-time compute for sampling-time steps. Generating the pairs needs a full many-step ODE solve per pair. Each reflow round can also accumulate error, because the new model learns from the previous model's samples, not from real data. Distillation to one step is often applied after reflow (**O**, Liu et al., `TODO_VERIFY`). Some production systems use other step-reduction methods instead; this module does not claim which one any specific product uses.
+Reflow trades training-time compute for sampling-time steps. Generating the pairs needs a full many-step ODE solve per pair. Each reflow round can also accumulate error, because the new model learns from the previous model's samples, not from real data. Distillation to one step is often applied after reflow; Liu et al. recommend distilling only in the final stage, because distillation copies the current coupling while reflow changes it (**O**, Liu et al. Algorithm 1 "Distill" and the Distillation paragraph of §2.2; verified 2026-11-28). Some production systems use other step-reduction methods instead; this module does not claim which one any specific product uses.
 
 **Worked Example (reflow cost accounting, illustrative numbers):**
 *Input.* Generate $M = 200{,}000$ reflow pairs with a 32-step Euler solve. Train the reflow model for 50,000 steps at batch 128. Assume a training step costs about 3 forward-equivalents (forward plus backward). These are illustrative choices, not measurements.
@@ -320,6 +327,20 @@ Reflow trades training-time compute for sampling-time steps. Generating the pair
 - Serving saving: dropping from 32 to 4 NFE saves 28 evaluations per sample, so the one-time cost is repaid after $25.6\text{M} / 28 \approx 914{,}000$ samples.
 
 *Result.* Reflow is an amortized investment. Whether it pays depends on serving volume and on whether 4-step quality is acceptable, which must be measured.
+
+**Newer route: learn the jump, not the field (2025).** Reflow straightens the instantaneous field so Euler steps become exact. Flow-map methods skip that step and learn the displacement between two times directly. MeanFlow defines the average velocity
+
+$$
+u(z_t, r, t) = \frac{1}{t - r} \int_r^t v(z_\tau, \tau)\, d\tau
+$$
+
+where:
+
+- $v$ is the instantaneous velocity of Lesson GM5.2;
+- $r < t$ are two times on the path (MeanFlow uses $t = 1$ as noise, the reverse of this module);
+- $(t - r)\, u$ is the exact displacement from $z_t$ to $z_r$, so one evaluation $z_r = z_t - (t - r)\, u$ is exact if $u$ is learned exactly.
+
+As $r \to t$, $u \to v$, and one large step equals two consecutive smaller steps by additivity of the integral (**O**, Geng et al. §4.1, read 2026-11-28). Training needs a Jacobian-vector product to enforce the identity linking $u$ and $v$, which raises per-step training cost. This is a different trade-off from reflow: no pair generation, but a more expensive training step and a two-time network input. Compare both on cost per sample at matched quality, as in the worked example above.
 
 **Knowledge Check:** Why can a second reflow round make samples worse even if it makes trajectories straighter?
 
@@ -339,25 +360,28 @@ Reflow trades training-time compute for sampling-time steps. Generating the pair
 
 **REFERENCE / BASELINE**
 
-- [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) — Lipman et al. (2022). Reading pointers: the conditional flow-matching objective and the theorem that its gradient matches the marginal objective; the Gaussian path family and the optimal-transport path.
-- [Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow](https://arxiv.org/abs/2209.03003) — Liu, Gong, and Liu (2022). Reading pointers: the rectified-flow objective, reflow, and straightness.
+- [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) — Lipman et al. (2022). Reading pointers: §3.2 Theorem 2 (CFM and FM have identical gradients); §4 Theorem 3 and §4.1 Examples I–II (Gaussian paths, the VP diffusion path, and the optimal-transport path with $\sigma_{min}$). Read in full text 2026-11-28.
+- [Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow](https://arxiv.org/abs/2209.03003) — Liu, Gong, and Liu (2022). Reading pointers: Algorithm 1 (training, sampling, optional Reflow and Distill), §2.2 (non-crossing property and straightening), §2.2, Distillation paragraph (distillation versus rectification). Read in full text 2026-11-28.
 - [Neural Ordinary Differential Equations](https://arxiv.org/abs/1806.07366) — Chen et al. (2018). Background for CNFs and ODE solvers.
 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
-- [Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (Stable Diffusion 3)](https://arxiv.org/abs/2403.03206) — Esser et al. (2024). Author-reported comparisons of path and time-sampling choices, including logit-normal $t$ and resolution-dependent shifting. Results are scoped to their models, data, and metrics.
+- [Scaling Rectified Flow Transformers for High-Resolution Image Synthesis (Stable Diffusion 3)](https://arxiv.org/abs/2403.03206) — Esser et al. (2024). Reading pointers: §2 Eq. 13 (time convention, $t = 0$ is data), §3.1 (logit-normal and mode time samplers), §5.3.2 Eq. 23 (resolution-dependent shift, $s = 3.0$ at 1024×1024). Author-reported comparisons of path and time-sampling choices; results are scoped to their models, data, and metrics. Read in full text 2026-11-28.
 - [Building Normalizing Flows with Stochastic Interpolants](https://arxiv.org/abs/2209.15571) — Albergo and Vanden-Eijnden (2022). A closely related formulation of the same idea.
+- [Mean Flows for One-step Generative Modeling](https://arxiv.org/abs/2505.13447) — Geng, Deng, Bai, Kolter, and He (May 2025; NeurIPS 2025). Trains an **average-velocity** field $u(z_t, r, t)$ from scratch using an identity that links it to the instantaneous velocity, so one network evaluation can cover a whole interval. Author-reported 1-NFE FID 3.43 on ImageNet 256×256, trained from scratch. Read: abstract and §4.1 (definition and identity).
+- [Align Your Flow: Scaling Continuous-Time Flow Map Distillation](https://arxiv.org/abs/2506.14603) — Sabour, Fidler, and Kreis (June 2025). Distills a pretrained model into a **flow map** that jumps between any two noise levels. The authors show analytically and empirically that consistency models degrade as the step count grows, while flow maps stay effective at all step counts. Author-reported state-of-the-art few-step results on ImageNet 64×64 and 512×512. Read: abstract only.
+- [Decoupled MeanFlow: Turning Flow Models into Flow Maps for Accelerated Sampling](https://arxiv.org/abs/2510.24474) — Lee, Yu, and Shin (October 2025). Converts a pretrained flow transformer into a flow map by conditioning its final blocks on the next timestep, with no architecture change. The authors report that training a flow model first and converting it is more efficient than training a flow map from scratch; author-reported 1-step FID 2.16 and 4-step FID 1.51 on ImageNet 256×256. Read: abstract only.
 - Commercial flow-based image models (for example the FLUX family) are described by their developers as rectified-flow transformers. Their training details are not fully published; this module makes no claims about their production performance.
 
 **CURRENT DEFAULT:** linear path with velocity prediction, a documented time convention, and a sampler grid (including any shift) copied from the model's reference pipeline. Report quality against NFE, not against "steps."
 
 **LEGACY / INSUFFICIENT:** "flow matching needs only one step"; comparing samplers at equal step counts instead of equal NFE; changing schedulers without checking time convention and shift.
 
-**PRODUCTION SOURCE TRACE** (pin the version you read; no version was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (`huggingface/diffusers` at commit `509b7658e8d99a811050f26ce4ed0a40b65ccfee`, read 2026-11-28; static reading, nothing executed)
 
 - `huggingface/diffusers`, file `src/diffusers/schedulers/scheduling_flow_match_euler_discrete.py`:
-  - `FlowMatchEulerDiscreteScheduler.set_timesteps`: builds the grid and applies the shift (Lesson GM5.3).
-  - `FlowMatchEulerDiscreteScheduler.step`: the Euler update $x + (\sigma_{next} - \sigma)\, v$ in the noise-level convention (Lesson GM5.1).
+  - `FlowMatchEulerDiscreteScheduler.__init__` and `set_timesteps`: build the grid and apply the static shift `shift * sigmas / (1 + (shift - 1) * sigmas)`, or `time_shift(mu, ...)` when `use_dynamic_shifting` is set (Lesson GM5.3). `shift_terminal` and `invert_sigmas` change the grid further.
+  - `FlowMatchEulerDiscreteScheduler.step`: the Euler update `sample + (sigma_next - sigma) * model_output` in the noise-level convention, where $\sigma = 1$ is noise and $\sigma$ decreases, so $dt < 0$ (Lesson GM5.1). With `stochastic_sampling` it instead re-noises an $\hat x_0$ estimate.
 - Record which end of the grid is noise in that code, and compare it with this module's convention before reusing any formula.
 - Scope: one library's implementation, not the definition of flow matching.
 

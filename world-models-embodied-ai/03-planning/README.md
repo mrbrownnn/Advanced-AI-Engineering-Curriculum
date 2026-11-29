@@ -20,7 +20,11 @@ This module covers receding-horizon control, sampling-based trajectory optimizat
 - Sim-to-real transfer of a planner's assumptions belongs to [Module 06](../06-simulation-sim2real/README.md).
 - Search over LLM outputs (best-of-N, trees with verifiers) is taught in core [Module 06](../../advanced-ai-engineering/06-reasoning-test-time-compute/README.md); Lesson WM3.4 maps the parallel.
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas and worked examples are derived in the text. Algorithm details and constants attributed to the cited papers (PETS, TD-MPC, AlphaZero, MuZero) and to the `nicklashansen/tdmpc2` and `google-deepmind/mctx` code were written from those sources but were **not** re-read against a pinned paper version or commit in this revision (`TODO_VERIFY`). All timings in examples are illustrative, not measurements.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26).
+- Re-read in this revision: the CEM/MPC passages of PETS (arXiv 1805.12114, §5) and PlaNet (arXiv 1811.04551, §2); the planner of TD-MPC (arXiv 2203.04955, §3, Eq. 3–4, Algorithm 1); MuZero's search (arXiv 1911.08265v2, Appendix B, Eq. 2 and 5); and the code at the commits pinned in §05.
+- Corrected in this revision: Lesson WM3.1 no longer claims that receding-horizon control reduces a *consistent* model bias to one step; the worked example now derives the closed-loop offset and the offset-free fix.
+- Added: 2025–2026 latent-space planning work (V-JEPA 2-AC, a JEPA world-model planning study, hierarchical latent MPC) in §05, read at abstract and method-section level; results there are author-reported.
+- Still `TODO_VERIFY`: the 2017 information-theoretic MPC paper (cited, not opened). Formulas and worked examples are derived in the text. All timings in examples are illustrative unless attributed to a paper.
 
 **Module Orientation**
 
@@ -130,7 +134,12 @@ where:
 
 **Mechanism Explanation:**
 
-Model errors compound with the rollout length. MPC uses the model only to choose the next action, then corrects with a real observation. The model must be accurate enough to rank the *first* actions correctly, not to predict the whole trajectory.
+Model errors compound with the rollout length. MPC uses the model only to choose the next action, then restarts the next plan from a real observation.
+- **What feedback fixes:** disturbances, pushes, and state errors. Each new plan starts from the measured state, so their effect is corrected instead of carried forward.
+- **What feedback does not fix:** a *consistent* model bias. Every new plan still predicts all $H$ steps with the same bias, so the closed loop can settle at a steady offset (worked example below).
+- **Offset-free MPC:** estimate the bias from the residual between observed and predicted next state, add the estimate to the model, and plan with the corrected model. This is the standard disturbance-estimation remedy in control (**D** for the example below).
+
+The model must be accurate enough to rank the *first* actions correctly, and its systematic error must be estimated or bounded.
 
 Per-decision compute for a sampling planner:
 
@@ -145,29 +154,47 @@ where $S$ is the number of model steps per decision, $N$ the number of sampled s
 - a long horizon with no terminal value, where late-horizon predictions are mostly model error;
 - a short horizon with no terminal value, where the planner cannot see delayed rewards.
 
-**Worked Example (bias compounding and compute):**
-*Input.* A 1-D model $\hat f(s, a) = s + a + b$ with constant bias $b = 0.02$ per step versus true $f(s, a) = s + a$. Horizon $H = 15$.
+**Worked Example (bias, disturbance, and compute):**
+*Input.* A 1-D model $\hat f(s, a) = s + a + b$ with constant bias $b = 0.02$ per step versus true $f(s, a) = s + a$. Goal: reach position 1.0 at the end of the horizon, $H = 15$, start at $s = 0$. The planner uses equal actions over the horizon.
 
-*Steps.*
-- Open-loop: after 15 executed steps, predicted and real positions differ by $15 \times 0.02 = 0.30$.
-- MPC: every step starts from the real observed state, so each decision sees only one step of bias: $0.02$. Feedback keeps tracking error from accumulating.
-- Compute with $N = 500$, $H = 15$, $I = 3$: $S = 22{,}500$ model steps per decision.
+*Steps (open-loop).*
+- The model predicts $s + H(a + b) = 1$, so $a = (1 - s)/H - b = 1/15 - 0.02 = 0.0467$.
+- Executed for 15 steps on the true system: $15 \times 0.0467 = 0.70$. Final error $0.30 = H b$.
+
+*Steps (MPC, biased model).*
+- Each step replans from the real state $s$: $a = (1 - s)/H - b$, and the true next state is $s' = s + (1 - s)/H - b$.
+- With error $e = 1 - s$: $e' = e\,(1 - 1/H) + b$.
+- Steady state: $e^{*} = e^{*}(1 - 1/H) + b$, so $e^{*} = H b = 0.30$. After 50 steps from $e = 1$: $0.30 + 0.70 \times (14/15)^{50} = 0.322$.
+- So replanning alone leaves the same $H b$ offset as open-loop execution in this example. A longer horizon makes the offset larger, not smaller.
+
+*Steps (offset-free MPC).*
+- After the first step, the residual $s_{\text{obs}} - \hat s_{\text{pred}} = -b$ reveals the bias. Plan with $\hat f + (-b)$, which equals the true model here.
+- First step (no estimate yet): $e_1 = 1 - (1/15 - 0.02) = 0.9533$. Afterwards $e' = e\,(14/15)$, so $e_{50} = 0.9533 \times (14/15)^{49} = 0.032$, and the error keeps shrinking toward 0.
+
+*Steps (disturbance).*
+- A one-time push of $-0.1$ at step 5 with a correct model: open-loop execution carries the full $0.1$ error to the end.
+- MPC replans from the pushed state, and the push's contribution decays by $(1 - 1/H)$ per step: after 45 more steps it is $0.1 \times (14/15)^{45} = 0.0045$.
+
+*Steps (compute).*
+- With $N = 500$, $H = 15$, $I = 3$: $S = 22{,}500$ model steps per decision.
 - At a 20 Hz control rate (50 ms period): $22{,}500 \times 20 = 450{,}000$ model steps per second.
 - If one batched model step over 500 samples takes an illustrative 0.8 ms, a decision takes $15 \times 3 \times 0.8 = 36$ ms, leaving 14 ms for sensing and actuation.
 
-*Result.* Replanning turns linear error growth into a one-step error, at the price of a full plan every period.
+*Result.* Replanning removes the effect of disturbances, but a consistent model bias needs an explicit estimate. Either way, the price is a full plan every control period.
 
 **Knowledge Check:** If you double $H$ to 30 with no terminal value, which of the three budgets is most likely to be violated first?
 
-**Guided Practice:** Implement the 1-D example for 50 steps toward a goal at position 1.0. Compare final error for open-loop and MPC as $b$ varies over $\{0, 0.01, 0.02, 0.05\}$.
+**Guided Practice:** Implement the 1-D example for 50 steps toward a goal at position 1.0 with three controllers: open-loop, MPC with the biased model, and offset-free MPC. Vary $b$ over $\{0, 0.01, 0.02, 0.05\}$, and repeat with $b = 0$ plus a one-time push at step 5.
 
 **Feedback Contract:**
-- *Expected Evidence*: a table of final error by $b$ and mode; open-loop error grows roughly linearly in $b \times$ steps; MPC error stays near one step's bias.
-- *Common Failure*: letting MPC read the *predicted* state instead of the real one, which silently turns it back into open-loop execution.
-- *Diagnostic Hint*: log the state used to start each plan and assert it came from the environment.
+- *Expected Evidence*: a table of final error by $b$, push, and controller.
+  - With bias only: open-loop and biased MPC both settle near $H b$ (0.30 at $b = 0.02$); offset-free MPC goes toward 0.
+  - With the push only: open-loop keeps the push; both MPC variants remove it.
+- *Common Failure*: letting MPC read the *predicted* state instead of the real one, which silently turns it back into open-loop execution; or estimating the bias from the planner's own prediction instead of the observed residual.
+- *Diagnostic Hint*: log the state used to start each plan and assert it came from the environment; plot the residual $s_{\text{obs}} - \hat s_{\text{pred}}$ over time.
 - *Concept to Revisit*: Receding horizon; trust budget.
 
-**Learning Outcome:** Explain why MPC tolerates model bias and compute its per-decision cost.
+**Learning Outcome:** Explain which errors receding-horizon feedback corrects and which need a bias estimate, and compute the per-decision cost.
 
 *(Effort: 30m instruction, 20m practice)*
 
@@ -179,7 +206,7 @@ How do sampling optimizers search continuous action sequences, and how do their 
 **Concepts & Definitions:**
 
 - **Random shooting:** sample $N$ action sequences, score each with $J$, execute the first action of the best one.
-- **Cross-entropy method (CEM):** keep a Gaussian over action sequences. Each iteration samples $N$ sequences, keeps the $K$ best (**elites**), and refits the mean and standard deviation to the elites. PETS and PlaNet use CEM inside MPC (**O**, `TODO_VERIFY`).
+- **Cross-entropy method (CEM):** keep a Gaussian over action sequences. Each iteration samples $N$ sequences, keeps the $K$ best (**elites**), and refits the mean and standard deviation to the elites. PETS and PlaNet use CEM inside MPC (**O**, verified 2026-11-28: PETS §5 replaces random shooting with CEM; PlaNet §2 "Planning algorithm" uses CEM over a time-dependent diagonal Gaussian).
 - **MPPI:** instead of a hard top-$K$, weight every sample by its score:
 
 $$
@@ -193,7 +220,11 @@ where:
 - $\lambda > 0$ is the temperature: small $\lambda$ approaches picking the best sample, large $\lambda$ approaches a plain average;
 - $a^{(i)}$ is sample $i$'s action sequence and $\mu'$ the new mean.
 
-TD-MPC uses an MPPI-style update with a learned terminal value (**O**, `TODO_VERIFY`).
+TD-MPC uses a hybrid of the two (**O**, verified 2026-11-28: TD-MPC §3, Eq. 3–4; `tdmpc2` `_plan` at the commit in §05):
+- it scores each sampled sequence with predicted rewards plus a learned terminal $Q$-value;
+- it keeps the top-$k$ sequences (CEM-style elites);
+- it weights those elites by $\exp\big(\tau(\phi_i - \phi_{\max})\big)$, where $\phi_i$ is the estimated return and $\tau$ a temperature (MPPI-style weights, with $\tau$ playing the role of $1/\lambda$);
+- it refits the mean and a clamped standard deviation from the weighted elites, and warm-starts the next plan from the previous mean shifted by one step.
 
 *Step-by-step reading of the MPPI weight.*
 
@@ -256,7 +287,8 @@ where:
 - $Q(s, a)$ is the mean backed-up value of action $a$ at node $s$ (0 if unvisited in this convention);
 - $P(s, a)$ is the network's prior probability for $a$;
 - $N(s)$ is the visit count of node $s$ and $N(s, a)$ that of the child for action $a$;
-- $c > 0$ is the exploration constant. MuZero adds a slowly growing term to $c$ and normalizes $Q$ to $[0, 1]$ using the min and max values seen in the tree (**O**, `TODO_VERIFY`).
+- $c > 0$ is the exploration constant. MuZero replaces it with $c_1 + \log\big((N(s) + c_2 + 1)/c_2\big)$, with $c_1 = 1.25$ and $c_2 = 19{,}652$, so the constant grows slowly with visits. It also normalizes $Q$ to $[0, 1]$ using the min and max values seen in the tree so far (**O**, verified 2026-11-28: MuZero Appendix B, Eq. 2 and 5).
+- Implementations differ in the normalization: `mctx`'s `muzero_policy` uses the same $c_1$, $c_2$ defaults but, at the pinned commit, defaults to `qtransform_by_parent_and_siblings` rather than tree-wide min–max (**O**, `mctx` commit in §05). Check which one a reproduction uses before comparing numbers.
 
 *Step-by-step reading.*
 
@@ -329,6 +361,8 @@ where:
 
 A planner pays its compute on every decision; a distilled policy pays once in training and then costs one forward pass. The planner adapts to new objectives and states without retraining; the policy is only as good as its training distribution.
 
+Recent goal-image planners show how large the time gap can be. V-JEPA 2-AC plans with CEM in a frozen video encoder's latent space and replans after every action. The authors report about 16 s of planning per action on one RTX 4090, versus about 4 min per action for a video-generation world model in the same comparison (**O**, author-reported, arXiv 2506.09985 §4). That is far from a 20 Hz control loop. The authors name the usual remedies themselves: fewer samples and refinement steps, a policy trained in imagination to initialize planning, or gradient-based planning. Hierarchical latent MPC is another remedy: a long-horizon model proposes latent subgoals for a short-horizon planner (§05).
+
 The same structure appears in LLM test-time compute (core [Module 06](../../advanced-ai-engineering/06-reasoning-test-time-compute/README.md)):
 
 | World-model planning | LLM test-time compute |
@@ -377,16 +411,40 @@ The same structure appears in LLM test-time compute (core [Module 06](../../adva
 **WORKLOAD-DEPENDENT / FRONTIER**
 
 - [Temporal Difference Learning for Model Predictive Control (TD-MPC)](https://arxiv.org/abs/2203.04955) — Hansen, Wang, and Su (2022), and [TD-MPC2](https://arxiv.org/abs/2310.16828) — Hansen, Su, and Wang (2023). Short-horizon MPPI-style planning with a learned terminal value. Author-reported results; scope to their benchmarks.
-- Information-theoretic MPC / MPPI — Williams et al. (ICRA 2017). Originally with known or learned dynamics on a physical vehicle.
+- [Model Predictive Path Integral Control using Covariance Variable Importance Sampling (MPPI)](https://arxiv.org/abs/1509.01149) — Williams, Aldrich, and Theodorou (2015). The MPPI reference cited by TD-MPC.
+- Information-theoretic MPC for model-based RL — Williams et al. (ICRA 2017). Cited by the 2026 hierarchical-planning paper below; not opened in this revision (`TODO_VERIFY`).
+- [What model does MuZero learn?](https://arxiv.org/abs/2306.00840) — He, Moerland, de Vries, and Oliehoek (2023, v4). Abstract-level reading: the authors report that MuZero's learned model generalizes poorly when evaluating unseen policies, and that the policy prior in MCTS partly compensates by steering search toward actions where the model is more accurate. This is a concrete case of the trust budget and of Lesson WM3.4's exploitation argument.
+
+**NEWER WORK, 2025–2026** (author-reported; scope to the authors' robots, tasks, and compute)
+
+- [V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning](https://arxiv.org/abs/2506.09985) — Assran et al. (June 2025). Section-level reading of the planning part (§4).
+  - V-JEPA 2-AC is an action-conditioned predictor post-trained on under 62 hours of unlabeled DROID robot video on top of a frozen video encoder.
+  - Planning minimizes the L1 distance between the predicted latent state and the goal image's latent, using CEM, and executes only the first action before replanning (receding horizon).
+  - Reported zero-shot pick-and-place on Franka arms in two labs with image goals, and about 16 s of planning per action (Lesson WM3.4).
+- [What Drives Success in Physical Planning with Joint-Embedding Predictive World Models?](https://arxiv.org/abs/2512.24497) — Terver, Yang, Ponce, Bardes, and LeCun (Dec 2025, v4). Section-level reading.
+  - A controlled study of latent-space planners (called JEPA-WMs) over encoder, predictor, multistep-rollout training, and planning optimizer.
+  - The optimizers compared are CEM, a NeverGrad planner, Adam, and plain gradient descent. The authors fix CEM for the rest of the study because it was best or competitive on all their environments.
+  - Their combined model is reported to beat DINO-WM and V-JEPA-2-AC on navigation and manipulation.
+- [Hierarchical Planning with Latent World Models (HWM)](https://arxiv.org/abs/2604.03208) — Zhang et al. (Apr 2026, v3). Abstract and method-section reading.
+  - World models at two temporal scales share one latent space; the long-horizon model's predictions become latent subgoals for a short-horizon planner, and an action encoder compresses primitive action chunks into macro-actions.
+  - Both levels use CEM (MPPI in the maze experiments) and replan in a receding-horizon manner.
+  - Reported 70% success on real Franka pick-and-place from one goal image versus 0% for single-level planning, and up to 3× less planning compute on simulated push and maze tasks.
 
 **CURRENT DEFAULT:** receding-horizon sampling MPC (CEM or MPPI) with warm start, a learned terminal value, and an ensemble or uncertainty penalty; for discrete actions, MCTS with learned priors and values.
+- For goal-image tasks, 2025–2026 work commonly plans with CEM in the latent space of a frozen pretrained visual encoder, with a goal-distance energy instead of a learned reward. Treat it as a strong research recipe, not yet a production default: the reported planning times are seconds per action (Lesson WM3.4).
 
 **LEGACY / INSUFFICIENT:** open-loop execution of long model rollouts; reporting the planner's predicted return as performance; raising sample count without re-evaluating in the real environment; planners whose latency is not measured against the control period.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision, `TODO_VERIFY`)
+**PRODUCTION SOURCE TRACE** (read statically on 2026-11-28; nothing was executed)
 
-- `nicklashansen/tdmpc2`, file `tdmpc2/tdmpc2.py`: the `plan` method (sample from policy prior and Gaussian, roll out the latent model, score with reward plus terminal value, select elites, update mean and std, warm-start shift).
-- `google-deepmind/mctx`, file `mctx/_src/policies.py`: `muzero_policy` and `gumbel_muzero_policy` entry points; follow them into the search and action-selection modules to find the PUCT-style score.
+- `nicklashansen/tdmpc2` at commit `332f19e4aba4bffe2dc736f45ea7f7bdc585903a`, file `tdmpc2/tdmpc2.py`:
+  - `_plan`: mixes `num_pi_trajs` policy-prior rollouts with Gaussian samples, warm-starts the mean from `_prev_mean` shifted by one step, takes `topk` elites, weights them with `exp(temperature * (elite_value - max_value))`, refits mean and std, and clamps std to `[min_std, max_std]`.
+  - The executed action is one elite sampled with `gumbel_softmax_sample` over the scores, plus std-scaled noise when not in eval mode, so the agent does not always execute the weighted mean.
+  - `_estimate_value`: sums discounted predicted rewards over the horizon, then adds the discounted terminal `Q(z, pi(z))`.
+- `google-deepmind/mctx` at commit `428bfb7e1c931715cd3d74f9c65e9991afd86df8`:
+  - `mctx/_src/policies.py`: `muzero_policy` (defaults `pb_c_init=1.25`, `pb_c_base=19652`, `qtransform_by_parent_and_siblings`) and `gumbel_muzero_policy` (`qtransform_completed_by_mix_value`).
+  - `mctx/_src/action_selection.py`: `muzero_action_selection` computes `pb_c = pb_c_init + log((node_visit + pb_c_base + 1) / pb_c_base)` and the prior score `sqrt(node_visit) * pb_c * prior / (visit_counts + 1)`, citing MuZero Appendix B.
+  - `mctx/_src/qtransforms.py`: `qtransform_by_min_max`, `qtransform_by_parent_and_siblings`, `qtransform_completed_by_mix_value`.
 - Scope: reference implementations of two planner families, not universal defaults.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -398,8 +456,8 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB A — Open-Loop vs MPC Under a Biased Model
 
 - **Objective:** implement CEM-based MPC on a point mass or pendulum with a deliberately biased model, and compare it with open-loop execution.
-- **Pre-Registered Hypothesis:** MPC keeps final error near the one-step bias across horizons, while open-loop error grows with horizon; beyond some horizon without terminal value, MPC quality stops improving.
-- **Independent Variables:** model bias $b$, horizon $H$, samples $N$, iterations $I$, execution mode.
+- **Pre-Registered Hypothesis:** MPC removes the effect of injected disturbances that open-loop execution keeps; under a consistent model bias, MPC settles at an offset that grows with horizon until a bias estimate (offset-free MPC) is added; beyond some horizon without terminal value, MPC quality stops improving.
+- **Independent Variables:** model bias $b$, injected disturbance, horizon $H$, samples $N$, iterations $I$, execution mode (open-loop, MPC, offset-free MPC).
 - **Dependent Variables:** real return, final error, per-decision latency (median and p99) against the control period, model steps per decision.
 - **Break & Falsify:** set the planning time above the control period and apply actions late; remove the warm start; raise $H$ with no terminal value.
 - **Alignment:** Lessons WM3.1 and WM3.2; Incident WM3.1.
@@ -419,6 +477,14 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ```python
 import math
 assert math.isclose(15 * 0.02, 0.30)                       # open-loop bias
+s = 0.0
+for _ in range(50):                                          # biased MPC
+    s = s + (1 - s) / 15 - 0.02
+assert round(1 - s, 3) == 0.322                              # -> H*b = 0.30
+e = 1 - (1 / 15 - 0.02)
+assert round(e, 4) == 0.9533
+assert round(e * (14 / 15) ** 49, 3) == 0.032                # offset-free
+assert round(0.1 * (14 / 15) ** 45, 4) == 0.0045             # push decay
 assert 500 * 15 * 3 == 22_500 and 22_500 * 20 == 450_000    # model budget
 assert math.isclose(15 * 3 * 0.8, 36.0)                     # illustrative ms
 a = [0.2, 0.9, -0.4, 0.6, 1.3, 0.1]

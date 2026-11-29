@@ -21,7 +21,13 @@ This module covers the likelihood view, divergences and their mode behavior, VAE
 - The autoencoder used as a compressor for latent diffusion belongs to [Generative Media Module 03](../03-latent-diffusion/README.md).
 - Text-conditioned image generation and guidance belong to [Generative Media Module 06](../06-image-generation/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived or checked numerically in the text. Results attributed to papers, and function names in the cited repositories, were written from the cited sources but were **not** re-read against a pinned commit in this revision (`TODO_VERIFY`). Pin and re-check them in the source trace before citing them elsewhere. No benchmark numbers are quoted.
+**Research status:** audit revision, 2026-11-28 (first written 2026-11-26).
+- Formulas below are derived or checked numerically in the text and in the runnable check.
+- Verified on 2026-11-28: the Stable Diffusion v1 latent shape against the `CompVis/stable-diffusion-v1-4` configs, and every source-trace symbol against the pinned commits listed in §05.
+- Added on 2026-11-28: three 2025 papers in §05 (*Frontier / newer work*), read at abstract level only; their results are author-reported.
+- Still not re-read: the section, proposition, and appendix pointers given for the 2013–2019 reference papers in §05. Treat those pointers as `TODO_VERIFY`.
+- Corrected on 2026-11-28: bits per dimension now states the dequantization correction for continuous densities on 8-bit pixels (Lesson GM1.1).
+- No benchmark numbers are quoted in the lessons.
 
 **Module Orientation**
 
@@ -129,7 +135,30 @@ $$
 \text{bpd} = \frac{\mathrm{NLL}}{D \ln 2}
 $$
 
-where $\mathrm{NLL} = -\log p_\theta(x)$ in nats for one image and $D$ is the number of dimensions (height × width × channels). For discrete 8-bit pixels, the density model must be dequantized first, or the comparison is invalid.
+where $\mathrm{NLL} = -\log P_\theta(x)$ in nats for one image, $P_\theta$ is a **probability** over the discrete pixel values, and $D$ is the number of dimensions (height × width × channels).
+
+- **Dequantization correction:** a continuous density $p_\theta$ on rescaled pixels is not a probability, and its NLL can even be negative. To report discrete bpd:
+  - add uniform noise inside each pixel bin during training and evaluation (uniform dequantization), so the density cannot pile onto the 256 discrete values;
+  - convert with the bin width $\Delta$ in model coordinates:
+
+$$
+\mathrm{NLL}_{\text{discrete}} \le \mathrm{NLL}_{\text{cont}} - D \ln \Delta
+$$
+
+where:
+
+- $\mathrm{NLL}_{\text{cont}} = -\mathbb{E}_u[\log p_\theta(y)]$ is the continuous NLL in nats of the dequantized image $y = (k + u)\Delta$, with integer pixel values $k \in \{0, \dots, 255\}$ and uniform noise $u \in [0, 1)^D$;
+- $\Delta$ is the width of one pixel bin in model coordinates: $1/256$ for pixels scaled to $[0, 1)$, $2/256$ for pixels scaled to $[-1, 1)$;
+- the inequality comes from Jensen's inequality; the right-hand side is the bound that papers report.
+
+*Step-by-step reading.*
+
+1. The probability of pixel bin $k$ is the density integrated over a box of volume $\Delta^D$: $P(k) = \int_{\text{box}} p(y)\,dy = \Delta^D\, \mathbb{E}_u[p((k+u)\Delta)]$.
+2. Taking $-\log$ and applying Jensen's inequality ($\log$ is concave) gives $-\log P(k) \le -\mathbb{E}_u[\log p] - D \ln \Delta$.
+3. For $[0, 1)$ scaling, $-D \ln \Delta = +D \ln 256$, which adds exactly 8 bits per dimension after dividing by $D \ln 2$.
+4. Check: a uniform density on $[0, 1)^D$ has $\mathrm{NLL}_{\text{cont}} = 0$, so the bound gives 8 bpd, the cost of a uniform distribution over 256 values per dimension.
+
+Comparing a continuous NLL to a discrete one without this correction mixes two different units.
 
 **Mechanism Explanation:**
 
@@ -150,8 +179,15 @@ where $\mathrm{NLL} = -\log p_\theta(x)$ in nats for one image and $D$ is the nu
 
 *Result.* Under-covering one mode costs forward KL far more than reverse KL, and total mode loss is fatal only for forward KL.
 
-**Worked Example (bpd):**
-A 32 × 32 RGB image has $D = 3{,}072$. An NLL of 7,000 nats gives $\text{bpd} = 7{,}000 / (3{,}072 \times 0.6931) = 3.287$.
+**Worked Example (bpd with dequantization):**
+*Input.* A 32 × 32 RGB image, so $D = 3{,}072$. A flow model on pixels scaled to $[0, 1)$ reports a dequantized continuous NLL of $-10{,}034.8$ nats.
+
+*Steps.*
+- Correction: $D \ln 256 = 3{,}072 \times 5.5452 = 17{,}034.8$ nats.
+- Discrete NLL bound: $-10{,}034.8 + 17{,}034.8 = 7{,}000.0$ nats.
+- $\text{bpd} = 7{,}000 / (3{,}072 \times 0.6931) = 3.287$.
+
+*Result.* Reported without the correction, the same model would appear to have a negative bpd ($-4.713$), which is not comparable to any discrete model.
 
 **Knowledge Check:** Why can a GAN not report bits per dimension on a held-out set, and what does that remove from your evaluation toolbox?
 
@@ -159,7 +195,7 @@ A 32 × 32 RGB image has $D = 3{,}072$. An NLL of 7,000 nats gives $\text{bpd} =
 
 **Feedback Contract:**
 - *Expected Evidence*: forward KL $= 0.0872$, $0.5108$, $1.6145$; reverse KL $= 0.0823$, $0.3681$, $0.6371$. Forward KL grows without bound as $q_2 \to 0$; reverse KL approaches $\ln 2$.
-- *Common Failure*: swapping the arguments and concluding that likelihood training is mode-seeking.
+- *Common Failure*: swapping the arguments and concluding that likelihood training is mode-seeking; or comparing a continuous-density bpd to a discrete one without the $-D\ln\Delta$ correction.
 - *Diagnostic Hint*: ask which distribution the expectation is taken under; that is the one whose modes must be covered.
 - *Concept to Revisit*: Forward KL.
 
@@ -264,9 +300,10 @@ where $\mu$ are feature means, $\Sigma$ feature covariances, and features usuall
 *Step-by-step: why GAN training is unstable.*
 
 1. If real and generated supports barely overlap, a near-perfect discriminator exists, JSD sits at its ceiling $\ln 2$, and its gradient with respect to $G$ vanishes (**O**, Arjovsky and Bottou).
-2. With the original loss, $\log(1 - D(G(z)))$ is flat when $D(G(z)) \approx 0$, so the generator learns slowly early on. The **non-saturating** loss, maximize $\log D(G(z))$, fixes the gradient scale but changes the effective divergence.
+2. With the original loss, $\log(1 - D(G(z)))$ is flat when $D(G(z)) \approx 0$, so the generator learns slowly early on. The **non-saturating** loss, maximize $\log D(G(z))$, fixes the gradient scale but changes the effective divergence. (The reference `pytorch/examples` DCGAN implements it by training $G$ against the "real" label; see §05.)
 3. The generator is rewarded for samples $D$ accepts, not for covering every mode. Moving all samples to one mode the discriminator currently accepts is a valid short-term improvement: **mode collapse** (**D**).
-4. FID combines fidelity and diversity into one number. Precision/recall-style metrics separate them: precision asks whether samples land on the data manifold; recall asks whether the data manifold is covered (**O**, Kynkäänniemi et al.).
+4. Instability is a property of the loss, not of adversarial training in general. A 2025 baseline (R3GAN, §05) reports that a regularized relativistic loss with local convergence guarantees removes the need for the usual stabilization tricks and reduces mode dropping. That result is author-reported; treat it as a hypothesis to test in LAB B, not a settled default (**H**).
+5. FID combines fidelity and diversity into one number. Precision/recall-style metrics separate them: precision asks whether samples land on the data manifold; recall asks whether the data manifold is covered (**O**, Kynkäänniemi et al.).
 
 **Worked Example (JSD and GAN value):**
 *Input.* $p_{\text{data}} = (0.5, 0.5)$ and $p_g = (0.9, 0.1)$ from Lesson GM1.1.
@@ -327,8 +364,14 @@ where $t \in [0, 1]$ is the interpolation position and $\Omega$ is the angle bet
 
 What carries forward from VAEs to latent diffusion (**O**, Rombach et al.): a convolutional autoencoder with a small KL weight or a vector-quantization layer compresses images to a spatial latent, and the diffusion model runs in that latent. The autoencoder's reconstruction ceiling becomes the generator's detail ceiling ([Generative Media Module 03](../03-latent-diffusion/README.md)).
 
+The compressor is no longer fixed to a reconstruction-trained VAE. Two 2025 directions (§05, author-reported) are:
+- frozen pretrained representation encoders (DINO, SigLIP, MAE) paired with a trained decoder, which give higher-dimensional, semantically richer latents;
+- exact-likelihood normalizing flows trained in the latent space of a pretrained autoencoder.
+
+Both still inherit the question from this lesson: what the encoder discards, no model on top of it can recover.
+
 **Worked Example (norms and compression):**
-*Input.* A $512 \times 512 \times 3$ image encoded to a $64 \times 64 \times 4$ latent, the shape commonly used by Stable Diffusion 1.x (**O**, `TODO_VERIFY`).
+*Input.* A $512 \times 512 \times 3$ image encoded to a $64 \times 64 \times 4$ latent, the shape used by Stable Diffusion v1 (**O**, verified 2026-11-28: `CompVis/stable-diffusion-v1-4` `vae/config.json` has `latent_channels: 4` and four encoder blocks, i.e. three 2× downsamplings; `unet/config.json` has `sample_size: 64`, `in_channels: 4`).
 
 *Steps.*
 - Latent dimension $d = 64 \times 64 \times 4 = 16{,}384$, so $\sqrt{d} = 128$.
@@ -373,16 +416,36 @@ What carries forward from VAEs to latent diffusion (**O**, Rombach et al.): a co
 - [Diffusion Models Beat GANs on Image Synthesis](https://arxiv.org/abs/2105.05233) — Dhariwal and Nichol (2021).
 - [High-Resolution Image Synthesis with Latent Diffusion Models](https://arxiv.org/abs/2112.10752) — Rombach et al. (2022): the autoencoder stage that inherits VAE ideas.
 
+**FRONTIER / NEWER WORK (2025; abstract-level reading on 2026-11-28; results are author-reported)**
+
+- [The GAN is dead; long live the GAN! A Modern GAN Baseline (R3GAN)](https://arxiv.org/abs/2501.05441) — Huang, Gokaslan, Kuleshov, and Tompkin (arXiv January 2025; NeurIPS 2024).
+  - Claim: a regularized relativistic GAN loss addresses mode dropping and non-convergence, with a proof of local convergence. This lets the authors drop ad-hoc tricks and modernize the StyleGAN2 backbone.
+  - Reported to surpass StyleGAN2 on FFHQ, ImageNet, CIFAR, and Stacked MNIST.
+  - Relevance: Lesson GM1.3, step 4, and LAB B, where it is the obvious third arm.
+- [STARFlow: Scaling Latent Normalizing Flows for High-resolution Image Synthesis](https://arxiv.org/abs/2506.06276) — Gu et al., Apple (arXiv June 2025; NeurIPS 2025).
+  - Claim: a Transformer autoregressive flow trained with exact maximum likelihood in the latent space of a pretrained autoencoder approaches diffusion-model sample quality at high resolution.
+  - Relevance: explicit-density models (Lesson GM1.1) are not limited to low resolution. Its likelihood is measured in latent space, so it is not a pixel bpd.
+- [Diffusion Transformers with Representation Autoencoders (RAE)](https://arxiv.org/abs/2510.11690) — Zheng, Ma, Tong, and Xie (arXiv October 2025; ICLR 2026).
+  - Claim: replacing the SD-VAE with a frozen representation encoder plus a trained decoder gives faster DiT convergence. The authors argue it should become the default autoencoder for diffusion transformers.
+  - Relevance: Lesson GM1.4 and [Generative Media Module 03](../03-latent-diffusion/README.md). Treat the "new default" claim as the authors' position, not an established consensus.
+
 **CURRENT DEFAULT:** likelihood-based or diffusion-family objectives for coverage; autoencoders as compressors rather than as generators; evaluation that reports fidelity and coverage separately, with a stated sample count and reference set.
 
 **LEGACY / INSUFFICIENT:** judging a generator from a grid of hand-picked samples; one FID number without sample count, feature extractor, and reference set; linear interpolation in a high-dimensional Gaussian latent without checking norms.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (read on 2026-11-28 at the commits below; static reading, nothing executed)
 
-- `pytorch/examples`, file `vae/main.py`: `loss_function` adds a reconstruction term and the closed-form KL written as `-0.5 * sum(1 + logvar - mu^2 - exp(logvar))` (Lesson GM1.2).
-- `pytorch/examples`, file `dcgan/main.py`: the discriminator and generator update order and the non-saturating generator target (Lesson GM1.3).
-- `mseitzer/pytorch-fid`, file `src/pytorch_fid/fid_score.py`: `calculate_frechet_distance` and how it handles a complex matrix square root (Lesson GM1.3).
-- `huggingface/diffusers`: `AutoencoderKL`, whose file location has moved between releases; record the path at the version you pin (Lesson GM1.4).
+- `pytorch/examples@acc295dc7b90714f1bf47f06004fc19a7fe235c4`, file `vae/main.py` (Lesson GM1.2):
+  - `loss_function` sums a binary cross-entropy reconstruction term and `KLD = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())`.
+  - The network predicts `logvar` (i.e. $\ln\sigma^2$), which is exactly the convention the Feedback Contract warns about.
+- `pytorch/examples@acc295dc7b90714f1bf47f06004fc19a7fe235c4`, file `dcgan/main.py` (Lesson GM1.3):
+  - The discriminator is updated first, on a real batch (`real_label = 1`) and then a fake batch (`fake_label = 0`).
+  - The generator is then updated with `label.fill_(real_label)`, commented "fake labels are real for generator cost". That is the non-saturating loss.
+- `mseitzer/pytorch-fid@b9c18118d082cbd263c1b8963fc4221dc1cbb659`, file `src/pytorch_fid/fid_score.py`, `calculate_frechet_distance(mu1, sigma1, mu2, sigma2, eps=1e-6)` (Lesson GM1.3):
+  - It computes `scipy.linalg.sqrtm` of $\Sigma_1\Sigma_2$. If the result is not finite, it retries with `eps` added to both diagonals.
+  - It raises an error if the imaginary part of the diagonal exceeds `1e-3`; otherwise it keeps the real part.
+  - It returns `diff.dot(diff) + trace(sigma1) + trace(sigma2) - 2 * tr_covmean`.
+- `huggingface/diffusers@509b7658e8d99a811050f26ce4ed0a40b65ccfee`: `AutoencoderKL` lives in `src/diffusers/models/autoencoders/autoencoder_kl.py` at this commit. The path has moved between releases (Lesson GM1.4).
 - Scope: teaching and reference implementations, not tuned production recipes.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -429,6 +492,10 @@ assert gauss_kl((0.0,), (1.0,)) == 0.0
 fid1d = lambda m1, s1, m2, s2: (m1 - m2) ** 2 + s1**2 + s2**2 - 2 * s1 * s2
 assert math.isclose(fid1d(0, 1, 0.5, 2), 1.25) and math.isclose(fid1d(0, 1, 0, 0.1), 0.81)
 assert round(7000 / (3072 * math.log(2)), 3) == 3.287
+corr = 3072 * math.log(256)                       # dequantization, [0,1) scaling
+assert round(corr, 1) == 17034.8 and round(-10034.8 + corr, 1) == 7000.0
+assert round(-10034.8 / (3072 * math.log(2)), 3) == -4.713   # uncorrected, invalid
+assert math.isclose(math.log(256) / math.log(2), 8.0)        # uniform density -> 8 bpd
 d = 64 * 64 * 4
 assert d == 16_384 and math.isqrt(d) == 128 and 512 * 512 * 3 // d == 48
 ```

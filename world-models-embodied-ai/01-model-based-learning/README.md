@@ -21,7 +21,10 @@ This module covers the model-free versus model-based split, learning transition 
 - Using the model to choose actions (MPC, CEM, tree search) belongs to [World Models Module 03](../03-planning/README.md).
 - Transfer from simulator to hardware belongs to [World Models Module 06](../06-simulation-sim2real/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. The formulas below are derived in the text. Algorithm descriptions attributed to papers (Dyna, PETS, MBPO, MuZero) were written from the cited sources but were **not** re-read for this revision, and no implementation was pinned to a commit (`TODO_VERIFY`). Re-check them in the source trace before citing them elsewhere.
+**Research status:** satellite 80/20 revision 2026-11-28 (first written 2026-11-26). The formulas below are derived in the text.
+- Verified on 2026-11-28 against primary sources: Dyna (Sutton and Barto, 2nd ed., §8.2; SIGART Bulletin metadata via Crossref), PETS (arXiv 1805.12114v2, §4), MBPO (arXiv 1906.08253v3, §4.2 and §5), and MuZero (arXiv 1911.08265, abstract). The source trace is pinned to two real commits.
+- Added 2025–2026 work on model-based representations without imagined rollouts (MR.Q, DR.Q), a multi-horizon TD-MPC objective (EfficientTDMPC), and the published DreamerV3 article. These were read at abstract level only; their results are author-reported.
+- Every claim that was marked for verification in the first revision has now been checked; none remain open.
 
 **Module Orientation**
 
@@ -113,6 +116,7 @@ What exactly does a model-based method learn that a model-free method does not, 
 - **Policy $\pi(a \mid s)$:** the behavior being learned.
 - **Model-free RL:** learns a value function or policy directly from real transitions. It never predicts $s'$.
 - **Model-based RL:** learns $\hat P$ (or a deterministic $\hat f$) and $\hat R$, then uses them to generate imagined transitions or to plan.
+- **Model-based representations (a middle case):** the encoder is trained to predict next-state latents and rewards, but the policy is learned model-free from real transitions, with no planning and no imagined rollouts. MR.Q (Fujimoto et al., ICLR 2025) and its follow-up DR.Q (Lyu et al., ICML 2026) take this route (**O**, abstract-level). Classify such a method by *how the model is used*: a dynamics loss alone does not create imagined experience.
 
 Discounted return from time $t$:
 
@@ -152,7 +156,7 @@ A model-free learner needs real transitions for every value update. A model-base
 **Feedback Contract:**
 - *Expected Evidence*: Q-learning stores $Q(s,a)$ and uses one real transition per update; Dyna stores $Q(s,a)$ plus a model table and uses one real transition plus $n$ imagined updates per real step.
 - *Common Failure*: calling any method that uses a replay buffer "model-based"; a buffer replays real data and cannot answer "what if I took a different action?".
-- *Diagnostic Hint*: ask whether the method can produce a transition for a state–action pair it never observed.
+- *Diagnostic Hint*: ask whether the method learns a transition (and reward) model and then *uses* it to generate transitions or to plan. Do not test whether it can predict a state–action pair it never observed: a tabular Dyna model has no estimate for unvisited pairs (Lesson WM1.2) and is still model-based.
 - *Concept to Revisit*: Model-based RL.
 
 **Learning Outcome:** Distinguish what model-free and model-based methods learn and how each spends real interactions.
@@ -169,7 +173,7 @@ How is a transition model fit from data, and how do we know which parts of it to
 - **Tabular model:** count-based estimate for discrete states and actions.
 - **Neural dynamics model:** a network $\hat f_\theta(s, a)$ trained by regression on observed $(s, a, s')$. A common target is the difference $s' - s$ rather than $s'$ itself.
 - **Aleatoric uncertainty:** randomness in the environment itself; modeled by predicting a distribution (for example a Gaussian mean and variance).
-- **Epistemic uncertainty:** uncertainty from limited data; commonly estimated by disagreement in an **ensemble** of models trained on bootstrapped data, as in PETS (**O**, `TODO_VERIFY`).
+- **Epistemic uncertainty:** uncertainty from limited data; commonly estimated by disagreement in an **ensemble** of models trained on bootstrapped data, as in PETS (**O**, verified 2026-11-28: Chua et al., arXiv 1805.12114v2, §4 "Ensembles (DE and PE)", which also separates aleatoric from epistemic uncertainty).
 
 Tabular maximum-likelihood estimate:
 
@@ -190,7 +194,7 @@ where:
 
 **Mechanism Explanation:**
 
-Dyna (Sutton, 1991) combines direct RL on real transitions with extra updates on transitions sampled from the learned model (**O**, `TODO_VERIFY`). Neural methods follow the same split but must also handle continuous states, stochasticity, and extrapolation, which is why ensembles and short rollouts appear in PETS and MBPO (**O**).
+Dyna (Sutton, 1991) combines direct RL on real transitions with extra updates on transitions sampled from the learned model (**O**, verified 2026-11-28: Sutton and Barto, 2nd ed., §8.2, which names the two uses of real experience "model learning" and "direct RL"). In tabular Dyna-Q, planning samples only state–action pairs that were previously observed, which is why unvisited pairs never enter the model. Neural methods follow the same split but must also handle continuous states, stochasticity, and extrapolation, which is why ensembles and short rollouts appear in PETS and MBPO (**O**).
 
 **Worked Example (tabular estimate and its uncertainty):**
 *Input.* In state $s$, action $a$ was taken 20 times: 14 led to $s_1$ and 6 to $s_2$.
@@ -253,7 +257,7 @@ where:
 
 **Mechanism Explanation:**
 
-The bound is a worst case, but its shape matches practice: errors that are invisible at one step dominate after tens of steps in unstable or contact-rich systems. MBPO responds by starting short model rollouts from real states in the buffer, instead of long rollouts from the initial state (**O**, `TODO_VERIFY`). Planning with replanning at every step (MPC, [World Models Module 03](../03-planning/README.md)) limits the damage by using only the first action of each plan.
+The bound is a worst case, but its shape matches practice: errors that are invisible at one step dominate after tens of steps in unstable or contact-rich systems. MBPO responds by starting short model rollouts from real states in the buffer, instead of long rollouts from the initial state (**O**, verified 2026-11-28: Janner et al., arXiv 1906.08253v3, §4.2 "branched rollouts" and §5, "branching replaces few long rollouts from the initial state distribution with many short rollouts starting from replay buffer states"). Newer TD-MPC-style work avoids committing to one depth: EfficientTDMPC (Evers et al., 2026) averages return estimates taken at several rollout depths and over the heads of a dynamics ensemble (**O**, abstract-level; gains are author-reported). Planning with replanning at every step (MPC, [World Models Module 03](../03-planning/README.md)) limits the damage by using only the first action of each plan.
 
 **Worked Example (horizon sweep):**
 *Input.* $\varepsilon = 0.01$.
@@ -341,27 +345,38 @@ Model-based methods tend to pay off when real steps are expensive and the dynami
 **REFERENCE / BASELINE**
 
 - *Reinforcement Learning: An Introduction* (2nd ed.) — Sutton and Barto (2018). Reading pointer: Chapter 8, planning and learning with tabular methods (Dyna-Q).
-- *Dyna, an Integrated Architecture for Learning, Planning, and Reacting* — Sutton (SIGART Bulletin, 1991).
-- [Deep Reinforcement Learning in a Handful of Trials using Probabilistic Dynamics Models (PETS)](https://arxiv.org/abs/1805.12114) — Chua et al. (2018). Reading pointer: probabilistic ensembles and trajectory sampling.
-- [When to Trust Your Model: Model-Based Policy Optimization (MBPO)](https://arxiv.org/abs/1906.08253) — Janner et al. (2019). Reading pointer: the argument for short branched rollouts from real states.
+- [Dyna, an Integrated Architecture for Learning, Planning, and Reacting](https://doi.org/10.1145/122344.122377) — Sutton (ACM SIGART Bulletin 2(4):160–163, July 1991; citation verified via Crossref 2026-11-28). For the mechanism, read Sutton and Barto §8.2 (Dyna-Q), which was the text checked in this revision.
+- [Deep Reinforcement Learning in a Handful of Trials using Probabilistic Dynamics Models (PETS)](https://arxiv.org/abs/1805.12114) — Chua et al. (NeurIPS 2018). Reading pointers: §4 (probabilistic and bootstrapped-ensemble models; aleatoric versus epistemic uncertainty) and §5.1 (trajectory sampling).
+- [When to Trust Your Model: Model-Based Policy Optimization (MBPO)](https://arxiv.org/abs/1906.08253) — Janner et al. (NeurIPS 2019). Reading pointers: §4.2 (branched rollouts and the rollout-length bound) and §5 (short rollouts from replay-buffer states).
 - [World Models](https://arxiv.org/abs/1803.10122) — Ha and Schmidhuber (2018). Bridge to [World Models Module 02](../02-latent-world-models/README.md).
 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
-- [MuZero](https://arxiv.org/abs/1911.08265) — Schrittwieser et al. (2020). Learns a model that predicts only the quantities planning needs (value, policy, reward), not observations. Scope its results to the reported games and compute.
-- [DreamerV3](https://arxiv.org/abs/2301.04104) — Hafner et al. (2023). Latent-space model learning; covered in Module 02.
+- [MuZero](https://arxiv.org/abs/1911.08265) — Schrittwieser et al. (2020). Learns a model that predicts only the quantities planning needs (reward, policy, value), not observations (verified against the abstract, 2026-11-28). Scope its results to the reported games and compute.
+- [DreamerV3](https://arxiv.org/abs/2301.04104) — Hafner et al. (arXiv 2023); published as [Mastering diverse control tasks through world models](https://doi.org/10.1038/s41586-025-08744-2), *Nature* 640:647–653 (April 2025). Latent-space model learning; covered in Module 02.
 
-**CURRENT DEFAULT:** an ensemble dynamics model, short model rollouts or MPC with replanning, an uncertainty penalty or rollout cutoff, and a model-free baseline at a matched real-step budget.
+**NEWER WORK (2025–2026; abstract-level reading on 2026-11-28, results author-reported)**
+
+- [Towards General-Purpose Model-Free Reinforcement Learning (MR.Q)](https://arxiv.org/abs/2501.16142) — Fujimoto et al. (ICLR 2025). Uses model-based representations that approximately linearize the value function, "while avoiding the costs associated with planning or simulated trajectories", with one hyperparameter set across benchmarks. Lesson impact: the strongest model-free baseline for LAB A-style comparisons may already contain a dynamics loss (WM1.1).
+- [Debiased Model-based Representations for Sample-efficient Continuous Control (DR.Q)](https://arxiv.org/abs/2605.11711) — Lyu et al. (ICML 2026). Reports that model-based representations can miss relevant variables and overfit to early replay data, and adds a mutual-information objective plus faded prioritized replay. Scope: their continuous-control benchmarks.
+- [EfficientTDMPC: Improved MPC Objectives for Sample-Efficient Continuous Control](https://arxiv.org/abs/2605.16692) — Evers et al. (2026). Multi-horizon value averaging, a value-equivalent dynamics ensemble, and pessimistic reanalyze on top of BMPC; the authors report reaching BMPC's final aggregated performance with 57% fewer environment steps on HumanoidBench and the DeepMind Control Suite. Lesson impact: horizon choice can be averaged rather than fixed (WM1.3); planning details belong to [World Models Module 03](../03-planning/README.md).
+- [Optimistic World Models](https://arxiv.org/abs/2602.10044) — Mete et al. (2026). Biases the dynamics loss toward high-reward outcomes for exploration. Note the tension with Lesson WM1.4: deliberate optimism in the model is the opposite of the exploitation guard, so it needs real-return evaluation, not imagined return.
+
+**CURRENT DEFAULT:** an ensemble dynamics model, short model rollouts or MPC with replanning, an uncertainty penalty or rollout cutoff, and a model-free baseline at a matched real-step budget. Since 2025 that baseline should be a strong one, such as an MR.Q-style learner with model-based representations, so the comparison isolates what imagined rollouts or planning add (**D** from the MR.Q abstract; check on your task).
 
 **LEGACY / INSUFFICIENT:** long open-loop rollouts from a single model; reporting imagined return; comparing methods by gradient steps instead of real steps; evaluating the model only on data from the collection policy.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision)
+**PRODUCTION SOURCE TRACE** (static reading on 2026-11-28; nothing was executed)
 
-- An open MBPO or PETS implementation, for example the authors' `jannerm/mbpo` repository or `facebookresearch/mbrl-lib` (`TODO_VERIFY` file paths at your pinned commit). Locate:
-  - where ensemble members are trained on bootstrapped data;
-  - where rollouts start from buffer states and how their length is set;
-  - how model-generated and real transitions are mixed for the policy update.
-- Scope: one implementation's choices, not a definition of model-based RL.
+- `jannerm/mbpo` @ `ac694ff9f1ebb789cc5b3f164d9d67f93ed8f129` (the authors' TensorFlow code; last push 2022):
+  - `mbpo/models/bnn.py`, around line 337: each ensemble member gets its own index set from `np.random.randint(...)`, i.e. a bootstrap sample with replacement.
+  - `mbpo/models/constructor.py`: `construct_model` defaults to `num_networks=7`, `num_elites=5`.
+  - `mbpo/algorithms/mbpo.py`: `_rollout_model` draws start states with `self.sampler.random_batch(...)` from the real buffer and steps the model `self._rollout_length` times; `_set_rollout_length` interpolates the length linearly over epochs; the policy batch mixes `real_ratio` real samples (constructor default 0.1) with model samples.
+- `facebookresearch/mbrl-lib` @ `3f93cccfc8d635f74e335a2f07aab6e9a48fc021` (PyTorch; the repository is archived):
+  - `mbrl/util/replay_buffer.py::BootstrapIterator`: the class default `permute_indices=True` gives each member a *permutation* of the data, not a bootstrap; `mbrl/util/common.py::get_basic_buffer_iterators` passes `bootstrap_permutes=False` by default, which samples with replacement. Check which path your config takes.
+  - `mbrl/algorithms/mbpo.py::rollout_model_and_populate_sac_buffer`: samples start states from the real replay buffer and rolls out `rollout_horizon` steps; the SAC update draws from real data with probability `real_data_ratio`.
+  - `mbrl/examples/conf/overrides/mbpo_halfcheetah.yaml`: `rollout_schedule: [20, 150, 1, 1]`, i.e. rollout length 1 throughout for that task.
+- Scope: two implementations' choices, not a definition of model-based RL. Re-pin if you read a newer revision.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 

@@ -26,7 +26,12 @@ This module covers the VLA paradigm, action spaces, action tokenization, the RT-
 - Long-horizon task decomposition with an LLM planner over skills belongs to [WM Module 05](../05-embodied-agents/README.md).
 - Simulation, domain randomization, and transfer to hardware belong to [WM Module 06](../06-simulation-sim2real/README.md).
 
-**Research status:** satellite 80/20 revision, 2026-11-26. Formulas below are derived in the text. Architecture details and constants attributed to RT-1, RT-2, OpenVLA, π0, and the `openvla/openvla` code were written from the cited papers but were **not** re-read against a pinned paper version or commit in this revision (`TODO_VERIFY`). All latency numbers in worked examples are **illustrative**, chosen to make the arithmetic clear, not measurements of any model or GPU.
+**Research status:** satellite 80/20 audit revision, 2026-11-28 (original 2026-11-26). Formulas below are derived in the text.
+- Verified on 2026-11-28 against the current arXiv HTML versions of RT-1, RT-2, OpenVLA, ACT, Octo, π0, and FAST: action spaces, bin counts and bounds, token mapping, architectures, data sizes, and author-reported control rates. Statements checked this way are marked "verified 2026-11-28".
+- Verified the OpenVLA tokenizer and `predict_action` code at `openvla/openvla@c8f03f48af692657d3060c19588038c7220e9af9` (see the source trace).
+- Corrected: RT-2 writes actions as integer tokens only for its PaLI-X variant; its PaLM-E variant overwrites the 256 least frequently used tokens. Lesson WM4.4 now separates blocking and overlapped chunk execution.
+- Added 2025 work on parallel decoding (OpenVLA-OFT), asynchronous chunk execution (real-time chunking), and co-training (π0.5); these were read at abstract and section level.
+- All latency numbers in worked examples are **illustrative**, chosen to make the arithmetic clear, not measurements of any model or GPU. No item in this module remains `TODO_VERIFY`.
 
 **Module Orientation**
 
@@ -134,7 +139,7 @@ where:
 
 **Mechanism Explanation:**
 
-RT-1 used a 7-dimensional arm action, 3 base dimensions, and a mode dimension, each discretized, at a low control rate (**O**, `TODO_VERIFY`). OpenVLA predicts a 7-dimensional end-effector delta plus gripper per step (**O**, `TODO_VERIFY`). Pooled datasets such as Open X-Embodiment mix robots with different action spaces, frames, and rates, so every dataset needs its own normalization statistics and its own action contract.
+RT-1 used 7 arm dimensions ($x, y, z$, roll, pitch, yaw, gripper opening), 3 base dimensions ($x, y$, yaw), and a discrete mode dimension (arm, base, or terminate), each discretized, and commanded actions at 3 Hz (**O**, RT-1 §3–4, verified 2026-11-28). OpenVLA predicts a 7-dimensional action per step for single-arm end-effector control (**O**, OpenVLA Fig. 2 and §3.3, verified 2026-11-28). Pooled datasets such as Open X-Embodiment mix robots with different action spaces, frames, and rates, so every dataset needs its own normalization statistics and its own action contract.
 
 **Break cases:**
 - the deployment runs the controller at a different rate than the training data;
@@ -173,10 +178,10 @@ How is a continuous multi-axis action turned into discrete tokens, and how much 
 
 **Concepts & Definitions:**
 
-- **Uniform binning:** each action dimension is clipped to bounds $[lo, hi]$ and split into $B$ equal bins. RT-1, RT-2, and OpenVLA use $B = 256$ bins per dimension (**O**, `TODO_VERIFY`).
-- **Bound choice:** min/max bounds are stretched by outliers; OpenVLA sets bounds at the 1st and 99th percentiles of each dimension, so rare extreme values are clipped (**O**, `TODO_VERIFY`).
-- **Token mapping:** RT-2 writes bin indices as integer strings in the VLM's existing vocabulary; OpenVLA overwrites the 256 least-used tokens of its LLM tokenizer with action bins (**O**, `TODO_VERIFY`).
-- **Compressed tokenization:** schemes such as FAST transform an action chunk (for example with a discrete cosine transform) and compress it before tokenizing, so smooth high-rate trajectories need fewer tokens (**O**, `TODO_VERIFY`).
+- **Uniform binning:** each action dimension is clipped to bounds $[lo, hi]$ and split into $B$ equal bins. RT-1, RT-2, and OpenVLA use $B = 256$ bins per dimension (**O**, verified 2026-11-28 in all three papers).
+- **Bound choice:** min/max bounds are stretched by outliers. RT-1 and RT-2 used min/max bounds; OpenVLA sets bounds at the 1st and 99th quantiles of each dimension of the training data, so rare extreme values are clipped (**O**, OpenVLA §3.3, verified 2026-11-28).
+- **Token mapping:** RT-2's PaLI-X variant maps each bin to the existing token for that integer, because PaLI-X has a unique token for every integer up to 1000; its PaLM-E variant overwrites the 256 least frequently used tokens. OpenVLA follows the overwrite approach and replaces the last 256 tokens of the Llama tokenizer, which are its least used (**O**, RT-2 §3.2 and OpenVLA §3.3, verified 2026-11-28).
+- **Compressed tokenization:** FAST applies a discrete cosine transform to an action chunk, quantizes the coefficients, and compresses them with byte-pair encoding, so smooth high-rate trajectories need fewer, less correlated tokens (**O**, FAST §V, verified 2026-11-28). π0.5 uses FAST tokens during pre-training and a flow-matching head for continuous actions in its final model (**O**, π0.5 §IV, verified 2026-11-28).
 
 Bin index, reconstruction, and error:
 
@@ -240,10 +245,10 @@ Which parts of a VLA come from web-scale pretraining, which must be learned from
 
 **Concepts & Definitions:**
 
-- **RT-1:** a robot-specific Transformer trained from scratch on robot demonstrations. An ImageNet-pretrained convolutional encoder conditioned on the instruction (FiLM) feeds a token-reduction step and a Transformer that outputs discretized actions (**O**, `TODO_VERIFY`).
+- **RT-1:** a 35M-parameter robot-specific model trained on about 130k robot demonstrations. An ImageNet-pretrained EfficientNet conditioned on the instruction embedding through FiLM feeds a TokenLearner, which reduces the token count, and a Transformer that outputs discretized actions (**O**, RT-1 §1 and §4, verified 2026-11-28).
 - **RT-2:** a large pretrained VLM co-fine-tuned on web vision-language data and robot trajectories, with actions written as text tokens. The authors report better generalization to unseen objects and instructions than RT-1, scoped to their evaluation (**O**, author-reported).
-- **OpenVLA:** an open 7B VLA built from a Llama 2 language model with fused DINOv2 and SigLIP vision features, fine-tuned on roughly 970k trajectories from Open X-Embodiment (**O**, `TODO_VERIFY`).
-- **Continuous action heads:** later models such as Octo (diffusion head) and π0 (flow-matching "action expert" producing action chunks) keep the VLM backbone but replace token decoding of actions (**O**, `TODO_VERIFY`). See [Generative Media Module 05](../../generative-media/05-flow-matching/README.md) for flow matching.
+- **OpenVLA:** an open 7B VLA built from a Llama 2 language model with fused DINOv2 and SigLIP vision features, trained on 970k robot episodes from Open X-Embodiment (**O**, OpenVLA abstract and §3, verified 2026-11-28).
+- **Continuous action heads:** later models replace token decoding of actions. Octo, a Transformer policy trained on 800k Open X-Embodiment trajectories, predicts action chunks with a diffusion head; π0 adds a flow-matching "action expert" to a pretrained VLM and reports control at up to 50 Hz (**O**, Octo §1 and π0 §1, verified 2026-11-28; rates author-reported). See [Generative Media Module 05](../../generative-media/05-flow-matching/README.md) for flow matching.
 
 Prefix length for one control step:
 
@@ -299,14 +304,18 @@ Can this model produce each action before the controller needs it, and what are 
 **Concepts & Definitions:**
 
 - **Deadline:** at control rate $f$, a new action is needed every $1/f$ seconds.
-- **Action chunking:** predict $H$ future actions per inference call and execute them before the next call (ACT, π0). It amortizes inference but executes some actions open-loop (**O**, `TODO_VERIFY`).
-- **Temporal ensembling:** average overlapping predictions from successive chunks for smoother motion (ACT) (**O**, `TODO_VERIFY`).
+- **Action chunking:** predict $H$ future actions per inference call (ACT, π0). It amortizes inference but executes some actions open-loop (**O**, ACT §IV-A, verified 2026-11-28).
+- **Temporal ensembling:** query the policy every step and combine the overlapping predictions for the current step with an exponentially weighted average (ACT) (**O**, ACT §IV-A, verified 2026-11-28).
+- **Blocking execution:** the next call starts only after the current chunk has finished executing.
+- **Overlapped (asynchronous) execution:** the next call starts while the current chunk is still executing, so inference hides behind execution.
 - **Staleness:** the observation used for an action is older than the action's execution time by the inference latency plus any time spent waiting in the chunk.
 
-Per-call latency for token-decoded actions:
+Per-call latency for token-decoded actions, and the sustainable action rate under each schedule:
 
 $$
 t_{\text{call}} = t_{\text{pre}} + t_{\text{prefill}} + N_{\text{act}} \cdot t_{\text{tok}},
+\qquad
+r_{\text{block}} = \frac{H}{t_{\text{call}} + H/f},
 \qquad
 f_{\max} = \frac{H}{t_{\text{call}}}
 $$
@@ -319,28 +328,36 @@ where:
 - $N_{\text{act}} = D \cdot H$ is the number of action tokens decoded serially;
 - $t_{\text{tok}}$ is the per-token decode time;
 - $H$ is the number of actions per call (1 without chunking);
-- $f_{\max}$ is the highest sustainable control rate if calls run back to back.
+- $f$ is the controller rate in Hz, so one chunk takes $H/f$ seconds to execute;
+- $r_{\text{block}}$ is the average action rate under blocking execution;
+- $f_{\max}$ is the highest sustainable action rate under overlapped execution, with calls running back to back.
 
 *Step-by-step reading.*
 
 1. Prefill processes all prefix tokens in parallel, so it is one large step.
 2. Action tokens are decoded one at a time, so their cost grows linearly with $D \cdot H$.
-3. One call yields $H$ actions, so the sustainable rate is $H$ actions per $t_{\text{call}}$.
-4. A continuous head replaces term $N_{\text{act}} \cdot t_{\text{tok}}$ with a fixed head cost (for flow matching, a fixed number of integration steps) independent of $H$ up to its trained chunk size.
+3. Blocking: each cycle is one call plus $H/f$ seconds of execution and yields $H$ actions, so the average rate is $H/(t_{\text{call}} + H/f)$, always below $f$.
+4. Overlapped: calls run back to back while the previous chunk executes, so one call's $H$ actions arrive every $t_{\text{call}}$. The controller never starves if $t_{\text{call}} \le H/f$, i.e. $f \le f_{\max}$; otherwise it idles for $t_{\text{call}} - H/f$ at each chunk boundary. The first chunk still pays one full $t_{\text{call}}$ at startup.
+5. A continuous head replaces the term $N_{\text{act}} \cdot t_{\text{tok}}$ with a fixed head cost (for flow matching, a fixed number of integration steps) independent of $H$ up to its trained chunk size.
 
 **Mechanism Explanation:**
 
-RT-2 and OpenVLA authors report single-digit Hz control rates for their large models on their hardware (**O**, author-reported, `TODO_VERIFY`). Chunking raises $f_{\max}$ but lengthens open-loop execution; a continuous head decouples chunk size from decode count.
+Author-reported rates on the authors' hardware (**O**, verified 2026-11-28): RT-1 runs at 3 Hz; RT-2's 55B model at 1–3 Hz and its 5B model at about 5 Hz; OpenVLA at about 6 Hz on one RTX 4090 in bf16 without compilation or speculative decoding, using 15 GB of GPU memory. Chunking raises $f_{\max}$ but lengthens open-loop execution; a continuous head decouples chunk size from decode count.
+
+Overlapped execution has its own failure: the new chunk is computed from an older observation and may disagree with the actions still executing, which causes pauses or jerks at chunk boundaries. Real-time chunking (Black et al., 2025) addresses this at inference time for diffusion and flow policies: it freezes the actions that will execute during inference and inpaints the rest of the new chunk to stay consistent with them (**O**, RTC §1 and §4, verified 2026-11-28; benefits author-reported).
 
 **Worked Example (illustrative numbers, not measurements):**
 *Input.* $t_{\text{pre}} = 10$ ms, $t_{\text{prefill}} = 50$ ms, $t_{\text{tok}} = 15$ ms, $D = 7$.
 
 *Steps.*
 - Single step, $H = 1$: $t_{\text{call}} = 10 + 50 + 7 \times 15 = 165$ ms; $f_{\max} = 1 / 0.165 = 6.1$ Hz. A 10 Hz controller misses every deadline.
-- Token chunk, $H = 8$: $N_{\text{act}} = 56$, $t_{\text{call}} = 60 + 840 = 900$ ms; $f_{\max} = 8 / 0.9 = 8.9$ Hz, but the last action in each chunk is based on an observation up to 0.9 s plus 0.8 s of execution old.
-- Continuous head, $H = 8$, 10 integration steps at an illustrative 8 ms each: $t_{\text{call}} = 60 + 80 = 140$ ms; $f_{\max} = 8 / 0.14 = 57$ Hz.
+- Token chunk, $H = 8$, $f = 10$ Hz: $N_{\text{act}} = 56$, $t_{\text{call}} = 60 + 840 = 900$ ms.
+  - Blocking: $r_{\text{block}} = 8 / (0.9 + 0.8) = 4.7$ actions/s, worse than single-step.
+  - Overlapped: $f_{\max} = 8 / 0.9 = 8.9$ Hz. Because $0.9 > 0.8$ s, the 10 Hz controller still idles 0.1 s at every chunk boundary.
+  - Either way, the last action in a chunk is based on an observation up to $0.9 + 0.8 = 1.7$ s old.
+- Continuous head, $H = 8$, 10 integration steps at an illustrative 8 ms each: $t_{\text{call}} = 60 + 80 = 140$ ms; overlapped $f_{\max} = 8 / 0.14 = 57$ Hz; blocking $r_{\text{block}} = 8 / (0.14 + 0.8) = 8.5$ actions/s.
 
-*Result.* Token decoding of chunks barely helps; the gain comes from removing the serial per-dimension decode.
+*Result.* Token decoding of chunks barely helps, and blocking execution can make it worse than single-step; the gain comes from removing the serial per-dimension decode and overlapping inference with execution. OpenVLA-OFT reports the same direction on real models: replacing autoregressive action tokens with parallel decoding of continuous action chunks raised action-generation throughput by 26× over base OpenVLA, and by 43× with 25-step chunks (**O**, Kim et al. 2025, author-reported, verified 2026-11-28).
 
 **Knowledge Check:** Why can a chunked policy that meets the deadline still fail at catching a moving object, while a slower single-step policy succeeds?
 
@@ -371,18 +388,37 @@ RT-2 and OpenVLA authors report single-digit Hz control rates for their large mo
 - [Diffusion Policy](https://arxiv.org/abs/2303.04137) — Chi et al. (2023): diffusion over action sequences.
 - [Octo: An Open-Source Generalist Robot Policy](https://arxiv.org/abs/2405.12213) — Octo Model Team (2024): diffusion action head on a Transformer backbone.
 - [π0: A Vision-Language-Action Flow Model for General Robot Control](https://arxiv.org/abs/2410.24164) — Black et al. (2024): flow-matching action expert and action chunks.
-- [FAST: Efficient Action Tokenization for Vision-Language-Action Models](https://arxiv.org/abs/2501.09747) — Pertsch et al. (2025): frequency-domain compression of action chunks.
+- [FAST: Efficient Action Tokenization for Vision-Language-Action Models](https://arxiv.org/abs/2501.09747) — Pertsch et al. (January 2025): DCT plus byte-pair compression of action chunks. Read at section level (§V).
 
-**CURRENT DEFAULT:** a pinned action contract per dataset and robot, percentile-bounded normalization stored with the checkpoint, and a measured control-loop budget before any hardware run.
+**NEWER WORK (2025; added in the 2026-11-28 audit, author-reported, scope to their robots and benchmarks)**
+
+- [Fine-Tuning Vision-Language-Action Models: Optimizing Speed and Success (OpenVLA-OFT)](https://arxiv.org/abs/2502.19645) — Kim, Finn, Liang (February 2025). An optimized fine-tuning recipe for OpenVLA: parallel decoding with bidirectional attention (all actions in one forward pass), action chunking, continuous actions, and an L1 regression objective.
+  - Reports LIBERO average success rising from 76.5% to 97.1% and 26× higher action-generation throughput than base OpenVLA.
+  - Changes Lesson WM4.4: the decode term $N_{\text{act}} \cdot t_{\text{tok}}$ is a design choice, not a property of VLAs. Read at abstract and section level (Fig. 2, §1).
+- [Real-Time Execution of Action Chunking Flow Policies (RTC)](https://arxiv.org/abs/2506.07339) — Black, Galliker, Levine (June 2025). An inference-time algorithm for diffusion and flow VLAs that generates the next chunk while the current one executes, freezing actions guaranteed to execute and inpainting the rest; no retraining.
+  - Evaluated on 12 dynamic Kinetix simulation tasks and 6 real bimanual tasks; reports robustness to inference delay.
+  - Changes Lesson WM4.4: overlapped execution needs a consistency mechanism at chunk boundaries. Read at abstract and section level (§1, §4).
+- [π0.5: a Vision-Language-Action Model with Open-World Generalization](https://arxiv.org/abs/2504.16054) — Physical Intelligence (April 2025). Co-trains on multiple robots, high-level subtask prediction, object detection, and web data; uses FAST tokens in pre-training and a flow-matching action expert in the final model.
+  - Reports long-horizon manipulation such as cleaning kitchens and bedrooms in homes unseen in training.
+  - Extends Lesson WM4.3: co-training, which RT-2 introduced as co-fine-tuning with web data, remains the main lever for transfer. Read at abstract and section level (§IV).
+
+**CURRENT DEFAULT:** a pinned action contract per dataset and robot, percentile-bounded normalization stored with the checkpoint, and a measured control-loop budget before any hardware run. For high-rate control, recent open recipes predict action chunks with parallel or continuous decoding instead of one autoregressive token per action dimension (OpenVLA-OFT, π0, π0.5).
 
 **LEGACY / INSUFFICIENT:** reporting success rate without the control rate and action contract; un-normalizing with "the" dataset statistics when the checkpoint was trained on a mixture; timing only the model forward pass.
 
 **SAFETY:** a VLA drives a physical system. Clip every action to workspace and velocity limits outside the model, keep a hardware emergency stop, and treat a new robot, frame, or rate as a new deployment that needs low-speed validation. See core [Module 18](../../advanced-ai-engineering/18-ai-security/README.md) for capability scoping.
 
-**PRODUCTION SOURCE TRACE** (pin the commit you read; no commit was pinned in this revision, `TODO_VERIFY`)
+**PRODUCTION SOURCE TRACE** (`openvla/openvla@c8f03f48af692657d3060c19588038c7220e9af9`, committed 2025-03-23; read 2026-11-28, static inspection only)
 
-- `openvla/openvla`, file `prismatic/vla/action_tokenizer.py`: the `ActionTokenizer` class that maps clipped continuous actions to bins and to the overwritten token IDs (Lesson WM4.2).
-- The OpenVLA Hugging Face model class's `predict_action` method: decodes action tokens, maps them back to bin centers, and un-normalizes with dataset statistics selected by an `unnorm_key` argument (Lessons WM4.1 and WM4.2, Incident WM4.1).
+- `prismatic/vla/action_tokenizer.py`, class `ActionTokenizer` (Lesson WM4.2):
+  - Defaults: `bins=256`, `min_action=-1`, `max_action=1`. Actions are already normalized to $[-1, 1]$ by the data pipeline before binning.
+  - `self.bins = np.linspace(min_action, max_action, n_bins)` creates 256 **edges**, i.e. 255 intervals and 255 bin centers. This differs from the $B$-equal-bins formula in Lesson WM4.2: the implementation has $B - 1$ usable bins.
+  - `__call__` clips, calls `np.digitize`, and maps index $i$ to token ID `vocab_size - i`, i.e. the last tokens of the Llama vocabulary.
+  - `decode_token_ids_to_actions` subtracts 1 and clips the index to `[0, 254]` before looking up the bin center.
+- `prismatic/extern/hf/modeling_prismatic.py`, method `predict_action` (Lessons WM4.1 and WM4.2, Incident WM4.1):
+  - Generates exactly `get_action_dim(unnorm_key)` new tokens, maps them to bin centers, then un-normalizes with `0.5 * (x + 1) * (q99 - q01) + q01`.
+  - A per-dimension `mask` in the stored statistics leaves some dimensions (typically the gripper) un-normalized.
+  - `_check_unnorm_key` asserts that `unnorm_key` is given when the checkpoint holds statistics for more than one dataset and that the key exists. This catches a missing key but not a wrong one.
 - Scope: one open implementation, not the only valid design. Other VLAs store normalization statistics and token mappings differently and must be checked separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -437,6 +473,12 @@ t_head = 10 + 50 + 10 * 8
 assert (t_single, t_chunk, t_head) == (165, 900, 140)
 assert round(1000 / t_single, 1) == 6.1
 assert round(8 * 1000 / t_chunk, 1) == 8.9 and round(8 * 1000 / t_head) == 57
+assert round(8 / (0.9 + 8 / 10), 1) == 4.7       # blocking chunk execution
+assert round(8 / (0.14 + 8 / 10), 1) == 8.5      # blocking, continuous head
+assert math.isclose(0.9 - 8 / 10, 0.1)           # overlapped idle per chunk
+edges = [-1 + 2 * i / 255 for i in range(256)]   # OpenVLA: linspace(-1, 1, 256)
+centers = [(a + b) / 2 for a, b in zip(edges, edges[1:])]
+assert len(centers) == 255                       # 256 edges -> 255 usable bins
 print("OK")
 ```
 
