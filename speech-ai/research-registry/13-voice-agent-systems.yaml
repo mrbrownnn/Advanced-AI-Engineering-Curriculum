@@ -1,0 +1,914 @@
+module: 13-voice-agent-systems
+registry_version: 1.0.0
+research_cutoff: '2026-11-29'
+change_reason: New module split from speech-ai/06-voice-agent-systems (audited 2026-11-28); dossier sources re-checked 2026-11-30 including Moshi HTML sections, FDB-v3 metric definitions, Stivers abstract via Crossref, and pinned pipecat/livekit/silero/moshi source. Arithmetic checked in Python.
+claims:
+- id: CLM-001
+  claim: Moshi models the user's and its own audio as parallel streams with no explicit speaker-turn boundaries, predicts time-aligned text tokens of its own speech as a prefix to its audio tokens (Inner Monologue), and while silent decodes its audio stream to near silence with PAD tokens in its text stream; at inference the user's stream is taken from real audio rather than sampled.
+  provenance: VERIFIED_FACT
+  domain: full_duplex_models
+  concepts:
+  - full_duplex
+  - inner_monologue
+  - multi_stream
+  confidence: high
+  currentness_status: REFERENCE / WORKLOAD-DEPENDENT
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Abstract; Sec 3.4.3 Multi-stream modeling; Sec 3.4.4 Inner Monologue, 'Inference of Moshi'
+    accessed_at: '2026-11-30'
+  limitations:
+  - Architecture description from the authors; behavioral quality not reproduced here.
+  applicability: Explaining how a full-duplex speech LM replaces an external turn controller.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments:
+    - Mastery-13
+- id: CLM-002
+  claim: The Moshi authors report a theoretical latency of 160 ms and 200 ms in practice for their real-time full-duplex system.
+  provenance: VERIFIED_FACT
+  domain: full_duplex_models
+  concepts:
+  - full_duplex
+  - turn_latency
+  confidence: high
+  currentness_status: REFERENCE / AUTHOR-REPORTED
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Abstract; Sec 1 Introduction
+    accessed_at: '2026-11-30'
+  limitations:
+  - Author-reported on the authors' hardware and network; the measurement setup for 200 ms was not read in detail.
+  - Not comparable to a cascade's measured p95 under load.
+  applicability: Reference point for full-duplex latency claims.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments:
+    - Mastery-13
+- id: CLM-003
+  claim: Mimi encodes 24 kHz audio causally at 12.5 Hz with an initial frame and stride of 80 ms; Moshi uses Q=8 quantizers with codebook size N_A=2048, a bitrate of 1.1 kbps.
+  provenance: VERIFIED_FACT
+  domain: audio_tokenization
+  concepts:
+  - codec_frame_rate
+  - mimi
+  confidence: high
+  currentness_status: REFERENCE
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: 'Sec 3.3.1 Architecture: ''Causality and streaming'', ''Quantization rate'''
+    accessed_at: '2026-11-30'
+  limitations:
+  - Codec internals are taught in Speech Module 04.
+  applicability: Frame period as the reaction granularity of a codec-token dialogue model.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments: []
+- id: CLM-004
+  claim: Moshi delays acoustic codebooks relative to the semantic codebook by tau steps (Eq. 4); the Sec 5.3 ablation states that the all-zero delay pattern is the minimal latency of 80 ms at 12.5 Hz and that one step of delay adds 80 ms and significantly improves quality (240 ms gives further moderate improvement); Moshi is pretrained with acoustic delay 2 and fine-tuned with acoustic delay 1 'for a theoretical latency of 160ms'.
+  provenance: VERIFIED_FACT
+  domain: full_duplex_models
+  concepts:
+  - acoustic_delay
+  - codec_frame_rate
+  confidence: high
+  currentness_status: REFERENCE
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Sec 3.4.2 'Acoustic delay' Eq. 4; Sec 5.3 'Results - Additional ablations'; text after Table 1 on pretraining/fine-tuning delays
+    accessed_at: '2026-11-30'
+  limitations:
+  - The dossier located the 80 ms statements in Sec 3.4.2; re-reading the HTML places them in Sec 5.3 (Ablations on Generative Modeling); Sec 3.4.2 holds Eq. 4 and refers to Sec 5.3.
+  applicability: Deriving full-duplex latency from frame period and delay.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments: []
+- id: CLM-005
+  claim: The Moshi introduction states a 230 ms average gap in natural conversations measured over 10 languages, citing Stivers et al. (2009), and that overlapping speech amounts to 10 to 20% of spoken time, citing Cetin and Shriberg (2006).
+  provenance: VERIFIED_FACT
+  domain: turn_taking
+  concepts:
+  - human_turn_gap
+  - overlap
+  confidence: medium
+  currentness_status: REFERENCE / SECONDARY CITATION
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Sec 1 Introduction
+    accessed_at: '2026-11-30'
+  limitations:
+  - 'Secondary citation: neither Stivers et al. full text nor Cetin and Shriberg was read; quote as ''as cited in Moshi''.'
+  applicability: Human reference values for turn gaps and overlap.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    - '13.6'
+    labs: []
+    assessments:
+    - Mastery-13
+- id: CLM-006
+  claim: Stivers et al. (2009) report, across 10 languages, a general avoidance of overlapping talk and a minimization of silence between turns, with differences across languages in the average gap between turns within a range of 250 ms from the cross-language mean.
+  provenance: VERIFIED_FACT
+  domain: turn_taking
+  concepts:
+  - human_turn_gap
+  confidence: high
+  currentness_status: REFERENCE
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: Universals and cultural variation in turn-taking in conversation
+    authors: Tanya Stivers, N. J. Enfield, Penelope Brown, et al.
+    year: '2009'
+    url: https://doi.org/10.1073/pnas.0903616106
+    section: Abstract (PNAS 106(26):10587-10592)
+    accessed_at: '2026-11-30'
+  limitations:
+  - Abstract only (read via Crossref metadata 2026-11-30); 250 ms is the spread of language averages, not the average gap itself.
+  applicability: Reconciling 230 ms (as cited by Moshi) with the abstract's 250 ms.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    labs: []
+    assessments:
+    - Mastery-13
+- id: CLM-007
+  claim: With n independent trials and zero observed successes, the one-sided (1-alpha) upper bound on the success rate is 1-alpha^(1/n), approximately -ln(alpha)/n (about 3/n at alpha=0.05); 0 of 100 attacks bounds the rate at 0.0295, and a bound below 1% needs 299 trials.
+  provenance: DERIVED
+  domain: safety_evaluation
+  concepts:
+  - attack_success_bound
+  confidence: high
+  currentness_status: REFERENCE
+  assumptions:
+  - Trials are independent with a common success probability p.
+  - Zero successes are observed.
+  derivation: 'P(0 successes)=(1-p)^n; the largest p with (1-p)^n>=alpha is 1-alpha^(1/n); ln(1-p)~-p gives -ln(alpha)/n. n=100: 1-0.05^(0.01)=0.0295; n>=ln0.05/ln0.99=298.1 so 299.'
+  limitations:
+  - Trials from one voice, one prompt template, or one session are not independent; the bound is then optimistic.
+  applicability: Reporting red-team results with honest uncertainty.
+  curriculum_usage:
+    lessons:
+    - '13.7'
+    labs:
+    - LAB-E
+    assessments:
+    - Mastery-13
+- id: CLM-008
+  claim: 'During Moshi''s instruct fine-tuning, the user stream is augmented with random gain (-24 to +15 dB, 50% of the time), DNS-challenge noise (30% of the time), and simulated echo: a copy of Moshi''s stream scaled by U[0,0.2] and delayed U[100,500] ms, with echo and reverb applied together with probability 30%.'
+  provenance: VERIFIED_FACT
+  domain: full_duplex_models
+  concepts:
+  - echo
+  - false_interruption
+  confidence: high
+  currentness_status: REFERENCE
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Sec 4.4 'Moshi finetuning'
+    accessed_at: '2026-11-30'
+  limitations:
+  - Training recipe only; robustness to real kiosk echo is not measured here.
+  applicability: Learned alternative to AEC plus controller-side barge-in guards.
+  curriculum_usage:
+    lessons:
+    - '13.4'
+    labs:
+    - LAB-C
+    assessments: []
+- id: CLM-009
+  claim: Moshi's safety section covers toxicity analysis restricted to the generated text (ALERT benchmark), regurgitation analysis, system voice consistency (10,249 occurrences, 98.7%, where the main speaker's voice is closer to its own reference vs 133, 1.3%, closer to the other speaker), and watermarking of generated content.
+  provenance: VERIFIED_FACT
+  domain: voice_safety
+  concepts:
+  - voice_consistency
+  - audio_watermarking
+  - text_checkpoint
+  confidence: high
+  currentness_status: REFERENCE / AUTHOR-REPORTED
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Sec 6.1-6.4
+    accessed_at: '2026-11-30'
+  limitations:
+  - Author evaluation on generated dialogues; watermarking results were not read in detail.
+  applicability: Safety evaluation dimensions for a full-duplex model.
+  curriculum_usage:
+    lessons:
+    - '13.7'
+    labs:
+    - LAB-E
+    assessments:
+    - Mastery-13
+- id: CLM-010
+  claim: At kyutai-labs/moshi e6a55d2722a65870ef52a6c9f6ecfc0e90f38362, loaders.py sets SAMPLE_RATE=24000 and FRAME_RATE=12.5; the Mimi quantizer config has n_q=32 and bins=2048; the Moshi LM config has dim=4096, num_layers=32, text_card=32000, n_q=16, dep_q=8, depformer_dim=1024, depformer_num_layers=6, context=3000 and delays [0,0,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1]; LMGen.step consumes one frame of input tokens and returns None while delayed tokens are not yet available.
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - full_duplex
+  - acoustic_delay
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: Moshi loaders and LM generation
+    repository: https://github.com/kyutai-labs/moshi
+    commit: e6a55d2722a65870ef52a6c9f6ecfc0e90f38362
+    verification_date: '2026-11-30'
+    file: moshi/moshi/models/loaders.py; moshi/moshi/models/lm.py
+    symbol: SAMPLE_RATE; FRAME_RATE; _quantizer_kwargs; _lm_kwargs; LMGen.step
+    entry_point: LMGen.step
+    execution_path: user frame tokens -> temporal transformer -> depth transformer -> delayed output tokens or None
+    url: https://github.com/kyutai-labs/moshi/tree/e6a55d2722a65870ef52a6c9f6ecfc0e90f38362
+    accessed_at: '2026-11-30'
+  limitations:
+  - Static inspection only; nothing executed.
+  - Window behavior beyond context=3000 was not traced.
+  applicability: Source trace of a full-duplex speech LM.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments:
+    - Production-Source-Trace
+- id: CLM-011
+  claim: At snakers4/silero-vad 446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4, get_speech_timestamps defaults threshold=0.5, min_speech_duration_ms=250, min_silence_duration_ms=100, speech_pad_ms=30, neg_threshold=max(threshold-0.15, 0.01), and the body overrides window_size_samples to 512 at 16 kHz or 256 otherwise; VADIterator.__init__ takes threshold, sampling_rate, min_silence_duration_ms, speech_pad_ms and neg_threshold but no min_speech_duration_ms.
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - vad_debounce
+  - hysteresis
+  - barge_in
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: Silero VAD utilities
+    repository: https://github.com/snakers4/silero-vad
+    commit: 446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4
+    verification_date: '2026-11-30'
+    file: src/silero_vad/utils_vad.py
+    symbol: get_speech_timestamps; VADIterator.__init__
+    entry_point: get_speech_timestamps / VADIterator.__call__
+    execution_path: audio windows -> speech probabilities -> threshold/neg_threshold hysteresis -> segments
+    url: https://github.com/snakers4/silero-vad/tree/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4
+    accessed_at: '2026-11-30'
+  limitations:
+  - Static inspection only.
+  applicability: Knowing what the VAD library does and does not debounce.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    - '13.4'
+    labs:
+    - LAB-B
+    - LAB-C
+    assessments:
+    - Production-Source-Trace
+- id: CLM-012
+  claim: At pipecat-ai/pipecat 19956554996ff26b3aeeb50213f24bdd399e66fd, VADParams defaults are confidence=0.7, start_secs=0.2, stop_secs=0.2, min_volume=0.6; VADAnalyzer._run_analyzer runs a QUIET/STARTING/SPEAKING/STOPPING state machine where a window is speech only if confidence and smoothed volume pass their thresholds, and the required counts are round(start_secs/window) and round(stop_secs/window); SileroVADAnalyzer uses 512-sample windows at 16 kHz and 256 at 8 kHz; MinWordsUserTurnStartStrategy requires min_words transcribed words while the bot is speaking and 1 word otherwise, optionally on interim transcripts.
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - vad_debounce
+  - barge_in
+  - endpointing
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: Pipecat VAD analyzer and turn-start strategy
+    repository: https://github.com/pipecat-ai/pipecat
+    commit: 19956554996ff26b3aeeb50213f24bdd399e66fd
+    verification_date: '2026-11-30'
+    file: src/pipecat/audio/vad/vad_analyzer.py; src/pipecat/audio/vad/silero.py; src/pipecat/turns/user_start/min_words_user_turn_start_strategy.py
+    symbol: VADParams; VADAnalyzer.set_params; VADAnalyzer._run_analyzer; SileroVADAnalyzer.num_frames_required; MinWordsUserTurnStartStrategy._handle_transcription
+    entry_point: VADAnalyzer.analyze_audio
+    execution_path: audio buffer -> Silero windows -> confidence and volume test -> state counters -> VADState
+    url: https://github.com/pipecat-ai/pipecat/tree/19956554996ff26b3aeeb50213f24bdd399e66fd
+    accessed_at: '2026-11-30'
+  limitations:
+  - Static inspection only; defaults change between releases.
+  applicability: Framework-level debounce and barge-in guard.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    - '13.4'
+    labs:
+    - LAB-B
+    - LAB-C
+    assessments:
+    - Production-Source-Trace
+- id: CLM-013
+  claim: At pipecat 19956554996ff26b3aeeb50213f24bdd399e66fd, SpeculationGate holds a speculative LLM response (OPEN/HOLDING/DROPPING) from LLMFullResponseStartFrame until UserStoppedSpeakingFrame releases it or UserTurnResponseCancelFrame/InterruptionFrame discards it, never holding system frames; LLMService.run_function_calls cancels a speculative inference that requests a tool call because tool side effects cannot be undone downstream; EagerEndOfTurnSTTServiceMixin is off by default; FunctionCallUserMuteStrategy mutes all user frames while any tool_call_id is in progress until a result or cancel frame arrives.
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - speculative_response
+  - tool_call_commit
+  - user_mute
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: Pipecat speculation gate, eager end of turn, tool handling
+    repository: https://github.com/pipecat-ai/pipecat
+    commit: 19956554996ff26b3aeeb50213f24bdd399e66fd
+    verification_date: '2026-11-30'
+    file: src/pipecat/turns/speculation_gate.py; src/pipecat/turns/eager_end_of_turn_mixin.py; src/pipecat/services/llm_service.py; src/pipecat/turns/user_mute/function_call_user_mute_strategy.py
+    symbol: SpeculationGate.process; SpeculationGate.begin_speculation; EagerEndOfTurnSTTServiceMixin.__init__; LLMService.run_function_calls; FunctionCallUserMuteStrategy.process_frame
+    entry_point: LLMService frame processing
+    execution_path: eager transcript -> speculative inference -> gate hold -> release on turn end or discard on cancel; tool request while speculating -> cancel
+    url: https://github.com/pipecat-ai/pipecat/tree/19956554996ff26b3aeeb50213f24bdd399e66fd
+    accessed_at: '2026-11-30'
+  limitations:
+  - Static inspection only; EagerUserTurnStopStrategy bounding logic was not read.
+  applicability: Gating speculative responses and tool side effects.
+  curriculum_usage:
+    lessons:
+    - '13.3'
+    - '13.5'
+    labs:
+    - LAB-D
+    assessments:
+    - Production-Source-Trace
+    - Incident-13.1
+- id: CLM-014
+  claim: 'At livekit/agents 27770c39de73ea609797de6daad5f22b8cb66684, endpointing defaults are mode fixed, min_delay 0.5 s, max_delay 3.0 s, alpha 0.9 (streaming turn detector: 0.3 s / 2.5 s); DynamicEndpointing learns min_delay with ExpFilter (a=alpha; value=a*old+(1-a)*pause, clipped to [min_delay, max_delay]) from pauses no longer than max_delay; interruption defaults are min_duration 0.5 s, min_words 0, resume_false_interruption True, false_interruption_timeout 2.0 s; preemptive generation defaults are enabled True, preemptive_tts False, max_speech_duration 10.0 s, max_retries 3.'
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - endpointing
+  - dynamic_endpointing
+  - barge_in
+  - speculative_response
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: LiveKit Agents turn, endpointing, and filter
+    repository: https://github.com/livekit/agents
+    commit: 27770c39de73ea609797de6daad5f22b8cb66684
+    verification_date: '2026-11-30'
+    file: livekit-agents/livekit/agents/voice/turn.py; livekit-agents/livekit/agents/voice/endpointing.py; livekit-agents/livekit/agents/utils/exp_filter.py
+    symbol: _ENDPOINTING_DEFAULTS; _STREAMING_ENDPOINTING_DEFAULTS; _INTERRUPTION_DEFAULTS; _PREEMPTIVE_GENERATION_DEFAULTS; DynamicEndpointing.on_end_of_speech; ExpFilter.apply
+    entry_point: AgentSession turn handling
+    execution_path: end of user speech -> pause measurement -> ExpFilter update -> endpoint delay
+    url: https://github.com/livekit/agents/tree/27770c39de73ea609797de6daad5f22b8cb66684
+    accessed_at: '2026-11-30'
+  limitations:
+  - Static inspection only; how fixed-mode max_delay interacts with a turn detector was not traced.
+  applicability: Framework endpointing and interruption defaults.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    - '13.3'
+    - '13.4'
+    labs:
+    - LAB-B
+    - LAB-C
+    assessments:
+    - Production-Source-Trace
+- id: CLM-015
+  claim: Full-Duplex-Bench-v3 uses 100 real recordings from 12 speakers annotated for five disfluency categories, chained calls to locally executed zero-latency mock APIs in four domains, and six configurations including a Whisper->GPT-4o->TTS cascade; base latency is t_agent_start - t_user_end (negative counts as interruption), decomposed into first-response, tool-call (negative means pre-emptive), and task-completion latency; its Limitations note a single server region and that proprietary latencies include network overhead and server load.
+  provenance: VERIFIED_FACT
+  domain: voice_agent_evaluation
+  concepts:
+  - first_response_latency
+  - task_completion_latency
+  - preemptive_tool_call
+  confidence: high
+  currentness_status: FRONTIER
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Full-Duplex-Bench-v3: Benchmarking Tool Use for Full-Duplex Voice Agents Under Real-World Disfluency'
+    authors: Guan-Ting Lin, Chen Chen, Zhehuai Chen, Hung-yi Lee
+    year: '2026'
+    url: https://arxiv.org/abs/2604.04847
+    section: Sec 3.1-3.3; Sec 4.1 Evaluation Metrics; Limitations
+    accessed_at: '2026-11-30'
+    version: arXiv v1 (2026-04-06)
+  limitations:
+  - Small dataset (100 recordings); English only as described.
+  applicability: Defining tool-turn latency and disfluency tests.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    - '13.5'
+    labs:
+    - LAB-D
+    assessments:
+    - Mastery-13
+- id: CLM-016
+  claim: 'Full-Duplex-Bench-v3 reports (author-reported): GPT-Realtime Pass@1 0.600, take-turn 96.0%, task-completion latency 6.89 s, interruption 13.5%; Gemini Live 3.1 fastest at 4.25 s with take-turn 78.0%; the cascade 100% take-turn, 10.12 s task completion with 8.78 s first word; self-correction Pass@1 0.588 (GPT-Realtime) to 0.176 (cascade); pre-emptive tool-call rates 10.8% to 41.6%; Ultravox filler rate 88.0% with 47.9% interruption; a Gemini Live 3.1 call at -2.27 s committed an uncorrected destination.'
+  provenance: VERIFIED_FACT
+  domain: voice_agent_evaluation
+  concepts:
+  - self_correction
+  - preemptive_tool_call
+  - filler_speech
+  confidence: high
+  currentness_status: FRONTIER / AUTHOR-REPORTED
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Full-Duplex-Bench-v3: Benchmarking Tool Use for Full-Duplex Voice Agents Under Real-World Disfluency'
+    authors: Guan-Ting Lin, Chen Chen, Zhehuai Chen, Hung-yi Lee
+    year: '2026'
+    url: https://arxiv.org/abs/2604.04847
+    section: Abstract; Table 2; Table 3; Table 6; Sec 5.5; Sec 6.2-6.6
+    accessed_at: '2026-11-30'
+    version: arXiv v1 (2026-04-06)
+  limitations:
+  - Cloud measurements from one region; hosted model versions change.
+  - Latency definition differs from this module's L_turn.
+  applicability: Evidence that self-correction and tool commit timing are open failure modes.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    - '13.5'
+    labs:
+    - LAB-D
+    - LAB-E
+    assessments:
+    - Mastery-13
+    - Incident-13.1
+- id: CLM-017
+  claim: Sharon et al. (2026) report, on 5,000 single-turn utterances from a proprietary 8 kHz English telephony corpus, that acoustic+prosodic end-of-turn detection achieves utterance F1 0.93 with 7.8% false alarms at 400 ms median latency and that adding text increases premature detections; text alone had 5.416 false alarms per utterance and a valid detection on 853 of 5,000 utterances.
+  provenance: VERIFIED_FACT
+  domain: end_of_turn
+  concepts:
+  - learned_eot
+  - premature_cutoff
+  confidence: high
+  currentness_status: FRONTIER / AUTHOR-REPORTED
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Less can be More: What Aspects of Speech Drive End-of-Turn Detection'
+    authors: Rini Sharon, Manickavela Arumugam, Kadri Hacioglu, Andreas Stolcke
+    year: '2026'
+    url: https://arxiv.org/abs/2609.11066
+    section: Abstract; Sec 3 Experimental Setup; Table 2
+    accessed_at: '2026-11-30'
+    version: arXiv v1 (2026-09-10)
+  limitations:
+  - Proprietary corpus; single study.
+  applicability: Choosing EoT signals and expecting text-only detectors to fire early.
+  curriculum_usage:
+    lessons:
+    - '13.3'
+    labs:
+    - LAB-B
+    assessments:
+    - Mastery-13
+- id: CLM-018
+  claim: Voice Activity Projection learns to predict upcoming voice activity self-supervised and is used zero-shot for turn-shift and backchannel prediction; the Speculative End-Turn Detector pairs an on-device GRU for non-speech with a server wav2vec2 model separating turn ends from hesitations; FireRedChat adds a streaming personalized VAD to suppress false barge-ins from noise and non-primary speakers plus a semantic end-of-turn detector to make cascades full duplex.
+  provenance: VERIFIED_FACT
+  domain: end_of_turn
+  concepts:
+  - learned_eot
+  - false_interruption
+  confidence: medium
+  currentness_status: WORKLOAD-DEPENDENT / FRONTIER
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Voice Activity Projection: Self-supervised Learning of Turn-taking Events'
+    authors: Erik Ekstedt, Gabriel Skantze
+    year: '2022'
+    url: https://arxiv.org/abs/2205.09812
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: Speculative End-Turn Detector for Efficient Speech Chatbot Assistant
+    authors: Ok et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2503.23439
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'FireRedChat: A Pluggable, Full-Duplex Voice Interaction System with Cascaded and Semi-Cascaded Implementations'
+    authors: Chen et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2509.06502
+    section: Abstract
+    accessed_at: '2026-11-30'
+  limitations:
+  - Abstract-level reading; no numbers cited.
+  applicability: Learned turn-control components.
+  curriculum_usage:
+    lessons:
+    - '13.3'
+    - '13.4'
+    labs:
+    - LAB-B
+    - LAB-C
+    assessments: []
+- id: CLM-019
+  claim: 'Full-duplex turn-taking benchmarks: Talking Turns uses a judge model trained on human turn-taking plus a user study; Full-Duplex-Bench measures pause handling, backchanneling, turn-taking and interruption; v1.5 evaluates overlap scenarios and contrasts responsive vs floor-holding strategies; v2 reports that systems get confused when people talk at the same time and struggle to handle corrections.'
+  provenance: VERIFIED_FACT
+  domain: voice_agent_evaluation
+  concepts:
+  - full_duplex
+  - overlap
+  confidence: medium
+  currentness_status: FRONTIER
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Talking Turns: Benchmarking Audio Foundation Models on Turn-Taking Dynamics'
+    authors: Arora et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2503.01174
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Full-Duplex-Bench: A Benchmark to Evaluate Full-duplex Spoken Dialogue Models on Turn-taking Capabilities'
+    authors: Lin et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2503.04721
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Full-Duplex-Bench v1.5: Evaluating Overlap Handling for Full-Duplex Speech Models'
+    authors: Lin et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2507.23159
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Full-Duplex-Bench-v2: A Multi-Turn Evaluation Framework for Duplex Dialogue Systems with an Automated Examiner'
+    authors: Lin et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2510.07838
+    section: Abstract
+    accessed_at: '2026-11-30'
+  limitations:
+  - Abstract-level reading.
+  applicability: Evaluating turn behavior, not only latency.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments: []
+- id: CLM-020
+  claim: 'Other speech-to-speech and full-duplex designs exist as arXiv papers: SyncLLM (synchronous LLMs), LSLM (listening while speaking), Freeze-Omni (frozen LLM), LLaMA-Omni, Mini-Omni and Mini-Omni2, Qwen2.5-Omni (Thinker-Talker), and dGSLM (two-channel spoken dialogue LM).'
+  provenance: VERIFIED_FACT
+  domain: full_duplex_models
+  concepts:
+  - full_duplex
+  confidence: low
+  currentness_status: FRONTIER / TITLE-LEVEL
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Beyond Turn-Based Interfaces: Synchronous LLMs as Full-Duplex Dialogue Agents'
+    authors: Veluri et al.
+    year: '2024'
+    url: https://arxiv.org/abs/2409.15594
+    section: Title
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: Language Model Can Listen While Speaking
+    authors: Ma et al.
+    year: '2024'
+    url: https://arxiv.org/abs/2408.02622
+    section: Title
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Freeze-Omni: A Smart and Low Latency Speech-to-speech Dialogue Model with Frozen LLM'
+    authors: Wang et al.
+    year: '2024'
+    url: https://arxiv.org/abs/2411.00774
+    section: Title
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: Qwen2.5-Omni Technical Report
+    authors: Xu et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2503.20215
+    section: Title
+    accessed_at: '2026-11-30'
+  limitations:
+  - Title-level only (ids confirmed against arXiv API by the dossier); no claim about their quality or latency.
+  applicability: Pointers for further reading.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs: []
+    assessments: []
+- id: CLM-021
+  claim: 'Audio-channel attacks (author-reported): a narrative-style TTS jailbreak reaches 98.26% success on Gemini 2.0 Flash, above text-only baselines; across 5 audio LMs and 4 injection types, injected content at the sequence start is most effective and instruction-following ability correlates negatively with robustness; Aegis finds that query-only database access mitigates authentication bypass and privacy leakage, while privilege escalation, instruction poisoning and resource abuse persist, with open-weight models more susceptible.'
+  provenance: VERIFIED_FACT
+  domain: voice_safety
+  concepts:
+  - audio_injection
+  - behavioral_attack
+  confidence: medium
+  currentness_status: FRONTIER / AUTHOR-REPORTED
+  evidence:
+  - source_type: paper
+    tier: 1
+    title: 'Now You Hear Me: Audio Narrative Attacks Against Large Audio-Language Models'
+    authors: Yu et al.
+    year: '2026'
+    url: https://arxiv.org/abs/2601.23255
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Evaluating Robustness of Large Audio Language Models to Audio Injection: An Empirical Study'
+    authors: Hou et al.
+    year: '2025'
+    url: https://arxiv.org/abs/2505.19598
+    section: Abstract
+    accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: 'Aegis: Towards Governance, Integrity, and Security of AI Voice Agents'
+    authors: Xiang Li, Pin-Yu Chen, Wenqi Wei
+    year: '2026'
+    url: https://arxiv.org/abs/2602.07379
+    section: Abstract; Sec 3-4
+    accessed_at: '2026-11-30'
+  limitations:
+  - Abstract-level for 2601.23255 and 2505.19598; Aegis abstract and section list read.
+  applicability: Designing an audio red team.
+  curriculum_usage:
+    lessons:
+    - '13.7'
+    labs:
+    - LAB-E
+    assessments:
+    - Mastery-13
+- id: CLM-022
+  claim: 'Cascaded turn latency is the sum of stage delays on the critical path after end of speech; with a tool call the single TTFT is replaced by call generation, tool execution and a second TTFT, and a filler shortens first-response but not task-completion latency. Illustrative budgets: 1,440 ms -> 1,090 ms with a 250 ms endpoint and 4-token chunk; 1,790 ms tool turn; 490 ms filler first response.'
+  provenance: DERIVED
+  domain: voice_latency
+  concepts:
+  - turn_latency
+  - critical_path
+  - first_response_latency
+  - task_completion_latency
+  confidence: high
+  currentness_status: CURRENT DEFAULT
+  assumptions:
+  - Each stage starts on the previous stage's first useful output.
+  - Stages listed do not overlap unless stated.
+  derivation: 500+100+350+200+150+80+60=1440; 250+100+350+100+150+80+60=1090; 250+100+350+400+300+100+150+80+60=1790; 250+100+80+60=490.
+  limitations:
+  - Stage numbers are illustrative; percentiles of sums are not sums of percentiles.
+  applicability: Latency budgeting and attribution.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    - '13.5'
+    labs:
+    - LAB-A
+    - LAB-D
+    assessments:
+    - Mastery-13
+    - Incident-13.1
+- id: CLM-023
+  claim: 'With independent intra-turn pauses, P_cut(tau,n)=1-(1-p(tau))^n: on the ten-pause fixture P_cut is 0.51 at 500 ms and 0.19 at 800 ms for n=2, and 2% per pause over 10 pauses gives 18.3%; LiveKit-style EMA endpointing from 0.5 s with three 1.2 s pauses reaches 0.57, 0.633, 0.6897 s.'
+  provenance: DERIVED
+  domain: endpointing
+  concepts:
+  - endpointing
+  - premature_cutoff
+  - dynamic_endpointing
+  confidence: high
+  currentness_status: CURRENT DEFAULT
+  assumptions:
+  - Pauses are independent and identically distributed within a turn.
+  - A pause equal to tau fires the endpoint.
+  - EMA alpha=0.9 with clip to [0.5, 3.0] s as in CLM-014.
+  derivation: p(500)=3/10, 1-0.7^2=0.51; p(800)=1/10, 1-0.9^2=0.19; 1-0.98^10=0.183; d=0.9d+0.1*1.2 three times from 0.5.
+  limitations:
+  - Independence is optimistic for hesitant speakers.
+  applicability: Setting endpoint delay from data.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    labs:
+    - LAB-B
+    assessments:
+    - Mastery-13
+- id: CLM-024
+  claim: With pipecat defaults and Silero 32 ms windows, start and stop debouncing need round(0.2/0.032)=6 windows = 192 ms, so a burst shorter than six windows (e.g. a 150 ms cough spanning at most 5) cannot enter SPEAKING, and neither can an equally short word.
+  provenance: DERIVED
+  domain: endpointing
+  concepts:
+  - vad_debounce
+  confidence: high
+  currentness_status: CURRENT SNAPSHOT
+  assumptions:
+  - 16 kHz (512 samples) or 8 kHz (256 samples) windows of 32 ms.
+  - Default VADParams start_secs=stop_secs=0.2 (CLM-012).
+  derivation: 512/16000=0.032 s; 0.2/0.032=6.25, round=6; 6*0.032=0.192 s; ceil(150/32)=5<6.
+  limitations:
+  - Ignores the volume gate and model confidence lag.
+  applicability: Predicting effective framework wait from source.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    labs:
+    - LAB-B
+    assessments: []
+- id: CLM-025
+  claim: Barge-in stop latency is detection plus cancel plus unflushed buffer, and heard words are the words whose end times precede the client-reported played time; in the fixture 7 words are heard at 3.2 s (an average-rate estimate gives 10), stop latency is 260 ms with flush, 660 ms without, and 560 ms with a 0.5 s minimum duration.
+  provenance: DERIVED
+  domain: barge_in
+  concepts:
+  - barge_in
+  - heard_text_truncation
+  confidence: high
+  currentness_status: CURRENT DEFAULT
+  assumptions:
+  - The client reports t_played.
+  - Word end times come from TTS timestamps or forced alignment.
+  derivation: count(e_i<=3.2)=7; floor(40/12*3.2)=10; 200+60+0=260; 200+60+400=660; 500+60=560.
+  limitations:
+  - Requires word timestamps or alignment of the played audio.
+  applicability: Keeping history equal to what was heard.
+  curriculum_usage:
+    lessons:
+    - '13.4'
+    labs:
+    - LAB-C
+    assessments:
+    - Mastery-13
+    - Incident-13.1
+- id: CLM-026
+  claim: If an eager end-of-turn guess arrives Delta before confirmation, is confirmed with probability q, and a fraction f of confirmed speculative inferences is cancelled for tool calls, then expected saved latency is q(1-f)Delta and wasted inferences per eager event are (1-q)+qf; Delta=300 ms, q=0.8, f=0.25 gives 180 ms and 400 wasted per 1,000.
+  provenance: DERIVED
+  domain: speculation
+  concepts:
+  - speculative_response
+  - tool_call_commit
+  confidence: high
+  currentness_status: WORKLOAD-DEPENDENT
+  assumptions:
+  - TTFT plus first chunk exceed Delta.
+  - Tool-requesting speculations are cancelled and rerun, as at the pinned pipecat commit (CLM-013).
+  derivation: 'Three outcomes: withdrawn (save 0, waste 1), confirmed no tool (save Delta), confirmed tool (save 0, waste 1). E[save]=q(1-f)Delta=0.8*0.75*300=180; E[waste]=0.2+0.2=0.4.'
+  limitations:
+  - Assumes the speculative response is not ready before confirmation; real savings depend on TTFT.
+  applicability: Deciding whether speculative start pays off.
+  curriculum_usage:
+    lessons:
+    - '13.3'
+    labs:
+    - LAB-D
+    assessments:
+    - Mastery-13
+- id: CLM-027
+  claim: Mimi at 12.5 Hz gives 80 ms frames, 100 tokens/s per stream with Q=8 and 1,100 bit/s with 2048-entry codebooks; Moshi's 17-token step gives 212.5 tokens/s; the pinned context of 3000 steps spans 240 s; theoretical latency 80 ms plus one 80 ms acoustic-delay step equals 160 ms (240 ms at delay 2).
+  provenance: DERIVED
+  domain: full_duplex_models
+  concepts:
+  - codec_frame_rate
+  - acoustic_delay
+  confidence: high
+  currentness_status: REFERENCE
+  assumptions:
+  - Frame rate 12.5 Hz, Q=8, N_A=2048 (CLM-003).
+  - Config values from CLM-010.
+  derivation: 1000/12.5=80; 12.5*8=100; 100*11=1100; 17*12.5=212.5; 3000/12.5=240; 80+80=160; 80+160=240.
+  limitations:
+  - The 160 ms sum combines two paper statements (CLM-004); the context span is from config, behavior at the window edge untraced.
+  applicability: Token and latency budgets for full-duplex models.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments: []
+- id: CLM-028
+  claim: On a given product's traffic, an acoustic/prosodic learned end-of-turn detector reaches a lower per-turn cut-off rate than a fixed silence timeout at equal median end-of-turn delay.
+  provenance: HYPOTHESIS
+  domain: end_of_turn
+  concepts:
+  - learned_eot
+  - premature_cutoff
+  confidence: medium
+  currentness_status: WORKLOAD-DEPENDENT
+  hypothesis:
+    prediction: At matched median t_eot, the learned detector's per-turn cut-off rate is lower than the fixed timeout's.
+    measurement_target: Per-turn cut-off rate and median/p95 t_eot on held-out turns from the target traffic, for both endpointers.
+    falsifying_observation: At matched median t_eot the cut-off rates do not differ within paired uncertainty, or the timeout is lower.
+  limitations:
+  - Transfer of CLM-017 to other languages, sample rates and domains is untested.
+  applicability: Choosing an endpointer for a new deployment.
+  curriculum_usage:
+    lessons:
+    - '13.3'
+    labs:
+    - LAB-B
+    assessments: []
+- id: CLM-029
+  claim: Muting user input during tool execution causes more stale side effects on self-correction utterances than allowing barge-in that cancels and reruns the tool call, at a modest task-latency cost for the latter.
+  provenance: HYPOTHESIS
+  domain: tool_use
+  concepts:
+  - user_mute
+  - tool_call_commit
+  - self_correction
+  confidence: medium
+  currentness_status: WORKLOAD-DEPENDENT
+  hypothesis:
+    prediction: Stale-commit rate is higher with user mute than with cancel-on-barge-in on a scripted correction set.
+    measurement_target: Committed tool arguments vs final user intent, and task-completion latency, per policy on the same audio.
+    falsifying_observation: Stale-commit rates are equal within uncertainty, or mute yields fewer stale commits.
+  limitations:
+  - Depends on tool duration and on whether tools are idempotent or reversible.
+  applicability: Choosing a tool-time input policy.
+  curriculum_usage:
+    lessons:
+    - '13.5'
+    labs:
+    - LAB-D
+    assessments:
+    - Incident-13.1
+- id: CLM-030
+  claim: 'TODO_VERIFY: not read from primary sources in this revision: the Stivers et al. (2009) full text (cross-language mean and per-language gaps); hosted realtime API turn-detection parameters and defaults (OpenAI Realtime, Gemini Live); and how Moshi''s inference handles conversations longer than the 3000-step context (the paper''s conclusion mentions 5 minutes).'
+  provenance: TODO_VERIFY
+  domain: research_backlog
+  concepts:
+  - human_turn_gap
+  - hosted_realtime_api
+  confidence: low
+  currentness_status: UNVERIFIED
+  limitations:
+  - Placeholder; must not support any required outcome.
+  applicability: Backlog for a follow-up source pass.
+  curriculum_usage:
+    lessons:
+    - '13.1'
+    - '13.6'
+    labs: []
+    assessments: []
