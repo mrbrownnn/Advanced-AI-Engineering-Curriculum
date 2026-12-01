@@ -1,0 +1,203 @@
+module: "04-neural-audio-codecs"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "codec_token_contract"
+  - "frame_rate"
+  - "bitrate_budget"
+  - "token_rate"
+  - "vector_quantization"
+  - "straight_through_estimator"
+  - "commitment_loss"
+  - "codebook_usage"
+  - "codebook_collapse"
+  - "residual_vector_quantization"
+  - "quantizer_dropout"
+  - "entropy_coding"
+  - "finite_scalar_quantization"
+  - "semantic_tokens"
+  - "acoustic_tokens"
+  - "split_rvq"
+  - "sequence_length"
+  - "training_clip_duration"
+  - "chunked_inference"
+  - "streaming_codec"
+
+prerequisite_concepts:
+  - "sampling_and_pcm"
+  - "log_mel_features"
+  - "self_supervised_speech_features"
+  - "gradient_descent"
+  - "entropy"
+
+first_occurrence_concepts:
+  - "codec_token_contract"
+  - "vector_quantization"
+  - "straight_through_estimator"
+  - "commitment_loss"
+  - "codebook_collapse"
+  - "residual_vector_quantization"
+  - "quantizer_dropout"
+  - "finite_scalar_quantization"
+  - "split_rvq"
+  - "training_clip_duration"
+  - "chunked_inference"
+
+concept_dependencies:
+  - { concept: "frame_rate", depends_on: ["sampling_and_pcm"] }
+  - { concept: "bitrate_budget", depends_on: ["frame_rate", "entropy"] }
+  - { concept: "token_rate", depends_on: ["frame_rate"] }
+  - { concept: "codec_token_contract", depends_on: ["frame_rate", "bitrate_budget", "token_rate"] }
+  - { concept: "vector_quantization", depends_on: ["gradient_descent"] }
+  - { concept: "straight_through_estimator", depends_on: ["vector_quantization", "gradient_descent"] }
+  - { concept: "commitment_loss", depends_on: ["vector_quantization"] }
+  - { concept: "codebook_usage", depends_on: ["vector_quantization", "entropy"] }
+  - { concept: "codebook_collapse", depends_on: ["codebook_usage"] }
+  - { concept: "residual_vector_quantization", depends_on: ["vector_quantization", "straight_through_estimator"] }
+  - { concept: "quantizer_dropout", depends_on: ["residual_vector_quantization", "bitrate_budget"] }
+  - { concept: "entropy_coding", depends_on: ["bitrate_budget", "entropy"] }
+  - { concept: "finite_scalar_quantization", depends_on: ["straight_through_estimator", "codebook_collapse"] }
+  - { concept: "semantic_tokens", depends_on: ["self_supervised_speech_features", "vector_quantization"] }
+  - { concept: "acoustic_tokens", depends_on: ["residual_vector_quantization", "log_mel_features"] }
+  - { concept: "split_rvq", depends_on: ["semantic_tokens", "acoustic_tokens", "residual_vector_quantization"] }
+  - { concept: "sequence_length", depends_on: ["token_rate", "frame_rate"] }
+  - { concept: "training_clip_duration", depends_on: ["frame_rate"] }
+  - { concept: "chunked_inference", depends_on: ["codec_token_contract"] }
+  - { concept: "streaming_codec", depends_on: ["chunked_inference", "frame_rate"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A neural codec is a strided convolutional (or Transformer) encoder that turns a waveform into latent frames at r = f_s / prod(strides), a quantizer that maps each frame to Q integer indices, and a decoder trained adversarially plus with reconstruction losses to invert them. The token contract is (f_s, r, Q, K per level, quantizer type, causal or not, decoder side information)."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-008", "CLM-014"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Vector quantization replaces a latent with its nearest codebook entry; gradients pass by the straight-through estimator, a commitment term pulls the encoder toward its code, and codebooks are learned by gradient or by EMA with k-means init and dead-code replacement. Low-dimensional L2-normalised lookup (DAC) raises codebook usage."
+    evidence_ids: ["CLM-005", "CLM-010"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Residual VQ quantizes the residual left by earlier stages, so Q small codebooks reach Q*log2 K bits per frame with Q*K stored vectors; decoding sums the chosen vectors; early stages carry coarse structure."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-005"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "Quantizer dropout trains with a random number of RVQ stages per example (SoundStream: uniform on every example; DAC: only on a fraction p of the batch), giving one bitrate-scalable model; EnCodec maps a requested bandwidth to n_q by flooring. Optional entropy coding with a token LM lowers the transmitted bitrate without changing the token stream."
+    evidence_ids: ["CLM-001", "CLM-004", "CLM-007", "CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "FSQ bounds each of a few latent dimensions and rounds it to L_i fixed levels with a straight-through gradient; the codebook is the implicit product of level sets, so there is nothing to collapse and no commitment loss."
+    evidence_ids: ["CLM-012", "CLM-020"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-06"
+    description: "Semantic tokenization distils a self-supervised teacher (HuBERT, WavLM) into the first quantizer level; Mimi's split RVQ puts the distilled plain VQ in parallel with an acoustic RVQ and sums them so the acoustic residual does not have to carry phonetic structure."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-016", "CLM-018", "CLM-026"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-07"
+    description: "Frame rate sets the sequential step count of a downstream autoregressive model and the codec's algorithmic latency (one frame = prod(strides)/f_s); lowering it pushes more bits into each frame, and training recipes with fixed crop duration give fewer tokens per crop at lower rates."
+    evidence_ids: ["CLM-014", "CLM-019", "CLM-020", "CLM-021", "CLM-023", "CLM-027"]
+    derived_from: ["MECH-01"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "B = r * Q * log2 K bits/s and T = r * Q tokens/s with r = f_s/prod(strides). Worked: EnCodec 75*8*10 = 6 kbps; DAC 86.1328*9*10 = 7,751.95 bps (headline 8 kbps is rounded); Mimi 12.5*8*11 = 1,100 bps."
+    evidence_ids: ["CLM-009", "CLM-017", "CLM-029"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "VQ objective ||sg(z) - e||^2 + beta ||z - sg(e)||^2 with nearest-neighbour assignment; usage measured by code entropy H and perplexity 2^H against log2 K."
+    evidence_ids: ["CLM-005", "CLM-010"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "RVQ recursion r_0 = z, k_q = argmin ||r_{q-1} - e||, r_q = r_{q-1} - e_{k_q}, z_hat = sum e_{k_q}; per-stage budget N = 2^(r/Nq); with STE outputs, dr_1/dz = 0 unless the subtracted term is detached."
+    evidence_ids: ["CLM-001", "CLM-006", "CLM-029"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Bandwidth rule n_q = max(1, floor(B_req*1000/(log2 K * r))); entropy-coded rate is an average below nominal (EnCodec 1.5 to 0.9 kbps); expected stages under uniform dropout (1+Nq)/2 and under DAC fraction p: P(full) = 1 - p + p/Nq."
+    evidence_ids: ["CLM-004", "CLM-007", "CLM-011"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "FSQ: z_i -> round(f_i(z_i)) with L_i levels, |C| = prod L_i, index = sum d_i * prod_{j<i} L_j; [8,5,5,5] gives 1,000 codes and digits (5,1,2,4) give 893."
+    evidence_ids: ["CLM-012", "CLM-013"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "Sequence and context arithmetic: steps = r * duration; Mimi 5 min = 3,750 frames = 30,000 tokens; bits per frame = B/r (TaDiCodec 14, ZipCodec 128); training context K = floor(T_clip * r) (0.38 s gives 2 tokens at 6.25 Hz); latency floor = 1/r per frame (80 ms Mimi, 160 ms at 6.25 Hz)."
+    evidence_ids: ["CLM-017", "CLM-019", "CLM-021", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "EnCodec @0e2d0ae: frame_rate = ceil(f_s/prod(ratios)); get_bandwidth_per_quantizer = log2(bins)*frame_rate; n_q floor rule; ResidualVectorQuantization encode/decode; EMA decay 0.99, dead-code threshold 2; STE plus the issue #25 warning."
+    evidence_ids: ["CLM-004", "CLM-005"]
+    derived_from: ["MECH-03", "MECH-04"]
+  - id: "IMPL-02"
+    description: "DAC @c7cfc5d: hop = prod([2,4,8,8]) = 512, 9 x 1024 codebooks with 8-d factorized L2 lookup; ResidualVectorQuantize.forward applies dropout to int(B*p) examples; conf/final/44khz.yml p = 0.5, conf/base.yml p = 1.0, crop 0.38 s; CodecMixin.compress windows long files."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-024"]
+    derived_from: ["MECH-02", "MECH-04"]
+  - id: "IMPL-03"
+    description: "Moshi @e6a55d2: SEANet ratios [8,6,5,4] -> 25 Hz, resampled to FRAME_RATE 12.5; 32 trained codebooks of 2048, get_mimi serves 8; SplitResidualVectorQuantizer sums rvq_first and rvq_rest outputs."
+    evidence_ids: ["CLM-016", "CLM-017"]
+    derived_from: ["MECH-06"]
+  - id: "IMPL-04"
+    description: "lucidrains FSQ @649c7a7 (third-party): codebook_size = prod(levels); bound with tanh, half_l and even-L offset; round_ste; codes_to_indices with a cumprod basis."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Contract mismatch: bitrate quoted without Q, K or exact frame rate (e.g. 86 vs 86.13 Hz), a requested bandwidth silently floored to fewer codebooks, or decode with fewer levels than encoded."
+    evidence_ids: ["CLM-004", "CLM-008", "CLM-009"]
+    derived_from: ["MATH-01", "MATH-04"]
+  - id: "FAIL-02"
+    description: "Codebook collapse: a fraction of entries is never used, so effective bits per level fall below log2 K."
+    evidence_ids: ["CLM-010", "CLM-012"]
+    derived_from: ["MECH-02", "MATH-02"]
+  - id: "FAIL-03"
+    description: "RVQ zero-gradient bug: subtracting the STE output cuts the encoder path for layers 2..Q (EnCodec issue #25)."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-04"
+    description: "Quantizer dropout on every example lowers full-bitrate quality; no dropout makes truncated decoding poor."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-05"
+    description: "Semantic-acoustic conflict: distillation into a single RVQ's first level lowers reconstruction quality; one objective metric (VisQOL) can rank variants opposite to listeners."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-030"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-06"
+    description: "Chunked or streaming inference changes codes or carries stale state across calls, breaking timestamp-to-index alignment and multi-call decoding."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: ["MECH-07"]
+  - id: "FAIL-07"
+    description: "Low-frame-rate cliff from a fixed training crop that leaves too few tokens per example, misread as a fundamental frame-rate limit."
+    evidence_ids: ["CLM-021", "CLM-022"]
+    derived_from: ["MATH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Pin a codec manifest (repo SHA or checkpoint hash, f_s, r, Q, K, quantizer, causal flag, chunking policy) next to every extracted token dataset and every served model; reject mixed manifests."
+    evidence_ids: ["CLM-004", "CLM-009", "CLM-016", "CLM-024"]
+    derived_from: ["IMPL-01", "IMPL-02", "IMPL-03", "FAIL-01", "FAIL-06"]
+  - id: "PROD-02"
+    description: "Choose a codec by the downstream frontier (sequential steps, latency floor, WER, speaker similarity, listening quality), not by bitrate alone; separate transmission (entropy-coded) bitrate from LM token rate."
+    evidence_ids: ["CLM-007", "CLM-015", "CLM-019", "CLM-020", "CLM-030"]
+    derived_from: ["MECH-07", "MATH-06", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 tokenizers push frame rate to 5-6.25 Hz and single codebooks (TaDiCodec, U-Codec, FlexiCodec, ZipCodec, WavTokenizer, FocalCodec); a 2026 study shows part of the low-rate cliff is a training-crop artifact."
+    evidence_ids: ["CLM-019", "CLM-020", "CLM-021", "CLM-023"]
+    derived_from: ["MECH-07"]
+  - id: "RESEARCH-02"
+    description: "Quantizer geometry beyond VQ/FSQ (spherical and Leech-lattice quantizers) and entropy-constrained coding (ECC) re-open the rate-distortion view of codecs."
+    evidence_ids: ["CLM-023", "CLM-012"]
+    derived_from: ["MECH-05"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Confirm peer-reviewed venues for SoundStream, EnCodec, FSQ, Codec-SUPERB; read BiMTokenizer level layout and Moshi issue #381 discussion."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["RESEARCH-01"]
+
+candidate_capabilities:
+  - { capability: "Derive and audit a codec token contract (frame rate, codebooks, bits, tokens/s, latency) from pinned code.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "IMPL-03", "FAIL-01", "PROD-01"] }
+  - { capability: "Implement VQ, RVQ and FSQ, measure codebook usage, and find the RVQ zero-gradient bug.", mapped_mechanisms: ["MECH-02", "MECH-03", "MECH-05", "MATH-02", "MATH-03", "MATH-05", "IMPL-04", "FAIL-02", "FAIL-03"] }
+  - { capability: "Design bitrate-scalable training and separate nominal, entropy-coded and token rates.", mapped_mechanisms: ["MECH-04", "MATH-04", "IMPL-02", "FAIL-04"] }
+  - { capability: "Evaluate semantic versus acoustic tokens with probes and listening-aligned metrics.", mapped_mechanisms: ["MECH-06", "IMPL-03", "FAIL-05", "PROD-02"] }
+  - { capability: "Choose a frame rate for an AR speech model and diagnose low-rate and streaming failures.", mapped_mechanisms: ["MECH-07", "MATH-06", "FAIL-06", "FAIL-07", "RESEARCH-01", "PROD-02"] }

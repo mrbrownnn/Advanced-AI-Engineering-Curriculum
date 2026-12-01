@@ -1,0 +1,457 @@
+module: "04-neural-audio-codecs"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "First registry for Speech Module 04 in core format. Papers read from arXiv PDFs or abstracts via export.arxiv.org (2026-11-29/30); code statically read with gh api at the pinned SHAs (2026-11-29/30). Venues are stated only where the arXiv comment field states them; otherwise arXiv is cited. Nothing was executed against a pretrained model; all arithmetic is recomputed in the README's runnable check."
+out_of_scope_candidates:
+  - "Sampling, PCM, and resampling (Speech Module 01)"
+  - "STFT and mel features used by codec losses (Speech Module 02)"
+  - "HuBERT/WavLM pretraining internals (Speech Module 03)"
+  - "Codec language models such as VALL-E and their delay patterns (Speech Module 10)"
+  - "Mel vocoders (Speech Module 09) and full-duplex dialogue (Speech Module 13)"
+claims:
+  - id: CLM-001
+    claim: "SoundStream computes one embedding every M = 2*4*5*8 = 320 input samples (75 frames/s at 24 kHz, 13.3 ms per frame), quantizes it with a residual vector quantizer (Algorithm 1) whose per-quantizer budget is N = 2^(r/Nq) (Nq=8 at 80 bits/frame gives N=1024), states that a single plain VQ at 6 kbps would need N = 2^80 vectors ('obviously unfeasible'), and trains with quantizer dropout that samples nq uniformly in [1, Nq] so one model serves 3 to 18 kbps."
+    provenance: VERIFIED_FACT
+    domain: codec_architecture
+    concepts: [frame_rate, residual_vector_quantization, bitrate_budget, quantizer_dropout]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "SoundStream: An End-to-End Neural Audio Codec", authors: "Neil Zeghidour, Alejandro Luebs, Ahmed Omran, Jan Skoglund, Marco Tagliasacchi", year: "2021", url: "https://arxiv.org/abs/2107.03312", section: "Abstract; Sec. III-A encoder; Sec. III-C residual vector quantizer (Limitations of VQ, Algorithm 1, Enabling bitrate scalability); Sec. V Latency paragraph", accessed_at: "2026-11-29" }]
+    limitations: ["Peer-reviewed venue not confirmed from a primary page in this revision; arXiv v1 cited.", "Quality figures are tied to the authors' data and ViSQOL/MUSHRA protocol."]
+    applicability: "Deriving frame rate, bits per frame, and why codecs use RVQ rather than one large codebook."
+    curriculum_usage: { lessons: ["4.1", "4.3", "4.4"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-002
+    claim: "SoundStream Table II reports ViSQOL 4.01, 3.98 and 3.92 at 6 kbps for (Nq, N) = (8, 1024), (16, 32) and (80, 2); Table III reports strides (1,4,5,8), (2,4,5,8), (4,4,5,8) with architectural latency 7.5 ms, 13 ms, 26 ms and Nq 4, 8, 16, all near ViSQOL 4.01 at 6 kbps."
+    provenance: VERIFIED_FACT
+    domain: codec_architecture
+    concepts: [rvq_depth_vs_size, architectural_latency]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "SoundStream: An End-to-End Neural Audio Codec", authors: "Neil Zeghidour et al.", year: "2021", url: "https://arxiv.org/abs/2107.03312", table: "Table II; Table III", accessed_at: "2026-11-29" }]
+    numeric_metadata: { numeric_type: measured_behavior, workload: "authors' 24 kHz test audio", model: "SoundStream variants", metric_definition: "ViSQOL with reported 95% interval", measurement_method: "author-reported" }
+    limitations: ["Author-reported; one metric; differences between 4.01 and 3.98 are within roughly one interval width."]
+    applicability: "Argument that RVQ depth can trade against codebook size at fixed bitrate."
+    curriculum_usage: { lessons: ["4.3", "4.7"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-003
+    claim: "EnCodec's encoder outputs 75 latent steps per second at 24 kHz and 150 at 48 kHz, uses RVQ codebooks of 1024 entries, and targets 1.5/3/6/12/24 kbps for the 24 kHz model and 3/6/12/24 kbps for the 48 kHz model."
+    provenance: VERIFIED_FACT
+    domain: codec_architecture
+    concepts: [frame_rate, residual_vector_quantization, bandwidth_set]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "High Fidelity Neural Audio Compression", authors: "Alexandre Défossez, Jade Copet, Gabriel Synnaeve, Yossi Adi", year: "2022", url: "https://arxiv.org/abs/2210.13438", section: "Sec. 3.1 encoder-decoder; Sec. 3.2 residual vector quantization", accessed_at: "2026-11-29" }]
+    limitations: ["arXiv comment field says 'Preprint'; journal venue not confirmed in this revision."]
+    applicability: "Reference token contract for EnCodec-based codec language models."
+    curriculum_usage: { lessons: ["4.1"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-004
+    claim: "At facebookresearch/encodec 0e2d0aed29362c8e8f52494baf3e6f99056b214f, EncodecModel sets frame_rate = ceil(sample_rate / prod(encoder.ratios)) and bits_per_codebook = log2(bins); ResidualVectorQuantizer.get_bandwidth_per_quantizer returns log2(bins) * frame_rate and get_num_quantizers_for_bandwidth returns int(max(1, floor(bandwidth*1000 / bw_per_q))); encodec_model_24khz uses target_bandwidths [1.5, 3., 6, 12., 24.] with bins=1024."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [bandwidth_to_codebooks, frame_rate, encodec_source]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT (main, 2023-06-20)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "EnCodec model and quantizer"
+        repository: "https://github.com/facebookresearch/encodec"
+        commit: "0e2d0aed29362c8e8f52494baf3e6f99056b214f"
+        verification_date: "2026-11-30"
+        file: "encodec/model.py; encodec/quantization/vq.py"
+        symbol: "EncodecModel.__init__; EncodecModel._get_model; encodec_model_24khz; ResidualVectorQuantizer.get_bandwidth_per_quantizer; ResidualVectorQuantizer.get_num_quantizers_for_bandwidth"
+        entry_point: "EncodecModel.encode with set_target_bandwidth"
+        execution_path: "target bandwidth -> n_q = floor(bw*1000/(log2(bins)*frame_rate)) -> RVQ encode with n_q layers"
+        url: "https://github.com/facebookresearch/encodec/blob/0e2d0aed29362c8e8f52494baf3e6f99056b214f/encodec/quantization/vq.py"
+    limitations: ["Static reading only; a requested bandwidth that is not a multiple of the per-codebook rate is floored silently."]
+    applicability: "Computing actual codebook count and bitrate from a requested bandwidth."
+    curriculum_usage: { lessons: ["4.1", "4.4"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-04", "Incident-04.1"] }
+  - id: CLM-005
+    claim: "At encodec 0e2d0ae, ResidualVectorQuantization (docstring: follows SoundStream Algorithm 1) encodes by residual = x; indices = layer.encode(residual); residual = residual - layer.decode(indices), and decodes by summing layer outputs; EuclideanCodebook uses EMA decay 0.99, threshold_ema_dead_code 2 and k-means init; VectorQuantization.forward applies the straight-through estimator x + (quantize - x).detach() and warns that RVQ training has the issue #25 bug, unfixed for reproducibility. The fix linked from issue #25 (vector-quantize-pytorch commit ecf2f7c) changes residual = residual - quantized to residual - quantized.detach()."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [residual_vector_quantization, ema_codebook, dead_code_replacement, straight_through_estimator]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT; issue #25 open on 2026-11-30"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "EnCodec core vector quantization"
+        repository: "https://github.com/facebookresearch/encodec"
+        commit: "0e2d0aed29362c8e8f52494baf3e6f99056b214f"
+        verification_date: "2026-11-30"
+        file: "encodec/quantization/core_vq.py"
+        symbol: "EuclideanCodebook.__init__; VectorQuantization.forward; ResidualVectorQuantization.forward; ResidualVectorQuantization.encode; ResidualVectorQuantization.decode"
+        url: "https://github.com/facebookresearch/encodec/blob/0e2d0aed29362c8e8f52494baf3e6f99056b214f/encodec/quantization/core_vq.py"
+      - source_type: source_code
+        tier: 2
+        title: "vector-quantize-pytorch fix for issue 33 (linked from encodec issue 25)"
+        repository: "https://github.com/lucidrains/vector-quantize-pytorch"
+        commit: "ecf2f7c7c7701029488500b6b3d46b7c895063bf"
+        verification_date: "2026-11-30"
+        file: "vector_quantize_pytorch/residual_vq.py"
+        symbol: "ResidualVQ.forward"
+        url: "https://github.com/facebookresearch/encodec/issues/25"
+    limitations: ["Issue state is a snapshot; maintainers' replies were not read."]
+    applicability: "Tracing RVQ encode/decode and training-time gradient paths."
+    curriculum_usage: { lessons: ["4.2", "4.3"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-006
+    claim: "With the straight-through output q1 = x + sg(e1 - x), the residual r1 = x - q1 equals -sg(e1 - x), so dr1/dx = 0: no layer after the first passes its commitment gradient to the encoder, while the decoder gradient still reaches x through q1. Subtracting sg(q1) instead gives dr1/dx = I."
+    provenance: DERIVED
+    domain: quantizer_training
+    concepts: [straight_through_estimator, residual_vector_quantization, gradient_flow]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["Projections are identity or are folded into x and e; sg denotes stop-gradient (detach).", "Codebooks are EMA-updated, so the lost path is the encoder-side commitment signal of layers 2..Q."]
+    derivation: "d q1/dx = I (the stop-gradient term contributes 0). r1 = x - q1, so dr1/dx = I - I = 0. Layer 2 sees r1 with no path to x. With r1 = x - sg(q1), dr1/dx = I - 0 = I."
+    limitations: ["Magnitude of the quality effect is not established here; LAB B measures it on a toy model."]
+    applicability: "Explaining issue #25 and auditing any RVQ training code."
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-007
+    claim: "EnCodec trains a small Transformer LM over codes and uses arithmetic coding; Table 1 (streamable, 24 kHz) reports average entropy-coded bandwidths of 0.9, 1.9, 4.1 and 8.9 kbps for nominal 1.5, 3, 6 and 12 kbps."
+    provenance: VERIFIED_FACT
+    domain: entropy_coding
+    concepts: [entropy_coding, nominal_vs_coded_bitrate]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "High Fidelity Neural Audio Compression", authors: "Alexandre Défossez et al.", year: "2022", url: "https://arxiv.org/abs/2210.13438", section: "Sec. 3.3 Language Modeling and Entropy Coding", table: "Table 1", accessed_at: "2026-11-29" }]
+    numeric_metadata: { numeric_type: measured_behavior, workload: "authors' MUSHRA test set, 24 kHz", metric_definition: "average bitrate after arithmetic coding", measurement_method: "author-reported" }
+    limitations: ["Average over the authors' content; entropy-coded rate is variable per utterance.", "Codec LMs consume the fixed-rate indices, not the entropy-coded stream."]
+    applicability: "Separating transmission bitrate from token rate."
+    curriculum_usage: { lessons: ["4.4"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-008
+    claim: "DAC (Improved RVQGAN) Table 1 lists 44.1 kHz, 8 kbps, stride 512, 86 Hz frame rate, 9 codebooks and compression factor 91.16; the abstract states ~90x compression at 8 kbps; the arXiv comment states NeurIPS 2023 (spotlight); the broader-impact paragraph warns about deepfakes and suggests watermarking."
+    provenance: VERIFIED_FACT
+    domain: codec_architecture
+    concepts: [frame_rate, bitrate_budget, misuse_risk]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT (general audio)"
+    evidence: [{ source_type: paper, tier: 1, title: "High-Fidelity Audio Compression with Improved RVQGAN", authors: "Rithesh Kumar, Prem Seetharaman, Alejandro Luebs, Ishaan Kumar, Kundan Kumar", year: "2023", url: "https://arxiv.org/abs/2306.06546", table: "Table 1", section: "Abstract; Broader impact and limitations", accessed_at: "2026-11-29" }]
+    limitations: ["Table 1 frame rate and compression use a rounded 86 Hz; see CLM-009."]
+    applicability: "General-audio 44.1 kHz token contract."
+    curriculum_usage: { lessons: ["4.1"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-009
+    claim: "DAC's exact frame rate is 44,100/512 = 86.1328 Hz, so 9 codebooks of 10 bits give 7,751.95 bps (about 7.75 kbps); '8 kbps' is a rounded headline. 705,600 bps PCM / 7,752 bps = 91.02x; the paper's 91.16 matches a rounded 86 Hz (7,740 bps). A 10 s clip pads to ceil(441,000/512) = 862 frames = 7,758 tokens."
+    provenance: DERIVED
+    domain: codec_arithmetic
+    concepts: [bitrate_budget, frame_rate, token_rate]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["16-bit mono PCM reference at 44.1 kHz (705,600 bps).", "hop = prod(encoder_rates) = 2*4*8*8 = 512 and codebook_size 1024 (CLM-011 code defaults).", "Right padding to a multiple of hop as in DAC.preprocess."]
+    derivation: "r = 44100/512 = 86.1328; B = r*Q*log2 K = 86.1328*9*10 = 7751.95; 705600/7751.95 = 91.02; 705600/(86*90) = 91.16; ceil(441000/512) = 862; 862*9 = 7758."
+    limitations: ["Nominal bitrate before any entropy coding."]
+    applicability: "Teaching that headline bitrates are rounded and must be recomputed from the contract."
+    curriculum_usage: { lessons: ["4.1"], labs: ["LAB-A"], assessments: ["Mastery-04", "Incident-04.1"] }
+  - id: CLM-010
+    claim: "DAC reports that EMA/k-means VQ still under-uses codebooks (codebook collapse) and fixes it with factorized codes: nearest-neighbour lookup in a low-dimensional space (8d or 32d) with L2-normalised codes while the code embedding lives in 1024d. At descript-audio-codec c7cfc5d, VectorQuantize projects with in_proj = WNConv1d(input_dim, codebook_dim, 1) and decode_latents normalizes both encodings and codebook."
+    provenance: VERIFIED_FACT
+    domain: quantizer_training
+    concepts: [codebook_collapse, factorized_codes, codebook_usage]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "High-Fidelity Audio Compression with Improved RVQGAN", authors: "Rithesh Kumar et al.", year: "2023", url: "https://arxiv.org/abs/2306.06546", section: "Sec. 3.2 Improved residual vector quantization", figure: "Fig. 1 codebook usage", accessed_at: "2026-11-29" }
+      - source_type: source_code
+        tier: 1
+        title: "DAC quantizer"
+        repository: "https://github.com/descriptinc/descript-audio-codec"
+        commit: "c7cfc5d2647e26471dc394f95846a0830e7bec34"
+        verification_date: "2026-11-30"
+        file: "dac/nn/quantize.py"
+        symbol: "VectorQuantize.__init__; VectorQuantize.decode_latents"
+        url: "https://github.com/descriptinc/descript-audio-codec/blob/c7cfc5d2647e26471dc394f95846a0830e7bec34/dac/nn/quantize.py"
+    limitations: ["Usage gains are author-reported on their data."]
+    applicability: "Diagnosing and fixing low codebook usage."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-011
+    claim: "DAC applies quantizer dropout with probability p and reports that dropout on every example degrades full-bandwidth reconstruction while p = 0.5 closely matches lower-bitrate quality. At c7cfc5d, ResidualVectorQuantize.forward sets n_dropout = int(B * quantizer_dropout) and draws n_quantizers from randint(1, n_codebooks+1) for those examples only; DAC defaults are encoder_rates [2,4,8,8], n_codebooks 9, codebook_size 1024, codebook_dim 8, sample_rate 44100; conf/base.yml sets quantizer_dropout 1.0 while conf/final/44khz.yml sets 0.5, and both set train/AudioDataset.duration 0.38."
+    provenance: VERIFIED_FACT
+    domain: quantizer_training
+    concepts: [quantizer_dropout, bitrate_scalability, training_clip_duration]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT (main, 2023-07-20)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "High-Fidelity Audio Compression with Improved RVQGAN", authors: "Rithesh Kumar et al.", year: "2023", url: "https://arxiv.org/abs/2306.06546", section: "Sec. 3.3 Quantizer dropout rate", figure: "Fig. 2", accessed_at: "2026-11-29" }
+      - source_type: source_code
+        tier: 1
+        title: "DAC RVQ, model defaults and training configs"
+        repository: "https://github.com/descriptinc/descript-audio-codec"
+        commit: "c7cfc5d2647e26471dc394f95846a0830e7bec34"
+        verification_date: "2026-11-30"
+        file: "dac/nn/quantize.py; dac/model/dac.py; conf/base.yml; conf/final/44khz.yml"
+        symbol: "ResidualVectorQuantize.forward; DAC.__init__; DAC.quantizer_dropout (gin binding); train/AudioDataset.duration"
+        url: "https://github.com/descriptinc/descript-audio-codec/blob/c7cfc5d2647e26471dc394f95846a0830e7bec34/conf/final/44khz.yml"
+    limitations: ["Configs were read, not run; released weights are assumed but not proven to come from conf/final/44khz.yml."]
+    applicability: "Choosing a dropout rate for bitrate-scalable codecs."
+    curriculum_usage: { lessons: ["4.4", "4.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-012
+    claim: "FSQ projects to a few dimensions (typically under 10), bounds each with a tanh-style function, rounds to L_i integer levels with a straight-through gradient, and uses the implicit product codebook prod(L_i); Table 1 suggests [8,6,5], [8,5,5,5], [7,5,5,5,5], [8,8,8,6,5], [8,8,8,5,5,5] for about 2^8..2^16 codes with heuristic L_i >= 5; the authors report about 100% codebook usage without commitment losses, reseeding or entropy penalties. The third-party lucidrains implementation at 649c7a7 computes codebook_size = prod(levels), a cumprod mixed-radix basis, and an offset/shift for even L in FSQ.bound."
+    provenance: VERIFIED_FACT
+    domain: quantizer_design
+    concepts: [finite_scalar_quantization, implicit_codebook, codebook_usage]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Finite Scalar Quantization: VQ-VAE Made Simple", authors: "Fabian Mentzer, David Minnen, Eirikur Agustsson, Michael Tschannen", year: "2023", url: "https://arxiv.org/abs/2309.15505", section: "Abstract; Sec. 1; Sec. 3.1-3.2", table: "Table 1", accessed_at: "2026-11-29" }
+      - source_type: source_code
+        tier: 2
+        title: "vector-quantize-pytorch FSQ (third-party reimplementation)"
+        repository: "https://github.com/lucidrains/vector-quantize-pytorch"
+        commit: "649c7a79962a217d32d8f9ba85bfa23fbe114036"
+        verification_date: "2026-11-30"
+        file: "vector_quantize_pytorch/finite_scalar_quantization.py"
+        symbol: "FSQ.__init__; FSQ.bound; FSQ.codes_to_indices; round_ste"
+        url: "https://github.com/lucidrains/vector-quantize-pytorch/blob/649c7a79962a217d32d8f9ba85bfa23fbe114036/vector_quantize_pytorch/finite_scalar_quantization.py"
+    limitations: ["FSQ paper experiments are vision tasks; audio use is via later codecs (CLM-020).", "Peer-reviewed venue not confirmed in this revision; arXiv cited."]
+    applicability: "Choosing a quantizer that avoids learned-codebook collapse."
+    curriculum_usage: { lessons: ["4.5"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-013
+    claim: "FSQ levels [8,5,5,5] give 1,000 codes (9.97 bits, not exactly 10); [8,6,5] gives 240 and [8,8,8,5,5,5] gives 64,000. With basis [1,8,40,200], digits (5,1,2,4) map to index 893 and digits (3,2,1,4) to 859."
+    provenance: DERIVED
+    domain: codec_arithmetic
+    concepts: [finite_scalar_quantization, implicit_codebook, bitrate_budget]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["Mixed-radix indexing with the first level least significant, as in the lucidrains basis."]
+    derivation: "prod([8,5,5,5]) = 1000; log2 1000 = 9.966; basis = cumprod([1,8,5,5]) = [1,8,40,200]; 5+1*8+2*40+4*200 = 893; 3+2*8+1*40+4*200 = 859."
+    limitations: ["Bitrate per frame uses log2 of a non-power-of-two size; packed storage needs ceil or entropy coding."]
+    applicability: "Index bookkeeping in FSQ-based tokenizers."
+    curriculum_usage: { lessons: ["4.5"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-014
+    claim: "Moshi's Mimi codec runs at 24 kHz with a 12.5 Hz frame rate, Q = 8 quantizers of 2048 entries (1.1 kbps), is causal with an 80 ms frame, distils non-causally average-pooled WavLM features (stride 4, kernel 8, 50 Hz to 12.5 Hz) into a plain VQ, applies a 7-level RVQ in parallel and sums the outputs (split RVQ) because a single RVQ's first level would trade audio quality for phonetic discriminability, applies quantization only 50% of the time in training, and notes that 8 codebooks at 12.5 Hz means 100 steps per second (30,000 for 5 minutes) versus about 3-4 text tokens per second."
+    provenance: VERIFIED_FACT
+    domain: semantic_acoustic_tokens
+    concepts: [split_rvq, semantic_distillation, frame_rate, sequence_length]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (speech LM tokenizer) / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Moshi: a speech-text foundation model for real-time dialogue", authors: "Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour", year: "2024", url: "https://arxiv.org/abs/2410.00037", section: "Sec. 3.3 Mimi; Sec. 3.3.2 semantic distillation and split RVQ; Sec. 3.4.1", accessed_at: "2026-11-29" }]
+    limitations: ["Technical report on arXiv; not a peer-reviewed venue in this revision."]
+    applicability: "Low-frame-rate semantic-plus-acoustic tokenization for speech LMs."
+    curriculum_usage: { lessons: ["4.6", "4.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-015
+    claim: "Moshi reports (text of Sec. 5 with Table 3) that split RVQ improves MUSHRA from 57.8 to 64.0 while ABX error moves from 6.5% to 8.1%, and (Table 4) that Mimi trained with adversarial losses only scores MUSHRA 81.0 versus 58.8 for the non-adversarial variant while its VisQOL is only 1.84, so VisQOL correlates poorly with perceived quality."
+    provenance: VERIFIED_FACT
+    domain: semantic_acoustic_tokens
+    concepts: [split_rvq, semantic_acoustic_tradeoff, metric_validity]
+    confidence: medium
+    currentness_status: "FRONTIER EVIDENCE / AUTHOR-REPORTED"
+    evidence: [{ source_type: paper, tier: 1, title: "Moshi: a speech-text foundation model for real-time dialogue", authors: "Alexandre Défossez et al.", year: "2024", url: "https://arxiv.org/abs/2410.00037", section: "Results - Semantic tokens; Results - Acoustic tokens", table: "Table 3; Table 4", accessed_at: "2026-11-29" }]
+    numeric_metadata: { numeric_type: measured_behavior, workload: "authors' evaluation set", metric_definition: "MUSHRA 0-100 with interval; triphone ABX error rate; VisQOL", measurement_method: "author-reported" }
+    limitations: ["Table 3 checkmark columns did not survive PDF text extraction, so only numbers stated in prose and in Table 4 rows are used."]
+    applicability: "Evidence that semantic and acoustic objectives conflict inside one RVQ and that one objective metric can mislead."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-016
+    claim: "At kyutai-labs/moshi e6a55d2, loaders.py sets SAMPLE_RATE 24000, FRAME_RATE 12.5, SEANet ratios [8,6,5,4] with dimension 512, quantizer n_q 32 and bins 2048 with dimension 256, and get_mimi(num_codebooks=8) calls set_num_codebooks; MimiModel resamples the encoder latent when frame_rate != encoder_frame_rate; SplitResidualVectorQuantizer(n_q_semantic=1) builds rvq_first (q_dropout=False) and rvq_rest and returns semantic_result.x + acoustic_result.x."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [split_rvq, frame_rate, mimi_source]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT (main, 2026-05-16)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "Moshi Mimi loaders, compression model and split RVQ"
+        repository: "https://github.com/kyutai-labs/moshi"
+        commit: "e6a55d2722a65870ef52a6c9f6ecfc0e90f38362"
+        verification_date: "2026-11-30"
+        file: "moshi/moshi/models/loaders.py; moshi/moshi/models/compression.py; moshi/moshi/quantization/vq.py"
+        symbol: "SAMPLE_RATE; FRAME_RATE; _seanet_kwargs; _quantizer_kwargs; get_mimi; MimiModel.__init__; SplitResidualVectorQuantizer.forward"
+        url: "https://github.com/kyutai-labs/moshi/blob/e6a55d2722a65870ef52a6c9f6ecfc0e90f38362/moshi/moshi/quantization/vq.py"
+    limitations: ["Checkpoint trains 32 codebooks; the served default uses 8. Static reading only."]
+    applicability: "Tracing Mimi's frame rate and codebook count in code."
+    curriculum_usage: { lessons: ["4.1", "4.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-04", "Incident-04.1"] }
+  - id: CLM-017
+    claim: "Mimi's 12.5 Hz follows from 24,000/960 = 25 Hz at the SEANet output and a further 2x downsample (overall stride 1,920 = 80 ms); B = 12.5*8*11 = 1,100 bps because log2 2048 = 11; T = 100 tokens/s, so 10 s is 1,000 tokens versus 6,000 for EnCodec at 6 kbps, and 24 kHz 16-bit PCM (384 kbps) is 349x larger."
+    provenance: DERIVED
+    domain: codec_arithmetic
+    concepts: [frame_rate, bitrate_budget, token_rate, sequence_length]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["Ratios [8,6,5,4] and FRAME_RATE 12.5 from CLM-016; 8 served codebooks of 2048 entries.", "16-bit mono PCM reference."]
+    derivation: "8*6*5*4 = 960; 24000/960 = 25; 25/2 = 12.5; 960*2 = 1920; 1920/24000 = 0.08 s; 12.5*8*11 = 1100; 12.5*8 = 100; 24000*16/1100 = 349.1."
+    limitations: ["Nominal rate; no entropy coding."]
+    applicability: "Sequence-length budgeting for speech LMs."
+    curriculum_usage: { lessons: ["4.1", "4.6", "4.7"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-018
+    claim: "SpeechTokenizer (arXiv comment: ICLR 2024) unifies semantic and acoustic tokens in an RVQ codec by distilling a HuBERT teacher into the first RVQ layer so that later layers carry the residual paralinguistic and acoustic information; X-Codec adds semantic features from a pretrained encoder before RVQ plus a semantic reconstruction loss after it, and reports lower TTS WER than acoustic-only codecs."
+    provenance: VERIFIED_FACT
+    domain: semantic_acoustic_tokens
+    concepts: [semantic_tokens, acoustic_tokens, semantic_distillation]
+    confidence: high
+    currentness_status: "CURRENT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "SpeechTokenizer: Unified Speech Tokenizer for Speech Large Language Models", authors: "Xin Zhang, Dong Zhang, Shimin Li, Yaqian Zhou, Xipeng Qiu", year: "2023", url: "https://arxiv.org/abs/2308.16692", section: "Abstract; Sec. 3 semantic distillation (HuBERT teacher, RVQ first layer)", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "Codec Does Matter: Exploring the Semantic Shortcoming of Codec for Audio Language Model", authors: "Zhen Ye et al.", year: "2024", url: "https://arxiv.org/abs/2408.17175", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["X-Codec read at abstract level only; no numbers imported."]
+    applicability: "Choosing tokens for speech LMs that must keep linguistic content."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-019
+    claim: "Single-codebook speech tokenizers (abstract-level, author-reported): WavTokenizer (arXiv comment: ICLR 2025) represents one second of 24 kHz audio with a single quantizer at 40 or 75 tokens; TaDiCodec reaches 6.25 Hz and 0.0875 kbps with a single-layer codebook for 24 kHz speech using a text-aware diffusion decoder; FocalCodec (arXiv comment: NeurIPS 2025) uses a single binary codebook at 0.16-0.65 kbps; Llasa pairs a single-layer VQ codec with one Transformer."
+    provenance: VERIFIED_FACT
+    domain: codec_frontier
+    concepts: [single_codebook, low_frame_rate, decoder_side_information]
+    confidence: medium
+    currentness_status: "FRONTIER 2024-2025"
+    evidence:
+      - { source_type: paper, tier: 2, title: "WavTokenizer: an Efficient Acoustic Discrete Codec Tokenizer for Audio Language Modeling", authors: "Shengpeng Ji et al.", year: "2024", url: "https://arxiv.org/abs/2408.16532", section: "Abstract (v3)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "TaDiCodec: Text-aware Diffusion Speech Tokenizer for Speech Language Modeling", authors: "Yuancheng Wang et al.", year: "2025", url: "https://arxiv.org/abs/2508.16790", section: "Abstract (v1)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "FocalCodec: Low-Bitrate Speech Coding via Focal Modulation Networks", authors: "Luca Della Libera et al.", year: "2025", url: "https://arxiv.org/abs/2502.04465", section: "Abstract (v2)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "Llasa: Scaling Train-Time and Inference-Time Compute for Llama-based Speech Synthesis", authors: "Zhen Ye et al.", year: "2025", url: "https://arxiv.org/abs/2502.04128", section: "Abstract (v2)", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level; frame rates of Llasa's codec and FocalCodec are not stated in their abstracts and are not quoted.", "TaDiCodec's decoder needs text, so its bitrate is not comparable to text-free codecs."]
+    applicability: "Frontier map for single-codebook and very-low-rate tokenizers."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-020
+    claim: "Low-frame-rate multi-level codecs (abstract-level, author-reported): NVIDIA LFSC uses FSQ at 1.89 kbps and 21.5 frames/s and makes LLM TTS about 3x faster; Stable Codec (Parker et al.) scales a Transformer codec with an FSQ bottleneck to 400 or 700 bps; U-Codec runs at 5 Hz and extends LLM TTS from 3-layer RVQ at 50 Hz to 32-layer RVQ at 5 Hz with about 3x faster inference; FlexiCodec (arXiv comment: ICLR 2026) uses a dynamic frame rate controllable between 3 and 12.5 Hz by merging semantically similar frames."
+    provenance: VERIFIED_FACT
+    domain: codec_frontier
+    concepts: [low_frame_rate, finite_scalar_quantization, dynamic_frame_rate]
+    confidence: medium
+    currentness_status: "FRONTIER 2024-2025"
+    evidence:
+      - { source_type: paper, tier: 2, title: "Low Frame-rate Speech Codec: a Codec Designed for Fast High-quality Speech LLM Training and Inference", authors: "Edresson Casanova et al.", year: "2024", url: "https://arxiv.org/abs/2409.12117", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "Scaling Transformers for Low-Bitrate High-Quality Speech Coding", authors: "Julian D. Parker et al.", year: "2024", url: "https://arxiv.org/abs/2411.19842", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "U-Codec: Ultra Low Frame-rate Neural Speech Codec for Fast High-fidelity Speech Generation", authors: "Xusheng Yang et al.", year: "2025", url: "https://arxiv.org/abs/2510.16718", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "FlexiCodec: A Dynamic Neural Audio Codec for Low Frame Rates", authors: "Jiaqi Li et al.", year: "2025", url: "https://arxiv.org/abs/2510.00981", section: "Abstract (v3)", accessed_at: "2026-11-30" }
+    limitations: ["Speedups are author-reported against their own baselines and hardware."]
+    applicability: "Frontier map for frame-rate reduction."
+    curriculum_usage: { lessons: ["4.5", "4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-021
+    claim: "Gichamba et al. (arXiv comment: accepted at Interspeech 2026) reproduce a quality cliff at 6.25 Hz in DAC-style codecs and attribute it to a fixed training clip duration that gives too few tokens per clip (K = floor(T_clip * f_r); T_clip = 0.38 s following DAC gives K = 19 at 50 Hz and K = 2 at 6.25 Hz); with this corrected, WER degrades smoothly down to 3.1 and 1.6 Hz."
+    provenance: VERIFIED_FACT
+    domain: codec_frontier
+    concepts: [low_frame_rate, training_clip_duration, decoder_context]
+    confidence: medium
+    currentness_status: "FRONTIER 2026"
+    evidence: [{ source_type: paper, tier: 1, title: "Probing Low Frame Rate Degradation in Neural Audio Codecs", authors: "Gichamba et al.", year: "2026", url: "https://arxiv.org/abs/2606.16969", section: "Abstract; Sec. 3 training setup; Sec. 4.5", accessed_at: "2026-11-29" }]
+    limitations: ["One controlled study on LibriSpeech-scale data; author-reported."]
+    applicability: "Interpreting low-frame-rate failures as possible recipe artifacts."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-022
+    claim: "Training-clip context is K = floor(T_clip * r): with T_clip = 0.38 s, K = 32 at 86.13 Hz, 19 at 50 Hz, 4 at 12.5 Hz and 2 at 6.25 Hz; keeping K = 19 at 6.25 Hz needs T_clip >= 3.04 s, an 8x longer crop and a proportionally larger per-example compute cost."
+    provenance: DERIVED
+    domain: codec_arithmetic
+    concepts: [training_clip_duration, frame_rate, decoder_context]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["Random fixed-length crops as in DAC conf (duration 0.38).", "Compute per example scales roughly with samples per crop."]
+    derivation: "floor(0.38*86.1328)=32; floor(0.38*50)=19; floor(0.38*12.5)=4; floor(0.38*6.25)=2; 19/6.25 = 3.04; 3.04/0.38 = 8."
+    limitations: ["Real cost also depends on discriminator and decoder receptive fields."]
+    applicability: "Predicting recipe artifacts when lowering frame rate."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-023
+    claim: "2026 frontier (abstract-level, author-reported): ZipCodec is a streaming speech codec at 6.25 Hz and 0.80 kbps with 160 ms theoretical latency, WavLM distillation, a scalar spherical quantizer and 842M parameters; BiMTokenizer (arXiv comment: EMNLP 2026 Main) is a single-tower codec around 1.1 kbps with Residual Spherical Leech Quantization; ECC (Xu et al.) benchmarks codecs from a rate-distortion view and adds a learned entropy model to scalar quantization, reporting average BD-rate reductions of 39.9% (ViSQOL) and 76.3% (PESQ)."
+    provenance: VERIFIED_FACT
+    domain: codec_frontier
+    concepts: [streaming_codec, lattice_quantization, entropy_coding]
+    confidence: medium
+    currentness_status: "FRONTIER 2026"
+    evidence:
+      - { source_type: paper, tier: 2, title: "ZipCodec: Ultra-Low-Frame-Rate Streaming Speech Coding", authors: "Luca Della Libera et al.", year: "2026", url: "https://arxiv.org/abs/2609.11642", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "BiMTokenizer: Preserving Semantic-Acoustic Balance in Low-Bitrate Speech Tokenization via Bidirectional State-Space Modeling", authors: "Zhang et al.", year: "2026", url: "https://arxiv.org/abs/2609.00562", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "Benchmarking Neural Speech Compression from a Rate-Distortion Perspective", authors: "Xu et al.", year: "2026", url: "https://arxiv.org/abs/2606.11631", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level only; baselines and test sets not read."]
+    applicability: "Frontier map for streaming, quantizer geometry and entropy-constrained coding."
+    curriculum_usage: { lessons: ["4.4", "4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-024
+    claim: "At descript-audio-codec c7cfc5d, CodecMixin.compress encodes long inputs in windows of win_duration (default 1.0 s) with conv padding disabled; open issue #39 reports that concatenated chunk codes differ from whole-sequence codes, repeat about 5 ms of audio per boundary, and cannot be indexed by timestamp*86 Hz. Moshi open issue #407 reports that SeanetResnetBlock.reset_state() does not reset StreamingAdd buffers, breaking multi-call decode_step."
+    provenance: VERIFIED_FACT
+    domain: streaming_inference
+    concepts: [chunked_inference, streaming_state, code_alignment]
+    confidence: medium
+    currentness_status: "PINNED SNAPSHOT; issues open on 2026-11-30"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "DAC chunked compress"
+        repository: "https://github.com/descriptinc/descript-audio-codec"
+        commit: "c7cfc5d2647e26471dc394f95846a0830e7bec34"
+        verification_date: "2026-11-30"
+        file: "dac/model/base.py"
+        symbol: "CodecMixin.compress; CodecMixin.padding"
+        url: "https://github.com/descriptinc/descript-audio-codec/issues/39"
+      - source_type: source_code
+        tier: 1
+        title: "Moshi MLX streaming SEANet state (confirms the issue #407 report at the pinned SHA)"
+        repository: "https://github.com/kyutai-labs/moshi"
+        commit: "e6a55d2722a65870ef52a6c9f6ecfc0e90f38362"
+        verification_date: "2026-11-30"
+        file: "moshi_mlx/moshi_mlx/modules/seanet.py"
+        symbol: "SeanetResnetBlock.reset_state; StreamingAdd.step"
+        url: "https://github.com/kyutai-labs/moshi/issues/407"
+    limitations: ["DAC issue #39 is a user report; maintainers' replies were not read.", "At e6a55d2, SeanetResnetBlock.reset_state in the MLX port resets shortcut and block convs but not streaming_add._lhs/_rhs, which StreamingAdd.step keeps between calls; the PyTorch moshi/moshi/modules/seanet.py was not checked for the same pattern."]
+    applicability: "Chunk and streaming parity checks before training on extracted codes."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Incident-04.1", "Mastery-04"] }
+  - id: CLM-025
+    claim: "Hypothesis: encoding a long file in non-overlapping windows changes code indices mainly within a few frames of each window boundary, and the changed fraction scales with boundaries per second."
+    provenance: HYPOTHESIS
+    domain: streaming_inference
+    concepts: [chunked_inference, code_alignment]
+    confidence: medium
+    currentness_status: "LAB HYPOTHESIS"
+    hypothesis:
+      prediction: "Per-codebook mismatch rate between chunked and whole-file codes is concentrated within +/- receptive-field frames of boundaries and rises roughly linearly with 1/window length."
+      measurement_target: "Index mismatch rate by distance to nearest boundary, per codebook level, for windows 0.5/1/2/5 s; decoded log-mel distance at boundaries."
+      falsifying_observation: "Mismatches are uniform across positions or independent of window length within bootstrap intervals."
+    limitations: ["Depends on codec receptive field and padding mode."]
+    applicability: "Data-extraction QA for codec-LM training sets."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Incident-04.1"] }
+  - id: CLM-026
+    claim: "Hypothesis: in semantically distilled codecs (SpeechTokenizer, Mimi), a linear phone probe on level-1 codes beats probes on any single later level, while removing later levels hurts speaker similarity more than ASR WER."
+    provenance: HYPOTHESIS
+    domain: semantic_acoustic_tokens
+    concepts: [semantic_tokens, acoustic_tokens, layer_probing]
+    confidence: medium
+    currentness_status: "LAB HYPOTHESIS"
+    hypothesis:
+      prediction: "Phone accuracy(level 1) > accuracy(level k) for every k > 1; relative drop in speaker similarity when decoding with level 1 only exceeds relative WER increase."
+      measurement_target: "Per-level linear probe accuracy on aligned phones; WER and speaker-embedding cosine of resynthesis with 1, 2, 4, 8 levels; paired bootstrap intervals."
+      falsifying_observation: "A later level matches or beats level 1 on phone accuracy, or WER degrades proportionally more than speaker similarity."
+    limitations: ["Probe capacity and alignment quality affect results."]
+    applicability: "Validating semantic/acoustic token claims before choosing a tokenizer."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-027
+    claim: "Hypothesis: for an autoregressive codec LM with a fixed per-step model, wall-clock generation time tracks sequential steps (frames, plus delay offsets) rather than total tokens, so a lower frame rate with more levels per frame is faster even at similar tokens per second."
+    provenance: HYPOTHESIS
+    domain: sequence_length
+    concepts: [frame_rate, sequence_length, token_rate]
+    confidence: medium
+    currentness_status: "LAB HYPOTHESIS"
+    hypothesis:
+      prediction: "At similar tokens/s (e.g. 150-160), the 5 Hz x 32 configuration needs about 10x fewer sequential steps than 50 Hz x 3 and shows lower generation latency when the per-frame depth model is small."
+      measurement_target: "Sequential step count, per-step latency, end-to-end real-time factor on fixed hardware and batch size."
+      falsifying_observation: "Latency scales with total tokens rather than steps, or the per-frame depth model cost cancels the step saving."
+    limitations: ["Depends on how levels within a frame are generated (parallel, delayed, or a depth transformer)."]
+    applicability: "Sizing codec choice for latency-bound TTS."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
+  - id: CLM-028
+    claim: "TODO_VERIFY: peer-reviewed venues for SoundStream, EnCodec, FSQ and Codec-SUPERB were not confirmed from primary pages (arXiv cited instead); BiMTokenizer's level split (semantic vs acoustic levels) and the cause of Moshi issue #381 (Mimi losing content above about 5-6 kHz) were not read from primary text; no claim depends on them."
+    provenance: TODO_VERIFY
+    domain: codec_frontier
+    concepts: [venue_verification, open_questions]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Placeholder; must not support any required outcome."]
+    applicability: "Research backlog."
+    curriculum_usage: { lessons: ["4.6", "4.7"], labs: [], assessments: [] }
+  - id: CLM-029
+    claim: "For a codec with frame rate r, Q codebooks of size K, nominal bitrate is B = r*Q*log2 K and token rate is T = r*Q; e.g. EnCodec 24 kHz: 75*8*10 = 6,000 bps and 600 tokens/s; 24 kHz 16-bit PCM is 384 kbps, 64x the 6 kbps stream; plain VQ at 80 bits/frame needs 2^80 (1.2e24) entries while 8 RVQ stages of 1024 store 8,192 vectors."
+    provenance: DERIVED
+    domain: codec_arithmetic
+    concepts: [bitrate_budget, token_rate, residual_vector_quantization]
+    confidence: high
+    currentness_status: "REFERENCE / DERIVED"
+    assumptions: ["Each index is coded with log2 K bits at a fixed rate (no entropy coding).", "All Q codebooks are emitted every frame."]
+    derivation: "Bits per frame = Q*log2 K; multiply by frames/s. 24000*16 = 384000; 384000/6000 = 64; 6000/75 = 80 bits/frame; 2^80 = 1208925819614629174706176; 8*1024 = 8192."
+    limitations: ["Entropy coding (CLM-007) and variable frame rates (CLM-020) break the fixed-rate assumption."]
+    applicability: "Universal token contract arithmetic."
+    curriculum_usage: { lessons: ["4.1", "4.2", "4.3"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-030
+    claim: "Codec-SUPERB proposes evaluating sound codecs on representative downstream applications (content, paralinguistics, speaker, audio information) plus signal-level metrics, with a shared leaderboard, rather than each paper's chosen signal metrics."
+    provenance: VERIFIED_FACT
+    domain: codec_evaluation
+    concepts: [codec_benchmarking, metric_validity]
+    confidence: medium
+    currentness_status: "CURRENT / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 2, title: "Codec-SUPERB: An In-Depth Analysis of Sound Codec Models", authors: "Haibin Wu et al.", year: "2024", url: "https://arxiv.org/abs/2402.13071", section: "Abstract (v3)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level; venue unconfirmed (see CLM-028); no leaderboard numbers imported."]
+    applicability: "Choosing codec evaluation beyond reconstruction metrics."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }

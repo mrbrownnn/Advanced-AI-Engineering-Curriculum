@@ -1,0 +1,437 @@
+module: "05-ctc-transducer-asr"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "First core-format revision of the CTC/transducer ASR module, split from speech-ai/02-speech-to-text. Papers were read in full (Graves 2006, Conformer 2005.08100, TDT 2304.06795, 2610.17782) or by arXiv abstract and metadata (fetched 2026-11-30) as stated per claim. Source files were read at the pinned commits on 2026-11-29/30. Worked numbers are checked by the README python block."
+out_of_scope_candidates:
+  - "Whisper-style encoder-decoder ASR, 30 s windows, long-form and hallucination: Speech Module 06."
+  - "Chunked/streaming inference, lookahead, cache-aware encoders: Speech Module 11."
+  - "WER/CER normalization and confidence intervals: Speech Module 12."
+  - "Search-snippet-only ids not verified and not cited: 2601.18220, 2609.33650, 2305.11571, 2210.16481."
+claims:
+  - id: CLM-001
+    claim: "CTC adds one 'blank' output unit to the softmax, defines the probability of a frame-level path as the product of per-frame outputs under a conditional-independence assumption, maps paths to labellings with a many-to-one function B that removes repeated labels and then blanks (B(a-ab-) = B(-aa--abb) = aab), and defines p(l|x) as the sum over all paths in B^-1(l)."
+    provenance: VERIFIED_FACT
+    domain: ctc_objective
+    concepts: [ctc, blank_token, collapse_function, conditional_independence]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Connectionist Temporal Classification: Labelling Unsegmented Sequence Data with Recurrent Neural Networks", authors: "Alex Graves, Santiago Fernández, Faustino Gomez, Jürgen Schmidhuber", year: "2006", url: "https://www.cs.toronto.edu/~graves/icml_2006.pdf", section: "Section 3.1, Eq. 2-3 (Proc. 23rd ICML, pp. 369-376, doi 10.1145/1143844.1143891)", accessed_at: "2026-11-30" }]
+    limitations: ["The paper's experiment is TIMIT phoneme recognition with BLSTM; modern encoders change the model, not the objective."]
+    applicability: "Any CTC loss, CTC decoder, or CTC-based aligner."
+    curriculum_usage: { lessons: ["5.1"], labs: ["LAB-A"], assessments: ["Mastery-05"] }
+  - id: CLM-002
+    claim: "Graves et al. compute p(l|x) with a forward-backward recursion over a modified label sequence l' of length 2|l|+1 (blanks at both ends and between labels), allowing a skip from s-2 only when l'_s is not blank and differs from l'_{s-2}, and summing the two final states; best-path decoding (argmax per frame, then B) is not guaranteed to find the most probable labelling, and prefix search is exponential in the worst case; trained CTC outputs form spikes separated by strongly predicted blanks (Figure 1), which the paper's prefix-search heuristic exploits. On TIMIT they report label error 31.47% (best path) and 30.51% (prefix search), author-reported."
+    provenance: VERIFIED_FACT
+    domain: ctc_objective
+    concepts: [ctc_forward_backward, extended_label_sequence, best_path_decoding, prefix_search]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Connectionist Temporal Classification: Labelling Unsegmented Sequence Data with Recurrent Neural Networks", authors: "Alex Graves, Santiago Fernández, Faustino Gomez, Jürgen Schmidhuber", year: "2006", url: "https://www.cs.toronto.edu/~graves/icml_2006.pdf", section: "Section 3.2 Eq. 4 and prefix search; Section 4.1 Eq. 5-8 and Figure 3; Section 5, Table 1", accessed_at: "2026-11-30" }]
+    limitations: ["Table 1 numbers are for 2006 BLSTM on TIMIT phonemes and are not a reference for modern ASR."]
+    applicability: "Implementing or debugging CTC loss and CTC decoders."
+    curriculum_usage: { lessons: ["5.1", "5.2"], labs: ["LAB-A"], assessments: ["Mastery-05"] }
+  - id: CLM-003
+    claim: "At pytorch/audio commit efaadd2ab0a31d871c9bb6b05262e302d07d4fe8, torchaudio.functional.forced_align defaults to blank=0, raises ValueError when the targets contain the blank index, documents the input-length requirement L_log_probs >= L_label + N_repeat (\"aabbc\" has 2 repeats), and supports only batch_size==1; merge_tokens removes repeated and blank tokens from a frame-level token sequence and returns token spans."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [forced_alignment, blank_index_convention, ctc_min_length]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (torchaudio in maintenance phase)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "torchaudio forced_align and merge_tokens"
+        repository: "https://github.com/pytorch/audio"
+        commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8"
+        verification_date: "2026-11-30"
+        file: "src/torchaudio/functional/_alignment.py"
+        symbol: "forced_align (L12); merge_tokens (L96)"
+        entry_point: "torchaudio.functional.forced_align(log_probs, targets, input_lengths, target_lengths, blank=0)"
+        execution_path: "forced_align -> argument checks (blank in targets, batch size) -> compiled forced_align kernel; merge_tokens -> TokenSpan list"
+        url: "https://github.com/pytorch/audio/blob/efaadd2ab0a31d871c9bb6b05262e302d07d4fe8/src/torchaudio/functional/_alignment.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading only; the kernel was not run here.", "torchaudio is in maintenance phase; API survival in later releases is not guaranteed."]
+    applicability: "CTC forced alignment and token-span extraction."
+    curriculum_usage: { lessons: ["5.1", "5.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Production-Source-Trace", "Incident-05.1"] }
+  - id: CLM-004
+    claim: "A CTC target of U labels with r adjacent repeats needs at least T_min = U + r encoder frames, and the forward lattice has (2U+1) x T cells; 'hello' needs 6 frames and an 11-state lattice, 550 cells at 50 frames and 275 cells at 25 frames."
+    provenance: DERIVED
+    domain: ctc_objective
+    concepts: [ctc_min_length, extended_label_sequence]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Standard CTC with one blank and the collapse rule of CLM-001.", "Each label must occupy at least one frame and adjacent equal labels must be separated by at least one blank frame."]
+    derivation: "Each of U labels takes >= 1 frame; every adjacent repeat needs one extra blank frame because B merges equal neighbours, so T >= U + r. The extended sequence l' has U labels plus U+1 blanks = 2U+1 states (CLM-002); a dense forward table is (2U+1) x T. hello: U=5, r=1 -> 6; S=11; 11*50=550; 11*25=275."
+    limitations: ["Feasibility is necessary, not sufficient, for a good alignment."]
+    applicability: "Choosing frame rate and token unit; diagnosing infinite CTC loss."
+    curriculum_usage: { lessons: ["5.1", "5.3"], labs: ["LAB-A"], assessments: ["Incident-05.1", "Mastery-05"] }
+  - id: CLM-005
+    claim: "Conformer uses convolutional subsampling from a 10 ms to a 40 ms frame rate (4x) followed by blocks of half-step FFN, multi-head self-attention with relative sinusoidal positional encoding, a convolution module (pointwise conv + GLU, depthwise conv, BatchNorm, Swish, pointwise conv), a second half-step FFN and a final LayerNorm; Table 1 lists S/M/L at 10.3M/30.7M/118.8M parameters, 16/16/17 layers, dims 144/256/512, 4/4/8 heads, kernel 32, with an RNN-T single-LSTM decoder; LibriSpeech test-clean/test-other WER for L is 2.1/4.3 without and 1.9/3.9 with an LM (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: asr_encoder
+    concepts: [conformer, subsampling, frame_rate]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "Conformer: Convolution-augmented Transformer for Speech Recognition", authors: "Anmol Gulati, James Qin, Chung-Cheng Chiu, Niki Parmar, et al.", year: "2020", url: "https://arxiv.org/abs/2005.08100", section: "Figure 1, Eq. 1, Section 2, Section 3.1-3.2, Table 1, Table 2 (Interspeech 2020)", accessed_at: "2026-11-30" }]
+    limitations: ["WER numbers are author-reported on LibriSpeech with the paper's training recipe."]
+    applicability: "Choosing and explaining the encoder behind CTC/RNN-T/TDT heads."
+    curriculum_usage: { lessons: ["5.3"], labs: ["LAB-B"], assessments: ["Mastery-05"] }
+  - id: CLM-006
+    claim: "Fast Conformer redesigns Conformer downsampling and is reported 2.8x faster than Conformer, with limited-context attention plus a global token for long-form audio up to 11 hours (author-reported, ASRU 2023); the NeMo FastConformer hybrid TDT-CTC config at commit 085f576a789000f2d0e4de5a71677080c46979f4 uses 16 kHz audio, 25 ms/10 ms Hann windows, 128 mel features, 17 layers, d_model 512, 8 heads, rel_pos attention, dw_striding subsampling with factor 8, conv kernel 9, tdt_durations [0, 1, 2, 3, 4], loss 'tdt' with sigma 0.02 and omega 0.1, ctc_loss_weight 0.3, and recommends a 1024-piece SentencePiece unigram tokenizer."
+    provenance: VERIFIED_FACT
+    domain: asr_encoder
+    concepts: [fastconformer, subsampling, frame_rate, hybrid_tdt_ctc]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (NeMo snapshot)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Fast Conformer with Linearly Scalable Attention for Efficient Speech Recognition", authors: "Dima Rekesh, Nithin Rao Koluguri, Samuel Kriman, Somshubra Majumdar, et al.", year: "2023", url: "https://arxiv.org/abs/2305.05084", section: "Abstract (ASRU 2023 per arXiv metadata)", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "NeMo FastConformer hybrid TDT-CTC BPE config"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-11-30"
+        file: "examples/asr/conf/fastconformer/hybrid_transducer_ctc/fastconformer_hybrid_tdt_ctc_bpe.yaml"
+        symbol: "model.model_defaults.tdt_durations (L23); model.preprocessor (L69-74); model.encoder (L91-121); aux_ctc.ctc_loss_weight (L200); loss.tdt_kwargs sigma/omega (L222-233)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/examples/asr/conf/fastconformer/hybrid_transducer_ctc/fastconformer_hybrid_tdt_ctc_bpe.yaml"
+        accessed_at: "2026-11-30"
+    limitations: ["Config values are a recipe default, not a measured optimum.", "The Fast Conformer speed figure is from the abstract only."]
+    applicability: "Reproducing a current open CTC/TDT encoder configuration."
+    curriculum_usage: { lessons: ["5.3", "5.5"], labs: ["LAB-B", "LAB-C"], assessments: ["Production-Source-Trace", "Mastery-05"] }
+  - id: CLM-007
+    claim: "With a 10 ms feature hop, 4x subsampling gives 40 ms (25 fps) and 8x gives 80 ms (12.5 fps) encoder frames: 30 s of audio is 3000 feature frames and 375 encoder frames at 8x; 10 s is 250 frames at 4x and 125 at 8x, so full self-attention score work drops 4x, but a character CTC model at 15 chars/s with one repeat fails T >= U + r on 2 s of speech at 80 ms (31 > 25) while 40 ms passes (31 <= 50)."
+    provenance: DERIVED
+    domain: asr_encoder
+    concepts: [frame_rate, subsampling, ctc_min_length]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["10 ms feature hop as in CLM-005 and CLM-006.", "Attention score work scales with T^2 for fixed width.", "15 chars/s is a synthetic fast-speech rate chosen for the example, not a measured statistic."]
+    derivation: "Encoder frame = 10 ms * factor. 30 s / 0.01 = 3000; 3000/8 = 375. 10/0.04 = 250; 10/0.08 = 125; (250/125)^2 = 4. 2 s at 15 chars/s = 30 labels + 1 repeat = 31 frames needed; available 2*12.5 = 25 at 80 ms, 2*25 = 50 at 40 ms."
+    limitations: ["Subword vocabularies lower U and usually remove the infeasibility; this is why 8x models use BPE."]
+    applicability: "Selecting subsampling factor and token unit together."
+    curriculum_usage: { lessons: ["5.3"], labs: ["LAB-B"], assessments: ["Incident-05.1", "Mastery-05"] }
+  - id: CLM-008
+    claim: "In the RNN-T formulation restated by Xu et al., the forward variable obeys alpha(t,u) = alpha(t-1,u) P(blank|t-1,u) + alpha(t,u-1) P(y_u|t,u-1) with alpha(1,0)=1 and P(y|x) = alpha(T,U) P(blank|T,U): a blank advances one frame, a token advances one label without consuming a frame, and every (t,u) node needs its own joint-network output over the vocabulary. RNN-T was introduced by Graves (2012) to model output dependencies that CTC's frame independence lacks."
+    provenance: VERIFIED_FACT
+    domain: transducer
+    concepts: [rnnt, joint_network, transducer_lattice]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Efficient Sequence Transduction by Jointly Predicting Tokens and Durations", authors: "Hainan Xu, Fei Jia, Somshubra Majumdar, He Huang, Shinji Watanabe, Boris Ginsburg", year: "2023", url: "https://arxiv.org/abs/2304.06795", section: "Section 2, Eq. 2 (ICML 2023, PMLR 202)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Sequence Transduction with Recurrent Neural Networks", authors: "Alex Graves", year: "2012", url: "https://arxiv.org/abs/1211.3711", section: "Abstract (ICML 2012 Workshop on Representation Learning per arXiv metadata)", accessed_at: "2026-11-30" }
+    limitations: ["Graves 2012 was checked at abstract level only; the recursion is taken from the TDT paper's restatement."]
+    applicability: "Implementing or reasoning about transducer losses and decoders."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Mastery-05"] }
+  - id: CLM-009
+    claim: "At pytorch/audio commit efaadd2ab0a31d871c9bb6b05262e302d07d4fe8, torchaudio.functional.rnnt_loss takes logits of shape (batch, max seq length, max target length + 1, class), defaults to blank=-1 which is resolved as the last class (blank = logits.shape[-1] + blank), and applies log_softmax internally by default (fused_log_softmax=True)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [rnnt, blank_index_convention, joint_tensor_memory]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (torchaudio in maintenance phase)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "torchaudio rnnt_loss"
+        repository: "https://github.com/pytorch/audio"
+        commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8"
+        verification_date: "2026-11-30"
+        file: "src/torchaudio/functional/functional.py"
+        symbol: "rnnt_loss (L1747); blank resolution (L1787)"
+        url: "https://github.com/pytorch/audio/blob/efaadd2ab0a31d871c9bb6b05262e302d07d4fe8/src/torchaudio/functional/functional.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading only."]
+    applicability: "Shape and blank-index contract when swapping transducer losses."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Incident-05.1", "Production-Source-Trace"] }
+  - id: CLM-010
+    claim: "A dense RNN-T joint output for 10 s at 25 fps (T=250), U=60 tokens (U+1=61) and V=1024 classes in fp32 is 250*61*1024*4 = 62,464,000 bytes per utterance, about 2.0 GB (1,998,848,000 B) for a batch of 32 before gradients, versus 1,024,000 bytes for the CTC output of the same utterance, a factor of U+1 = 61; RNN-T greedy decoding with unlimited symbols per frame calls the joint T + U times (155 for T=125, U=30)."
+    provenance: DERIVED
+    domain: transducer
+    concepts: [joint_tensor_memory, rnnt, transducer_lattice]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Logit tensor shape (B, T, U+1, V) as in CLM-009.", "fp32 storage, no fusion, padding equal to the utterance.", "Greedy decoding emits one blank per frame and one joint call per emitted token."]
+    derivation: "Elements = T*(U+1)*V = 250*61*1024 = 15,616,000; *4 B = 62,464,000 B; *32 = 1,998,848,000 B. CTC: T*V*4 = 1,024,000 B; ratio = 61. Greedy: T blanks + U tokens = 125 + 30 = 155 joint calls."
+    limitations: ["Real memory adds gradients, activations, padding to the batch maximum, and allocator overhead; fused kernels can avoid materialising the full tensor."]
+    applicability: "Sizing transducer training batches and decoders."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Mastery-05"] }
+  - id: CLM-011
+    claim: "Pruned RNN-T first computes a cheap 'simple' loss with a joiner that is linear in encoder and decoder embeddings, uses its gradients to choose pruning bounds, and evaluates the full non-linear joiner only inside those bounds. At k2 commit 527bfa80d45e3eba7f14d8e98d8d6474b6854c62, get_rnnt_prune_ranges(px_grad, py_grad, boundary, s_range) returns a (B, T, s_range) tensor of kept symbol indices that is monotonic in t, and rnnt_loss_pruned consumes those ranges; at icefall commit 380850824ac01049cedcc6cd667fdbc6fd372496 the zipformer recipe calls rnnt_loss_smoothed -> get_rnnt_prune_ranges -> do_rnnt_pruning -> rnnt_loss_pruned with --prune-range default 5, --lm-scale 0.25, --am-scale 0.0, and --simple-loss-scale 0.5 reached after a warm-up that starts the simple-loss scale at 1.0 and the pruned-loss scale at 0.1."
+    provenance: VERIFIED_FACT
+    domain: transducer
+    concepts: [pruned_rnnt, joint_tensor_memory, s_range]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (k2/icefall) / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Pruned RNN-T for fast, memory-efficient ASR training", authors: "Fangjun Kuang, Liyong Guo, Wei Kang, Long Lin, et al.", year: "2022", url: "https://arxiv.org/abs/2206.13236", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "k2 pruned RNN-T loss"
+        repository: "https://github.com/k2-fsa/k2"
+        commit: "527bfa80d45e3eba7f14d8e98d8d6474b6854c62"
+        verification_date: "2026-11-30"
+        file: "k2/python/k2/rnnt_loss.py"
+        symbol: "rnnt_loss_simple (L228); get_rnnt_prune_ranges (L636); rnnt_loss_pruned (L1351)"
+        url: "https://github.com/k2-fsa/k2/blob/527bfa80d45e3eba7f14d8e98d8d6474b6854c62/k2/python/k2/rnnt_loss.py"
+        accessed_at: "2026-11-30"
+      - source_type: source_code
+        tier: 1
+        title: "icefall LibriSpeech zipformer transducer recipe"
+        repository: "https://github.com/k2-fsa/icefall"
+        commit: "380850824ac01049cedcc6cd667fdbc6fd372496"
+        verification_date: "2026-11-30"
+        file: "egs/librispeech/ASR/zipformer/model.py; egs/librispeech/ASR/zipformer/train.py"
+        symbol: "AsrModel.forward_transducer (model.py L249-356); --prune-range/--lm-scale/--am-scale/--simple-loss-scale (train.py L425-457); loss warm-up (train.py L954-967)"
+        url: "https://github.com/k2-fsa/icefall/blob/380850824ac01049cedcc6cd667fdbc6fd372496/egs/librispeech/ASR/zipformer/model.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading; the recipe was not run.", "The paper was checked at abstract level; section pointers were not read."]
+    applicability: "Training transducers with large vocabularies or long utterances."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Mastery-05"] }
+  - id: CLM-012
+    claim: "With s_range = 5 the pruned joint output for T=250, V=1024 in fp32 is 250*5*1024*4 = 5,120,000 bytes, 61/5 = 12.2x smaller than the dense U+1=61 tensor of CLM-010."
+    provenance: DERIVED
+    domain: transducer
+    concepts: [pruned_rnnt, s_range, joint_tensor_memory]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Pruned logits have shape (B, T, s_range, V) as in the icefall comment in CLM-011.", "s_range = 5 is the icefall default; other recipes may differ."]
+    derivation: "250*5*1024*4 = 5,120,000 B; 62,464,000/5,120,000 = 12.2 = 61/5."
+    limitations: ["Excludes the simple-loss tensors and gradients; too small an s_range can cut the true alignment."]
+    applicability: "Estimating memory for pruned transducer training."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Mastery-05"] }
+  - id: CLM-013
+    claim: "TDT (Token-and-Duration Transducer) factorises the joint output as P(v,d|t,u) = P_T(v|t,u) P_D(d|t,u) with two independently normalised heads, generalises the RNN-T recursion to alpha(t,u) = sum over d in D minus {0} of alpha(t-d,u) P(blank,d|t-d,u) + sum over d in D of alpha(t-d,u-1) P(y_u,d|t-d,u-1) with P = alpha(T+1,U), disallows blank with duration 0, and advances t by the predicted duration at inference. The paper's example joint output is 1024 (vocabulary including blank) + 5 durations {0..4} = 1029 logits; it trains with logit under-normalisation (sigma 0.05 for ASR) and reports LibriSpeech test-clean WER/time RNNT 2.14/256 s vs TDT 0-4 2.17/129 s (1.98X) and TDT 0-8 2.11/117 s (2.19X), plus 59.95% vs 5.78% WER on a repeated-digits test (RNNT-LSTM vs TDT 0-8), all author-reported. It also reports an audio-to-text ratio of about 5.5:1 on LibriSpeech test-other at 40 ms frames, and its batched inference advances all utterances by the minimum predicted duration in the batch."
+    provenance: VERIFIED_FACT
+    domain: transducer
+    concepts: [tdt, duration_head, frame_skipping, under_normalization]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (NeMo Parakeet-TDT family) / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Efficient Sequence Transduction by Jointly Predicting Tokens and Durations", authors: "Hainan Xu, Fei Jia, Somshubra Majumdar, He Huang, Shinji Watanabe, Boris Ginsburg", year: "2023", url: "https://arxiv.org/abs/2304.06795", section: "Section 3 Eq. 5-7 and footnotes 3-4; Section 3.3 (under-normalisation); Algorithm 2; Section 4 Table 1; Section 5.1-5.2; Table 8 (ICML 2023, PMLR 202)", accessed_at: "2026-11-30" }]
+    limitations: ["Speed-ups are wall-clock on the paper's hardware, batch and model; TDT beam search was future work in the paper."]
+    applicability: "Choosing transducer variants where decoding throughput matters."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-014
+    claim: "At NeMo commit 085f576a789000f2d0e4de5a71677080c46979f4, GreedyBatchedTDTLabelLoopingComputer (tdt_label_looping.py L199) reads token scores as logits[:, :-num_durations] and duration scores from the last num_durations columns, forces a blank with predicted duration 0 to duration 1 (masked_fill_ with logical_and(durations == 0, blank_mask), L1253/L1359), and advances time with time_indices.add_(durations * active_mask) (L1275); its docstring example duration list is [0, 1, 2, 4, 8]."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [tdt, duration_head, frame_skipping]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "NeMo TDT greedy label-looping decoder"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-11-30"
+        file: "nemo/collections/asr/parts/submodules/transducer_decoding/tdt_label_looping.py"
+        symbol: "GreedyBatchedTDTLabelLoopingComputer (L199); logits[:, :-num_durations] (L449); durations masked_fill_ (L1253, L1359); time_indices.add_ (L1275)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/nemo/collections/asr/parts/submodules/transducer_decoding/tdt_label_looping.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading of the batched greedy path; beam decoders were not read."]
+    applicability: "Tracing TDT inference and its frame-advance rule."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-015
+    claim: "In a synthetic 10-frame TDT trace emitting (blank,2), (h,1), (i,0), (blank,4), (blank,4) the decoder makes 5 joint calls to output 'hi', versus T + U = 12 for RNN-T greedy (2.4x fewer calls); for T=125 frames, U=30 tokens and max duration 4, TDT needs at least max(U, ceil(T/4)) = 32 joint calls, bounding the joint-call reduction against RNN-T's 155 at 4.84x."
+    provenance: DERIVED
+    domain: transducer
+    concepts: [tdt, frame_skipping, duration_head]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["One joint call per decoder step; tokens may carry duration 0; blank duration >= 1 (CLM-013, CLM-014).", "Durations bounded by 4 as in CLM-006."]
+    derivation: "Trace: t = 0 -> 2 -> 3 -> 3 -> 7 -> 11 >= 10; 5 calls. Each token needs a call (>= U) and each call advances at most 4 frames (>= ceil(T/4)); 155/32 = 4.84."
+    limitations: ["Joint-call counts ignore encoder time, which is unchanged; wall-clock speed-up is therefore lower."]
+    applicability: "Predicting decoder speed-up before measuring it."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-016
+    claim: "Multi-blank RNN-T adds 'big blank' symbols that consume two or more input frames when emitted, trains them with logit under-normalisation, and reports relative inference speed-ups of over +90% (English LibriSpeech) and +139% (German MLS), author-reported (ICASSP 2023)."
+    provenance: VERIFIED_FACT
+    domain: transducer
+    concepts: [multi_blank, frame_skipping, under_normalization]
+    confidence: high
+    currentness_status: "REFERENCE / SUPERSEDED BY TDT IN NeMo DEFAULTS"
+    evidence: [{ source_type: paper, tier: 1, title: "Multi-blank Transducers for Speech Recognition", authors: "Hainan Xu, Fei Jia, Somshubra Majumdar, Shinji Watanabe, et al.", year: "2022", url: "https://arxiv.org/abs/2211.03541", section: "Abstract (ICASSP 2023 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check only."]
+    applicability: "Background for frame-skipping transducers."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-017
+    claim: "Shallow fusion is log-linear interpolation with a separately trained language model at each step of beam search; Kannan et al. report a 9.1% relative WER reduction on Google Voice Search for an attention-based model with a neural wordpiece LM (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: lm_fusion
+    concepts: [shallow_fusion, beam_search, external_lm]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "An analysis of incorporating an external language model into a sequence-to-sequence model", authors: "Anjuli Kannan, Yonghui Wu, Patrick Nguyen, Tara N. Sainath, et al.", year: "2017", url: "https://arxiv.org/abs/1712.01996", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Result is for an AED model on one production task; transfer to CTC/transducer is an assumption to test."]
+    applicability: "Adding text-only domain knowledge at decode time."
+    curriculum_usage: { lessons: ["5.2", "5.6"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-018
+    claim: "Internal LM estimation (ILME) estimates the E2E model's implicit internal-LM score by removing its acoustic components and subtracts it during shallow fusion, without extra training; with 30K-hour RNN-T and AED models it reports up to 15.5% (out-of-domain LibriSpeech) and 6.8% (in-domain) relative WER reductions over shallow fusion, author-reported (SLT 2021)."
+    provenance: VERIFIED_FACT
+    domain: lm_fusion
+    concepts: [ilme, internal_lm, shallow_fusion]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Internal Language Model Estimation for Domain-Adaptive End-to-End Speech Recognition", authors: "Zhong Meng, Sarangarajan Parthasarathy, Eric Sun, Yashesh Gaur, et al.", year: "2020", url: "https://arxiv.org/abs/2011.01991", section: "Abstract (SLT 2021 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check; the approximation of the internal LM is model-specific."]
+    applicability: "Domain-shifted transducer decoding with an external LM."
+    curriculum_usage: { lessons: ["5.6"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-019
+    claim: "At NeMo commit 085f576a789000f2d0e4de5a71677080c46979f4, BeamCTCInfer passes ngram_lm_alpha as the n-gram LM weight and beam_beta as the word-insertion weight to its KenLM-backed decoders (alpha/beta for the default and pyctcdecode paths, lm_weight/word_score for flashlight), BeamBatchedCTCInfer documents them as 'the language model weight' and 'the word insertion weight', and BeamCTCInferConfig defaults are beam_beta 1.0 and ngram_lm_alpha 1.0; blank_index can be 0 or len(vocabulary)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [ctc_beam_search, external_lm, word_insertion_bonus, blank_index_convention]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "NeMo CTC beam decoding"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-11-30"
+        file: "nemo/collections/asr/parts/submodules/ctc_beam_decoding.py"
+        symbol: "BeamCTCInfer (L209); default_beam_search alpha/beta (L375-376); flashlight lm_weight/word_score (L564-565); BeamBatchedCTCInfer docstring (L844-845); BeamCTCInferConfig (L983-998)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/nemo/collections/asr/parts/submodules/ctc_beam_decoding.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading; the KenLM scoring internals were not read, so the exact per-word form of beta is taken from the parameter description."]
+    applicability: "Configuring and debugging CTC + n-gram decoding."
+    curriculum_usage: { lessons: ["5.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-020
+    claim: "Under the fused score log p_ctc + alpha log p_LM + beta |W| with alpha 0.5, hypothesis A (log p_ctc -4.0, log p_LM -6.0, 2 words) scores -7.0 and beats B (-3.6, -9.5, 4 words, -8.35) at beta 0, but at beta 1.0 B wins (-4.35 vs -5.0): the word bonus alone flips a decision toward the hypothesis with more words."
+    provenance: DERIVED
+    domain: lm_fusion
+    concepts: [ctc_beam_search, word_insertion_bonus, external_lm]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Log-linear fusion as in CLM-017 with weights named as in CLM-019.", "All scores are synthetic."]
+    derivation: "A: -4 + 0.5*(-6) + beta*2; B: -3.6 + 0.5*(-9.5) + beta*4. beta=0: -7.0 vs -8.35. beta=1: -5.0 vs -4.35."
+    limitations: ["Real decoders apply LM scores incrementally inside a pruned beam."]
+    applicability: "Explaining why alpha and beta must be tuned jointly on dev data."
+    curriculum_usage: { lessons: ["5.2", "5.6"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-021
+    claim: "At NeMo commit 085f576a789000f2d0e4de5a71677080c46979f4, GreedyCTCInfer._greedy_decode_logprobs takes the per-frame argmax, marks non_blank_ids = prediction_labels != blank_id, and sets hypothesis.timestamp to the frame indices of non-blank argmax frames (L357), i.e. greedy CTC timestamps are spike positions, not word boundaries."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [word_timestamps, ctc_spikes, best_path_decoding]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "NeMo greedy CTC decoding"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-11-30"
+        file: "nemo/collections/asr/parts/submodules/ctc_greedy_decoding.py"
+        symbol: "GreedyCTCInfer._greedy_decode_logprobs (L335); hypothesis.timestamp (L357)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/nemo/collections/asr/parts/submodules/ctc_greedy_decoding.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Where NeMo converts frame indices to word offsets downstream was not read."]
+    applicability: "Interpreting timestamps from greedy CTC output."
+    curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1", "Production-Source-Trace"] }
+  - id: CLM-022
+    claim: "Zolkepli (2026) reports that on 11,025 clean TIMIT test words, MMS-300M forced paths place a median 67% of the frames inside a human-labelled word on blank, and the first character frame falls a median 33 ms after the human word start (IQR 10-53 ms); on clean TIMIT the word-boundary MAE is 19.1 ms for MFA, 37.5 ms for the torchaudio MMS procedure, 46.8 ms for ctc-forced-aligner defaults, 29.2 ms for ctc-forced-aligner span edges, and 46.9 ms for WhisperX, all author-reported."
+    provenance: VERIFIED_FACT
+    domain: word_timestamps
+    concepts: [word_timestamps, ctc_spikes, forced_alignment, peaky_ctc]
+    confidence: medium
+    currentness_status: "FRONTIER (2026 preprint)"
+    evidence: [{ source_type: paper, tier: 2, title: "CTC forced-alignment timing study (arXiv 2610.17782 v2; exact title TODO_VERIFY)", authors: "Husein Zolkepli", year: "2026", url: "https://arxiv.org/abs/2610.17782", section: "Section 2.3; Table 4", accessed_at: "2026-11-30" }]
+    limitations: ["Single-author preprint without venue; one corpus (TIMIT) and one acoustic model family.", "Title paraphrased from the PDF; check exact title before quoting."]
+    applicability: "Setting expectations for CTC word timestamps."
+    curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1"] }
+  - id: CLM-023
+    claim: "Huang et al. train CTC with label priors so that paths with fewer blanks are boosted, producing less peaky posteriors and better token offsets; they report 12-40% improvement in phoneme and word boundary errors on Buckeye and TIMIT over standard CTC and a heuristic offset method, similar to MFA on Buckeye but behind MFA on TIMIT, author-reported (ICASSP 2024)."
+    provenance: VERIFIED_FACT
+    domain: word_timestamps
+    concepts: [peaky_ctc, forced_alignment, label_priors]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Less Peaky and More Accurate CTC Forced Alignment by Label Priors", authors: "Ruizhe Huang, Xiaohui Zhang, Zhaoheng Ni, Li Sun, et al.", year: "2024", url: "https://arxiv.org/abs/2406.02560", section: "Abstract (ICASSP 2024 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check."]
+    applicability: "Training aligners whose spans, not only spikes, must be accurate."
+    curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: [] }
+  - id: CLM-024
+    claim: "The Open ASR Leaderboard compares 86 open and proprietary systems on 12 datasets with standardised WER and inverse real-time factor (RTFx) and observes that Conformer encoders with transformer decoders achieve the best average WER while CTC and TDT decoders offer superior RTFx, making them better suited to long-form and batched processing (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: asr_benchmarking
+    concepts: [rtfx, decoder_choice, tdt, ctc]
+    confidence: medium
+    currentness_status: "FRONTIER / CURRENT SNAPSHOT"
+    evidence: [{ source_type: paper, tier: 1, title: "Open ASR Leaderboard (arXiv 2510.06961; full title TODO_VERIFY)", authors: "Vaibhav Srivastav, Steven Zheng, Eric Bezzam, Eustache Le Bihan, et al.", year: "2025", url: "https://arxiv.org/abs/2510.06961", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Leaderboard rows change over time; RTFx depends on hardware and batch."]
+    applicability: "Choosing CTC/TDT versus AED for throughput-bound services."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-025
+    claim: "The Canary-1B-v2 report (FastConformer encoder, Transformer decoder, 25 mainly European languages, 1.7M hours) obtains timestamps with the NeMo Forced Aligner using an auxiliary CTC model, and releases Parakeet-TDT-0.6B-v3, a 600M-parameter multilingual TDT model for the same 25 languages (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: asr_models
+    concepts: [tdt, fastconformer, forced_alignment]
+    confidence: medium
+    currentness_status: "FRONTIER / CURRENT DEFAULT CANDIDATE"
+    evidence: [{ source_type: paper, tier: 1, title: "Canary-1B-v2 and Parakeet-TDT-0.6B-v3 report (arXiv 2509.14128; exact title TODO_VERIFY)", authors: "Monica Sekoyan, Nithin Rao Koluguri, Nune Tadevosyan, Piotr Zelasko, et al.", year: "2025", url: "https://arxiv.org/abs/2509.14128", section: "Abstract (mini version submitted to ICASSP 2026 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check; no WER numbers imported."]
+    applicability: "Current open TDT checkpoints and a production pattern of CTC-based timestamps beside an AED model."
+    curriculum_usage: { lessons: ["5.5", "5.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-026
+    claim: "Pruned CTC restricts alignment computation to the union of target tokens and blank while keeping full-vocabulary normalisation, which the authors prove equals full-vocabulary CTC in loss and gradients; with a Zipformer-M encoder and a 180K vocabulary they report 5.1x lower full-step memory at 17% step-time overhead (author-reported, 2026 preprint)."
+    provenance: VERIFIED_FACT
+    domain: ctc_objective
+    concepts: [pruned_ctc, ctc, large_vocabulary]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Pruned CTC (arXiv 2609.33645 v2)", authors: "Yifan Yang, Xiaoyu Yang, Zengrui Jin, Xian Shi, et al.", year: "2026", url: "https://arxiv.org/abs/2609.33645", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check; title shortened; confirm full title before quoting."]
+    applicability: "CTC heads on LLM-sized vocabularies."
+    curriculum_usage: { lessons: ["5.1"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-027
+    claim: "Flash RNN-T fuses the joint and loss with specialised kernels and optional tiled recomputation; on H100 the untiled version reports 24-39% higher throughput with 26-56% less memory than the fastest baseline on medium and long workloads, and tiling uses ninefold less memory at 16% lower throughput on the medium workload (author-reported, 2026 preprint)."
+    provenance: VERIFIED_FACT
+    domain: transducer
+    concepts: [joint_tensor_memory, rnnt, fused_kernels]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Flash RNN-T (arXiv 2610.23409 v1)", authors: "Mahmoud Ashraf", year: "2026", url: "https://arxiv.org/abs/2610.23409", section: "Abstract (to be submitted to Interspeech 2027 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Single-author preprint, abstract-level check; baselines are each implementation's lowest-memory configuration reaching 95% of its peak throughput."]
+    applicability: "Transducer training memory/throughput planning."
+    curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-028
+    claim: "On a fixed encoder and test set, the end-to-end decoding speed-up of TDT over RNN-T greedy is smaller than its joint-call reduction and shrinks as the encoder's share of compute grows or as the frames-per-token ratio T/U falls."
+    provenance: HYPOTHESIS
+    domain: transducer
+    concepts: [tdt, frame_skipping, rtfx]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Joint calls drop roughly with mean emitted duration, but wall-clock RTFx improves less, and slices with high token rate (low T/U) gain least."
+      measurement_target: "Per-utterance T, U, joint calls, decoder time, encoder time, RTFx and WER for RNN-T and TDT heads on the same encoder, binned by T/U, with batch size and hardware fixed."
+      falsifying_observation: "End-to-end speed-up equals the joint-call reduction within uncertainty, or does not vary with T/U or encoder share."
+    limitations: ["Requires comparable RNN-T and TDT checkpoints; a hybrid model can supply both heads only if trained so."]
+    applicability: "Predicting production gains from switching transducer heads."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
+  - id: CLM-029
+    claim: "Word start times read from CTC spikes (first non-blank frame) are biased late against a reference alignment, and taking span edges from a forced alignment reduces but does not remove the bias on a fixed model and corpus."
+    provenance: HYPOTHESIS
+    domain: word_timestamps
+    concepts: [word_timestamps, ctc_spikes, forced_alignment]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Median signed start error of spike timestamps is positive and larger than the frame quantisation (half a frame); forced-alignment span edges lower MAE."
+      measurement_target: "Signed start/end error and MAE per word against a reference alignment, for spike and span-edge methods, at fixed frame rate and model, with bootstrap intervals."
+      falsifying_observation: "Median signed start error is within half a frame of zero for spike timestamps, or span edges do not reduce MAE."
+    limitations: ["Reference alignments carry their own labelling convention and error."]
+    applicability: "Subtitle, redaction, and search-highlight features that use word times."
+    curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1"] }
+  - id: CLM-030
+    claim: "TODO_VERIFY: whether NeMo's TDT joint output for a 1024-piece tokenizer is 1024 + 1 (blank appended) + 5 = 1030 logits, rather than the TDT paper's 1029 where the 1024 already includes blank, was not confirmed from NeMo's RNNTJoint source (fetch failed 2026-11-30)."
+    provenance: TODO_VERIFY
+    domain: runtime_implementation
+    concepts: [tdt, blank_index_convention]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Must not be used as a fact; read nemo/collections/asr/modules/rnnt.py at the pinned commit to resolve."]
+    applicability: "Shape checks when loading NeMo TDT checkpoints."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: [] }

@@ -11,6 +11,7 @@ technical correctness.
 Usage:
     python tools/validate_curriculum.py            # all modules with a registry and lessons
     python tools/validate_curriculum.py 04 19      # selected module number prefixes
+    python tools/validate_curriculum.py --root ../speech-ai   # a satellite track laid out the same way
 """
 import io
 import os
@@ -21,6 +22,8 @@ import jsonschema
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Directory holding NN-module/ folders and research-registry/; --root points it at a satellite track.
+MODULE_ROOT = ROOT
 FIXTURES = os.path.join(ROOT, "tools", "fixtures")
 BASELINE = "04-serving-scheduling-capacity"
 PROVENANCE_LABEL = {"VERIFIED_FACT": "O", "DERIVED": "D", "HYPOTHESIS": "H"}
@@ -62,9 +65,9 @@ def effort_errors(readme):
 
 def check_module(mod):
     errs = []
-    reg = load(os.path.join(ROOT, "research-registry", f"{mod}.yaml"))
-    km = load(os.path.join(ROOT, mod, "KNOWLEDGE_MODEL.yaml"))
-    readme = load(os.path.join(ROOT, mod, "README.md"))
+    reg = load(os.path.join(MODULE_ROOT, "research-registry", f"{mod}.yaml"))
+    km = load(os.path.join(MODULE_ROOT, mod, "KNOWLEDGE_MODEL.yaml"))
+    readme = load(os.path.join(MODULE_ROOT, mod, "README.md"))
     baseline = load(os.path.join(ROOT, BASELINE, "README.md"))
 
     errs += [f"registry schema {e}" for e in schema_errors(reg, EVIDENCE_SCHEMA)]
@@ -141,7 +144,7 @@ def check_module(mod):
 
 def lab_errors(mod, labs):
     """Lab scaffolding contract from LABS.md; only for modules that have a labs/ directory."""
-    lab_root = os.path.join(ROOT, mod, "labs")
+    lab_root = os.path.join(MODULE_ROOT, mod, "labs")
     if not os.path.isdir(lab_root):
         return []
     errs = []
@@ -168,7 +171,7 @@ def lab_errors(mod, labs):
             errs.append(f"{dirs[lab]}/README.md has no '**Hardware**: CPU|COLAB|TRACE' line")
         elif tag and tag.group(1) == "COLAB" and not os.path.exists(os.path.join(path, "colab.ipynb")):
             errs.append(f"{dirs[lab]} is tagged COLAB but has no colab.ipynb")
-        solution = os.path.join(ROOT, "labs-solutions", mod, dirs[lab])
+        solution = os.path.join(MODULE_ROOT, "labs-solutions", mod, dirs[lab])
         if not os.path.isdir(solution):
             errs.append(f"{dirs[lab]} has no labs-solutions/{mod}/{dirs[lab]}")
         elif not os.path.exists(os.path.join(solution, "BREAK_KEY.md")):
@@ -193,19 +196,25 @@ def check_fixtures():
 
 def modules(prefixes):
     found = []
-    for d in sorted(os.listdir(ROOT)):
+    for d in sorted(os.listdir(MODULE_ROOT)):
         if not re.match(r"\d\d-", d) or (prefixes and d[:2] not in prefixes):
             continue
-        has_registry = os.path.exists(os.path.join(ROOT, "research-registry", f"{d}.yaml"))
-        readme = os.path.join(ROOT, d, "README.md")
+        has_registry = os.path.exists(os.path.join(MODULE_ROOT, "research-registry", f"{d}.yaml"))
+        readme = os.path.join(MODULE_ROOT, d, "README.md")
         if has_registry and os.path.exists(readme) and "### Lesson" in load(readme):
             found.append(d)
     return found
 
 
 def main():
+    global MODULE_ROOT
+    args = sys.argv[1:]
+    if "--root" in args:
+        i = args.index("--root")
+        MODULE_ROOT = os.path.abspath(args[i + 1])
+        del args[i:i + 2]
     failures = 0
-    for mod in modules(set(sys.argv[1:])):
+    for mod in modules(set(args)):
         errs, warnings, stats = check_module(mod)
         print(f"{'FAIL' if errs else 'ok  '} {mod}: {stats}")
         for e in errs:

@@ -1,0 +1,223 @@
+module: "07-vad-diarization"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "vad"
+  - "frame_energy"
+  - "hysteresis"
+  - "duration_smoothing"
+  - "neural_vad"
+  - "native_window"
+  - "detection_metrics"
+  - "annotation_convention"
+  - "speaker_embedding"
+  - "x_vector"
+  - "statistics_pooling"
+  - "ecapa_tdnn"
+  - "aam_softmax"
+  - "cosine_scoring"
+  - "ahc_clustering"
+  - "vbx"
+  - "speaker_count_estimation"
+  - "eend"
+  - "permutation_invariant_training"
+  - "powerset_encoding"
+  - "local_segmentation"
+  - "arrival_time_sorting"
+  - "streaming_diarization"
+  - "hybrid_diarization_pipeline"
+  - "version_pinning"
+  - "der"
+  - "jer"
+  - "scoring_collar"
+  - "overlap_scoring"
+
+prerequisite_concepts:
+  - "framing_and_hop"
+  - "log_mel_and_mfcc"
+  - "ssl_speech_representations"
+  - "unit_vector_geometry"
+  - "binary_cross_entropy"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "vad"
+  - "hysteresis"
+  - "duration_smoothing"
+  - "native_window"
+  - "speaker_embedding"
+  - "x_vector"
+  - "ecapa_tdnn"
+  - "aam_softmax"
+  - "ahc_clustering"
+  - "vbx"
+  - "eend"
+  - "permutation_invariant_training"
+  - "powerset_encoding"
+  - "arrival_time_sorting"
+  - "streaming_diarization"
+  - "hybrid_diarization_pipeline"
+  - "der"
+  - "jer"
+  - "scoring_collar"
+
+concept_dependencies:
+  - { concept: "frame_energy", depends_on: ["framing_and_hop"] }
+  - { concept: "vad", depends_on: ["frame_energy", "hysteresis", "duration_smoothing"] }
+  - { concept: "neural_vad", depends_on: ["vad", "native_window"] }
+  - { concept: "detection_metrics", depends_on: ["vad", "annotation_convention"] }
+  - { concept: "x_vector", depends_on: ["log_mel_and_mfcc", "statistics_pooling"] }
+  - { concept: "ecapa_tdnn", depends_on: ["log_mel_and_mfcc", "statistics_pooling", "aam_softmax"] }
+  - { concept: "speaker_embedding", depends_on: ["x_vector", "ecapa_tdnn"] }
+  - { concept: "cosine_scoring", depends_on: ["aam_softmax", "unit_vector_geometry"] }
+  - { concept: "ahc_clustering", depends_on: ["speaker_embedding", "cosine_scoring"] }
+  - { concept: "vbx", depends_on: ["ahc_clustering", "speaker_count_estimation"] }
+  - { concept: "eend", depends_on: ["permutation_invariant_training", "binary_cross_entropy"] }
+  - { concept: "powerset_encoding", depends_on: ["eend"] }
+  - { concept: "local_segmentation", depends_on: ["powerset_encoding", "eend"] }
+  - { concept: "arrival_time_sorting", depends_on: ["permutation_invariant_training"] }
+  - { concept: "streaming_diarization", depends_on: ["arrival_time_sorting", "speaker_embedding"] }
+  - { concept: "hybrid_diarization_pipeline", depends_on: ["local_segmentation", "speaker_embedding", "vbx", "version_pinning", "ssl_speech_representations"] }
+  - { concept: "der", depends_on: ["overlap_scoring", "scoring_collar", "experimental_units"] }
+  - { concept: "jer", depends_on: ["der"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A VAD scores frames (energy or neural probability) and a separate state machine with hysteresis, minimum silence, minimum speech, and padding turns scores into segments; scoring and segment rules fail separately."
+    evidence_ids: ["CLM-002", "CLM-003"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Neural VAD quality depends on native input window, noise family, speech prior, and annotation convention of references; threshold-free metrics and stated priors are required for comparisons."
+    evidence_ids: ["CLM-004", "CLM-006", "CLM-017"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Speaker embeddings pool frame-level TDNN features into a fixed vector trained with angular-margin softmax; cosine is the matching test score and short or overlapped segments degrade it."
+    evidence_ids: ["CLM-007", "CLM-008"]
+    derived_from: []
+  - id: "MECH-04"
+    description: "Clustering links embeddings into global speakers by a distance threshold on unit-normalized vectors (AHC) optionally refined by VBx; threshold and count constraints control over- and under-clustering, which appear as confusion."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "EEND and local segmentation output per-frame speaker activity for a fixed number of slots trained with permutation-invariant, powerset, or arrival-time-sorted objectives; overlap is native but slot count and m cap what can be represented."
+    evidence_ids: ["CLM-001", "CLM-013", "CLM-014", "CLM-016", "CLM-020"]
+    derived_from: []
+  - id: "MECH-06"
+    description: "Hybrid pipelines slide a local segmentation model over overlapping chunks, embed each (chunk, local speaker), cluster globally, count instantaneous speakers, and reconstruct the timeline; library version and checkpoint jointly define behavior."
+    evidence_ids: ["CLM-001", "CLM-012", "CLM-018", "CLM-022"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "MECH-07"
+    description: "Diarization scoring maps system to reference speakers, then counts miss, false alarm, and confusion speaker-time (DER) or per-speaker Jaccard error (JER) over a UEM after collar and optional overlap removal."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-027"]
+    derived_from: []
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Frame energy 10log10 mean square; 0 dB SNR gives about 3 dB separation; duration rules quantize to ceil/floor frame counts (4 frames for 100 ms silence, 8 frames for 250 ms speech at 512-sample hops)."
+    evidence_ids: ["CLM-003"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "All-speech detector F1 = 2pi/(1+pi); pi = F1/(2-F1); 0.854 implies pi about 0.745."
+    evidence_ids: ["CLM-005"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "AAM-softmax logit s cos(theta_y + m) for the target; x-vector context 5->9->15 frames and pooling 1500->3000."
+    evidence_ids: ["CLM-009", "CLM-007"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Unit-norm d^2 = 2 - 2cos; threshold 0.6 equals cosine 0.82; centroid linkage shrinks means so the identity is approximate after merges."
+    evidence_ids: ["CLM-010"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "PIT = min over K! permutations of mean BCE; powerset size sum_{j<=m} C(K,j); miss floor for frames with more than m speakers."
+    evidence_ids: ["CLM-015"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "N_chunks = floor((T-D)/(sD)) + 1, coverage 1/s, embedding passes <= N_chunks*K_max."
+    evidence_ids: ["CLM-019"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-07"
+    description: "DER speaker-count decomposition; JER per-speaker mean; collar budget c*B (centered total width) versus 2c*B (per side)."
+    evidence_ids: ["CLM-023", "CLM-026"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Silero get_speech_timestamps / get_speech_timestamps_from_probs state machine at pin 446da2ad (threshold 0.5, neg_threshold max(thr-0.15,0.01), 250/100/30 ms, 512-sample frames)."
+    evidence_ids: ["CLM-002"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "SpeechBrain ECAPA_TDNN defaults at pin c672b660 and pyannote 3.1.1 use of a SpeechBrain ECAPA checkpoint."
+    evidence_ids: ["CLM-008", "CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "pyannote-audio develop 1a22b023: clustering.py (AHC, VBx with AHC init, maxIters 20, KMeans fallback), segmentation task setup (10 s, m=2, K_max at 97th percentile), Powerset enumeration, SpeakerDiarization.apply stages and _der_update."
+    evidence_ids: ["CLM-011", "CLM-014", "CLM-016", "CLM-018"]
+    derived_from: ["MECH-04", "MECH-05", "MECH-06"]
+  - id: "IMPL-04"
+    description: "NeMo SortformerEncLabelModel loss weights (ats 1.0, pil 0.0, normalized) and 4-speaker checkpoints; DiariZen inference defaults (16 s, step 0.1, VBx)."
+    evidence_ids: ["CLM-020", "CLM-022"]
+    derived_from: ["MECH-05", "MECH-06"]
+  - id: "IMPL-05"
+    description: "pyannote.metrics 2b02d045: DiarizationErrorRate defaults (collar 0, skip_overlap False), extrude centered collar of total width, JaccardErrorRate per-speaker average."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Single-threshold or badly quantized duration rules drop short words or merge turns; energy VADs miss low-SNR speech and pass loud non-speech."
+    evidence_ids: ["CLM-003", "CLM-028"]
+    derived_from: ["MECH-01", "MATH-01"]
+  - id: "FAIL-02"
+    description: "VAD benchmarks reward the wrong detector through off-native windows, speech-heavy test sets, fixed-threshold F1, or mismatched annotation conventions."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-030"]
+    derived_from: ["MECH-02", "MATH-02"]
+  - id: "FAIL-03"
+    description: "Clustering thresholds transferred across algorithms, domains, or distance/cosine semantics cause over- or under-clustering visible as confusion and quiet-speaker merges."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-029"]
+    derived_from: ["MECH-04", "MATH-04"]
+  - id: "FAIL-04"
+    description: "Slot and overlap caps: more speakers than slots causes slot reuse and confusion; more than m overlapping speakers forces miss."
+    evidence_ids: ["CLM-015", "CLM-021"]
+    derived_from: ["MECH-05", "MATH-05"]
+  - id: "FAIL-05"
+    description: "Unpinned upgrades change segmentation, embedding, and clustering together, so DER deltas cannot be attributed."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-06"
+    description: "Convention drift: collar width semantics, overlap scoring, UEM, and pause annotation change DER without any system change; DER hides quiet speakers that JER exposes."
+    evidence_ids: ["CLM-023", "CLM-025", "CLM-026", "CLM-027", "CLM-029"]
+    derived_from: ["MECH-07", "MATH-07"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Release gates pin library, checkpoint, and scorer semantics, report DER components plus JER and quiet-speaker miss, and replay components one at a time across versions."
+    evidence_ids: ["CLM-012", "CLM-018", "CLM-025"]
+    derived_from: ["FAIL-05", "FAIL-06", "IMPL-03", "IMPL-05"]
+  - id: "PROD-02"
+    description: "Cost per audio hour is budgeted from chunk count, coverage, and embedding passes, and checked against measured stage times."
+    evidence_ids: ["CLM-019", "CLM-022"]
+    derived_from: ["MATH-06", "IMPL-04"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 end-to-end and streaming diarization (Streaming Sortformer, EEND-TA, slot linking, LibriConvo, DiariZen) with author-reported results only."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-05", "MECH-06"]
+  - id: "RESEARCH-02"
+    description: "2025-2026 VAD and evaluation work: window-size benchmark, LibriVAD, ClusterVAD, and pause-ambiguity DER decomposition."
+    evidence_ids: ["CLM-004", "CLM-006", "CLM-027"]
+    derived_from: ["MECH-02", "MECH-07"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Verify WebRTC VAD modes, md-eval collar semantics, community-1 checkpoint internals, VBx Fa/Fb roles, and DiariZen challenge DER values."
+    evidence_ids: ["CLM-028", "CLM-029"]
+    derived_from: ["FAIL-01", "FAIL-03", "FAIL-06"]
+
+candidate_capabilities:
+  - { capability: "Predict and tune VAD segment output from its scoring model and state machine, and evaluate VADs without window, prior, or convention artifacts.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "FAIL-01", "FAIL-02"] }
+  - { capability: "Explain and evaluate speaker embeddings and set clustering thresholds with explicit distance/cosine semantics.", mapped_mechanisms: ["MECH-03", "MECH-04", "MATH-03", "MATH-04", "IMPL-02", "FAIL-03"] }
+  - { capability: "Choose and train local segmentation or slot-based diarization given local speaker counts and overlap depth.", mapped_mechanisms: ["MECH-05", "MATH-05", "IMPL-04", "FAIL-04", "RESEARCH-01"] }
+  - { capability: "Trace, budget, and pin a hybrid diarization pipeline and attribute version-change deltas.", mapped_mechanisms: ["MECH-06", "MATH-06", "IMPL-03", "FAIL-05", "PROD-01", "PROD-02"] }
+  - { capability: "Score DER and JER with stated conventions and reject incomparable results.", mapped_mechanisms: ["MECH-07", "MATH-07", "IMPL-05", "FAIL-06", "RESEARCH-02"] }

@@ -1,0 +1,214 @@
+module: "05-ctc-transducer-asr"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "ctc"
+  - "blank_token"
+  - "collapse_function"
+  - "ctc_forward_backward"
+  - "ctc_min_length"
+  - "best_path_decoding"
+  - "ctc_beam_search"
+  - "external_lm"
+  - "word_insertion_bonus"
+  - "conformer"
+  - "fastconformer"
+  - "subsampling"
+  - "frame_rate"
+  - "rnnt"
+  - "joint_network"
+  - "joint_tensor_memory"
+  - "pruned_rnnt"
+  - "tdt"
+  - "duration_head"
+  - "frame_skipping"
+  - "shallow_fusion"
+  - "internal_lm"
+  - "ilme"
+  - "forced_alignment"
+  - "ctc_spikes"
+  - "word_timestamps"
+  - "blank_index_convention"
+  - "rtfx"
+
+prerequisite_concepts:
+  - "log_mel_features"
+  - "softmax"
+  - "dynamic_programming"
+  - "self_attention"
+  - "gpu_memory_accounting"
+  - "wer"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "ctc"
+  - "blank_token"
+  - "collapse_function"
+  - "ctc_forward_backward"
+  - "ctc_min_length"
+  - "ctc_beam_search"
+  - "word_insertion_bonus"
+  - "conformer"
+  - "fastconformer"
+  - "rnnt"
+  - "joint_network"
+  - "pruned_rnnt"
+  - "tdt"
+  - "duration_head"
+  - "frame_skipping"
+  - "internal_lm"
+  - "ilme"
+  - "forced_alignment"
+  - "ctc_spikes"
+  - "blank_index_convention"
+
+concept_dependencies:
+  - { concept: "ctc", depends_on: ["softmax", "blank_token", "collapse_function"] }
+  - { concept: "ctc_forward_backward", depends_on: ["ctc", "dynamic_programming"] }
+  - { concept: "ctc_min_length", depends_on: ["collapse_function", "frame_rate"] }
+  - { concept: "ctc_beam_search", depends_on: ["best_path_decoding", "external_lm", "word_insertion_bonus"] }
+  - { concept: "frame_rate", depends_on: ["log_mel_features", "subsampling"] }
+  - { concept: "conformer", depends_on: ["self_attention", "subsampling"] }
+  - { concept: "fastconformer", depends_on: ["conformer", "subsampling"] }
+  - { concept: "rnnt", depends_on: ["joint_network", "ctc"] }
+  - { concept: "joint_tensor_memory", depends_on: ["rnnt", "gpu_memory_accounting"] }
+  - { concept: "pruned_rnnt", depends_on: ["joint_tensor_memory"] }
+  - { concept: "tdt", depends_on: ["rnnt", "duration_head"] }
+  - { concept: "frame_skipping", depends_on: ["tdt", "frame_rate"] }
+  - { concept: "ilme", depends_on: ["shallow_fusion", "internal_lm"] }
+  - { concept: "forced_alignment", depends_on: ["ctc_forward_backward", "blank_index_convention"] }
+  - { concept: "word_timestamps", depends_on: ["forced_alignment", "ctc_spikes", "frame_rate"] }
+  - { concept: "rtfx", depends_on: ["frame_skipping", "wer"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "CTC sums the probabilities of all frame-level paths that collapse (merge repeats, then drop blanks) to the target, under per-frame conditional independence."
+    evidence_ids: ["CLM-001", "CLM-002"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "CTC decoding chooses between best-path and prefix beam search and adds text knowledge through a weighted n-gram LM score and a per-word bonus."
+    evidence_ids: ["CLM-002", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "A Conformer/FastConformer encoder subsamples 10 ms features to 40 or 80 ms frames; the factor sets attention cost, frame budget and timing resolution together."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: []
+  - id: "MECH-04"
+    description: "RNN-T adds a prediction network and joint over a (t,u) lattice: blank advances a frame, a token advances a label; pruning keeps a monotonic window of labels per frame."
+    evidence_ids: ["CLM-008", "CLM-011", "CLM-027"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "TDT and multi-blank transducers let one decoder step advance several frames; TDT predicts a separately normalised duration per step."
+    evidence_ids: ["CLM-013", "CLM-016", "CLM-024", "CLM-025"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Transducer LM fusion adds an external LM score and can subtract an estimated internal LM to move the prior toward the target domain."
+    evidence_ids: ["CLM-017", "CLM-018"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-07"
+    description: "Word timestamps come from a transcript-constrained Viterbi path converted to spans and seconds; peaky CTC places most in-word frames on blank, so spikes lag word starts."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-025"]
+    derived_from: ["MECH-01", "MECH-03"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "CTC likelihood and forward recursion over the 2U+1 extended label sequence; feasibility T >= U + r; lattice size (2U+1)T."
+    evidence_ids: ["CLM-002", "CLM-004", "CLM-026"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Fused decoding score log p_ctc + alpha log p_LM + beta |W| and its sensitivity to the word bonus."
+    evidence_ids: ["CLM-020"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Encoder frame = hop x subsampling; T = duration / frame; attention work ratio (k2/k1)^2; token-rate feasibility."
+    evidence_ids: ["CLM-007"]
+    derived_from: ["MECH-03", "MATH-01"]
+  - id: "MATH-04"
+    description: "RNN-T forward recursion, alignment count C(T+U-1, U), dense joint memory B T (U+1) V b, pruned memory B T s V b, greedy joint calls T + U."
+    evidence_ids: ["CLM-008", "CLM-010", "CLM-012"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "TDT recursion with durations and the greedy joint-call bound max(U, ceil(T/d_max)) against RNN-T's T + U."
+    evidence_ids: ["CLM-013", "CLM-015"]
+    derived_from: ["MECH-05", "MATH-04"]
+  - id: "MATH-06"
+    description: "Shallow fusion and ILME scores and the internal-LM weight at which a decision flips."
+    evidence_ids: ["CLM-018", "CLM-020"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "torchaudio forced_align/merge_tokens (blank 0, length check, batch size 1) and rnnt_loss (logits B,T,U+1,C; blank -1 = last class)."
+    evidence_ids: ["CLM-003", "CLM-009"]
+    derived_from: ["MECH-01", "MECH-04"]
+  - id: "IMPL-02"
+    description: "k2 get_rnnt_prune_ranges/rnnt_loss_pruned and the icefall zipformer recipe that chains simple loss, ranges, pruning and pruned loss."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-04"]
+  - id: "IMPL-03"
+    description: "NeMo FastConformer hybrid TDT-CTC config and TDT label-looping greedy decoder (token/duration split, blank duration forced to 1, time advance)."
+    evidence_ids: ["CLM-006", "CLM-014", "CLM-030"]
+    derived_from: ["MECH-03", "MECH-05"]
+  - id: "IMPL-04"
+    description: "NeMo CTC greedy timestamps from non-blank argmax frames and CTC beam decoding with LM weight and word-insertion weight."
+    evidence_ids: ["CLM-019", "CLM-021"]
+    derived_from: ["MECH-02", "MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Infeasible targets (T < U + r) from aggressive subsampling or character vocabularies produce infinite or silently zeroed losses."
+    evidence_ids: ["CLM-003", "CLM-004", "CLM-007"]
+    derived_from: ["MATH-01", "MATH-03"]
+  - id: "FAIL-02"
+    description: "Blank-index conventions differ across APIs (0 vs last class), causing silent decoding or alignment errors when components are swapped."
+    evidence_ids: ["CLM-003", "CLM-009", "CLM-019", "CLM-030"]
+    derived_from: ["IMPL-01", "IMPL-03", "IMPL-04"]
+  - id: "FAIL-03"
+    description: "Dense transducer joint tensors exhaust GPU memory as padded U and V grow; too-small pruning windows cut true alignments."
+    evidence_ids: ["CLM-010", "CLM-012", "CLM-027"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-04"
+    description: "Mis-tuned LM weight or word bonus trades deletions for insertions or overrides acoustics; weights tuned on one length or domain fail on another."
+    evidence_ids: ["CLM-020", "CLM-017"]
+    derived_from: ["MATH-02", "MATH-06"]
+  - id: "FAIL-05"
+    description: "Spike timestamps and peaky CTC make word starts late; wrong frame duration makes times drift."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-029"]
+    derived_from: ["MECH-07", "IMPL-04"]
+  - id: "FAIL-06"
+    description: "Paper speed-ups for TDT are quoted as production speed-ups although encoder time and T/U limit them."
+    evidence_ids: ["CLM-015", "CLM-028"]
+    derived_from: ["MATH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Throughput-bound services choose CTC/TDT heads for RTFx and AED for best average WER; current open TDT checkpoints are multilingual FastConformer models."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-028"]
+    derived_from: ["MECH-05", "FAIL-06"]
+  - id: "PROD-02"
+    description: "Redaction and subtitles need forced-alignment timestamps with measured bias, often from an auxiliary CTC model."
+    evidence_ids: ["CLM-022", "CLM-025", "CLM-029"]
+    derived_from: ["MECH-07", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Training-memory frontier: Pruned CTC for LLM-sized vocabularies and Flash RNN-T fused/tiled kernels."
+    evidence_ids: ["CLM-026", "CLM-027"]
+    derived_from: ["FAIL-03"]
+  - id: "RESEARCH-02"
+    description: "Alignment-quality frontier: label-prior CTC and aligner timing studies."
+    evidence_ids: ["CLM-022", "CLM-023"]
+    derived_from: ["MECH-07"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Confirm NeMo TDT joint output width (1029 vs 1030) for a 1024-piece tokenizer from nemo/collections/asr/modules/rnnt.py at the pinned commit."
+    evidence_ids: ["CLM-030"]
+    derived_from: ["IMPL-03"]
+
+candidate_capabilities:
+  - { capability: "Compute CTC likelihoods and feasibility, and choose frame rate and token unit together.", mapped_mechanisms: ["MECH-01", "MECH-03", "MATH-01", "MATH-03", "FAIL-01"] }
+  - { capability: "Decode CTC and transducer outputs with tuned external-LM fusion and justify ILME.", mapped_mechanisms: ["MECH-02", "MECH-06", "MATH-02", "MATH-06", "IMPL-04", "FAIL-04"] }
+  - { capability: "Size, prune and trace transducer training losses at pinned commits.", mapped_mechanisms: ["MECH-04", "MATH-04", "IMPL-01", "IMPL-02", "FAIL-03", "RESEARCH-01"] }
+  - { capability: "Predict and measure TDT speed-up and choose decoder heads for throughput.", mapped_mechanisms: ["MECH-05", "MATH-05", "IMPL-03", "FAIL-06", "PROD-01"] }
+  - { capability: "Produce word timestamps with measured bias and enforce blank and frame conventions.", mapped_mechanisms: ["MECH-07", "IMPL-04", "FAIL-02", "FAIL-05", "PROD-02", "RESEARCH-02"] }
