@@ -27,8 +27,9 @@ This module teaches one knowledge type: **the digital waveform and how it is pro
 - On 2026-11-30 the author also opened ITU-R BS.1770-5 and EBU R128 V5 from the publishers' PDFs (stdlib text extraction), read the resampy filter docstring and Kaldi `WaveData::Read` at pinned commits, and re-read the pinned Whisper, pyloudnorm, torchaudio, and Kaldi files.
 - Nothing in this module decoded real audio; every number is either quoted from a source or recomputed in the Python block in §06.
 - The Nyquist and dither results have no primary source in this registry. They are taught as derivations (**D**) with their assumptions stated.
+- On 2026-12-01 a verification pass read FFmpeg `libswresample` and librosa at pinned commits (CLM-030) and re-checked the EBU R128 signs against the EBU publication page (CLM-021).
 - 2025–2026 papers were read at abstract level only, and their numbers are author-reported.
-- Still `TODO_VERIFY`: the ffmpeg resampler, downmix matrix, and dither in Whisper's `load_audio`, and librosa's default resampler (CLM-030).
+- Every former open item is now resolved. Two caveats stay open and are stated where used: the ffmpeg CLI's filter-graph negotiation (`fftools`, `libavfilter`) was not read, and the $(L+R)/2$ downmix and the swr tap counts are derived from reading the code, not from running ffmpeg (CLM-031).
 
 **Module Orientation**
 
@@ -118,9 +119,9 @@ A model is trained against one answer to each. The waveform contract writes thos
 | sample rate | 16,000 Hz (**O**, CLM-002) |
 | true bandwidth | up to 8 kHz only if the source carried it |
 | sample format and scale | float32 in $[-1, 1)$, from int16 divided by 32768 (**O**, CLM-002) |
-| channels and downmix | mono, delegated to ffmpeg `-ac 1` (rule `TODO_VERIFY`, CLM-030) |
+| channels and downmix | mono via ffmpeg `-ac 1`; for stereo to s16 this is effectively $(L+R)/2$ (**O**, CLM-030; derived from code, CLM-031) |
 | level convention | none in `load_audio`; the paper describes a global input scaling after features (**O**, CLM-001) |
-| resampler | ffmpeg default (`TODO_VERIFY`, CLM-030) |
+| resampler | ffmpeg default `swr`: Kaiser-windowed sinc, $\beta = 9$, `filter_size` 32, `phase_shift` 10, cutoff 0.97 (**O**, CLM-030); no dither on the s16 conversion |
 | chunk | 30 s = 480,000 samples (**O**, CLM-002) |
 
 ## 04 Lessons
@@ -319,7 +320,12 @@ What does a resampler actually compute, why do two correct resamplers return dif
 
 `resampy.resample` defaults to `filter="kaiser_best"`. The module docstring lists `kaiser_best` as beta 12.9846, roll 0.917347, 50 zeros, precision 13, attenuation $-120$ dB, and `kaiser_fast` as roll 0.868212, 24 zeros, $-93$ dB (**O**, CLM-011). The two libraries are both "correct" and still keep different amounts of the top of the band.
 
-Whisper does not call either one. `load_audio` asks the ffmpeg CLI for `-ar 16000` (**O**, CLM-002), so the resampler is whatever ffmpeg uses by default (`TODO_VERIFY`, CLM-030). The TorchAudio README also states that the project has moved into a maintenance phase, so new pipelines should pin a version rather than assume continued feature work (**O**, CLM-009).
+Whisper does not call either one. `load_audio` asks the ffmpeg CLI for `-ar 16000` and passes no `-af` or resampler options (**O**, CLM-002), so it gets the `libswresample` defaults at the pinned FFmpeg commit (**O**, CLM-030):
+- engine `swr` (not soxr), Kaiser window with `kaiser_beta` 9, `filter_size` 32, `phase_shift` 10 (up to $2^{10} = 1024$ polyphase phases), linear interpolation between phases, `exact_rational` on;
+- `cutoff` 0 in the option table becomes 0.97 inside `resample_init`, then `factor = min(out * cutoff / in, 1)` and `filter_length = ceil(filter_size / factor)`;
+- caveat: these are the library defaults. The ffmpeg CLI inserts the resampler into a filter graph, and that code (`fftools`, `libavfilter`) was not read.
+
+librosa is a third pinned default: `librosa.load` and `librosa.resample` default to `res_type="soxr_hq"`, not resampy `kaiser_best`, which was librosa's older default (**O**, CLM-030). A pipeline that says "resampled with librosa" without a version can mean either filter. The TorchAudio README also states that the project has moved into a maintenance phase, so new pipelines should pin a version rather than assume continued feature work (**O**, CLM-009).
 
 ```mermaid
 flowchart LR
@@ -352,7 +358,17 @@ where:
 4. Taps per phase $= 2 \times 17 + 441 = 475$; there are 160 phases.
 5. Cutoff $f_c = 0.99 \times 8000 = 7{,}920$ Hz.
 
-For resampy `kaiser_best`, if the roll-off is applied relative to the lower Nyquist frequency (as its `min(1.0, sample_ratio)` scaling suggests), the edge is near $0.917347 \times 8000 = 7{,}339$ Hz. So the 7.3–7.9 kHz region differs between the two resamplers (**D**, CLM-012). LAB A measures this instead of trusting the estimate.
+For resampy `kaiser_best`, if the roll-off is applied relative to the lower Nyquist frequency (as its `min(1.0, sample_ratio)` scaling suggests), the edge is near $0.917347 \times 8000 = 7{,}339$ Hz (**D**, CLM-012).
+
+For ffmpeg's `swr` defaults, read from the code and not run (**D**, CLM-031):
+
+$$
+\phi = \min\!\left(\frac{f_{out}\, c}{f_{in}}, 1\right), \qquad L_{swr} = \left\lceil \frac{S}{\phi} \right\rceil, \qquad f_c^{swr} \approx c\,\frac{\min(f_{in}, f_{out})}{2}
+$$
+
+where $c = 0.97$ is the effective cutoff, $S = 32$ is `filter_size`, $\phi$ is the filter's frequency scale, and $L_{swr}$ is the taps per phase filter. For 44.1 → 16 kHz: $\phi = 16000 \times 0.97 / 44100 = 0.3519$, $L_{swr} = \lceil 90.93 \rceil = 91$ taps, and the edge is near $0.97 \times 8000 = 7{,}760$ Hz. Kaiser's design rule $\beta = 0.1102(A - 8.7)$ turns $\beta = 9$ into a stop-band attenuation of roughly $A \approx 90$ dB. That is a window-design estimate, not a measurement of this filter.
+
+So for 44.1 → 16 kHz the three pinned defaults put the pass-band edge near 7,920 Hz (torchaudio), 7,760 Hz (ffmpeg `swr`), and 7,339 Hz (resampy `kaiser_best`). The 7.3–7.9 kHz region differs between them. LAB A measures this instead of trusting the estimates.
 
 Upsampling cannot add content. Interpolation is a linear filter applied to the input samples. The output spectrum is the input spectrum times the filter response, so 8 kHz telephony resampled to 16 kHz still has an empty 4–8 kHz band (**D**, CLM-012). A 16 kHz model trained on full-band audio sees an unusual input. The prediction that this raises WER, and that low-passing native audio at 4 kHz reproduces most of the gap, is a hypothesis for LAB D (**H**, CLM-027).
 
@@ -375,8 +391,9 @@ Upsampling cannot add content. Interpolation is a linear filter applied to the i
 
 - 48 kHz: $w = \lceil 18/0.99 \rceil = \lceil 18.18\rceil = 19$, taps $= 2\times19+3 = 41$.
 - 22.05 kHz: $w = \lceil 2646/316.8 \rceil = \lceil 8.35\rceil = 9$, taps $= 2\times9+441 = 459$.
+- ffmpeg `swr` for the same three conversions (**D**, CLM-031): $\phi = 0.3519, 0.3233, 0.7039$, so $L_{swr} = 91, 99, 46$ taps, every edge near 7,760 Hz.
 
-*Result.* The integer-ratio 48 kHz case needs short filters. The 44.1 kHz family needs long, mostly-zero filters because the reduced ratio is large, which the torchaudio code comment also notes (**O**, CLM-009).
+*Result.* The integer-ratio 48 kHz case needs short filters in torchaudio. ffmpeg's filter length depends only on the cutoff scale, not the reduced ratio, so its 48 kHz filter is the longest of the three. The 44.1 kHz family needs long, mostly-zero filters because the reduced ratio is large, which the torchaudio code comment also notes (**O**, CLM-009).
 
 *Interpretation and limits.* Tap count predicts compute and memory, not quality. Quality depends on window, roll-off, and attenuation, which LAB A measures.
 
@@ -391,7 +408,7 @@ Upsampling cannot add content. Interpolation is a linear filter applied to the i
 **Guided Practice:** (a) Compute gcd, ratio, $w$, taps, and $f_c$ for 32,000 → 16,000 and 16,000 → 8,000 with torchaudio defaults. (b) Resample a 7.6 kHz tone from 44.1 kHz to 16 kHz with torchaudio, resampy `kaiser_best`, and `ffmpeg -ar 16000`; report the output tone level for each.
 
 **Feedback Contract:**
-- *Expected Evidence*: (a) 32k→16k: gcd 16,000, ratio 2:1, $w = \lceil 12/0.99\rceil = 13$, taps $= 28$, $f_c = 7{,}920$ Hz. 16k→8k: gcd 8,000, ratio 2:1, $w = 13$, taps $= 28$, $f_c = 3{,}960$ Hz. (b) Three different output levels, with resampy attenuating the 7.6 kHz tone most if the edge estimate holds. Record library versions.
+- *Expected Evidence*: (a) 32k→16k: gcd 16,000, ratio 2:1, $w = \lceil 12/0.99\rceil = 13$, taps $= 28$, $f_c = 7{,}920$ Hz. 16k→8k: gcd 8,000, ratio 2:1, $w = 13$, taps $= 28$, $f_c = 3{,}960$ Hz. (b) Three different output levels. If the edge estimates hold, resampy (edge near 7,339 Hz) attenuates the 7.6 kHz tone most, while torchaudio (7,920 Hz) and ffmpeg (7,760 Hz) keep most of it, with ffmpeg closer to its edge. Record library versions.
 - *Common Failure*: describing roll-off as a fraction of the *input* Nyquist when downsampling.
 - *Diagnostic Hint*: feed a log sweep through each resampler and plot output level against frequency; the knee is the effective edge.
 - *Concept to Revisit*: Transition band; bandwidth mismatch.
@@ -416,8 +433,8 @@ Which bytes on disk become which samples in the array, and what does a storage c
 **Mechanism Explanation:**
 
 A decoder reads a header (rate, channels, format), decodes frames, and returns interleaved samples. Every field can be ignored or misread downstream. Whisper's loader asks ffmpeg for `-f s16le -ac 1 -acodec pcm_s16le -ar 16000`, then reads the bytes as int16 and divides by 32768 (**O**, CLM-002). Two consequences:
-- any float or 24-bit source is requantized to 16 bits on the way in (whether ffmpeg dithers there is `TODO_VERIFY`, CLM-030);
-- the downmix rule is ffmpeg's, not the application's (`TODO_VERIFY`, CLM-030).
+- any float or 24-bit source is requantized to 16 bits on the way in, with **no dither**: `dither_method` defaults to 0 (none), `swresample.c` applies dither only when a method is set, and Whisper passes no dither option (**O**, CLM-030). A 24-bit fade below half a 16-bit LSB therefore becomes zeros (Lesson 1.2). Whether the conversion rounds or truncates was not checked.
+- the downmix rule is ffmpeg's, not the application's. For stereo input, `swr_build_matrix2` sets both mono coefficients to $\sqrt{1/2} = 0.7071$. Because the output is s16, `auto_matrix` uses `maxval = 1.0`, and the row's absolute sum $1.414 > 1$ is divided out, giving $0.5$ each (**O**, CLM-030). Read from the code, not run: Whisper's `-ac 1` is effectively $\text{mono} = (L+R)/2$, which cannot clip (**D**, CLM-031). For float or int32 output the 0.7071 coefficients would not be renormalized, and 5.1 sources use `center_mix_level` and `surround_mix_level` of $\sqrt{1/2}$ with the LFE dropped before the same normalization.
 
 Public corpora fix these choices differently (**O**, CLM-017):
 - Common Voice releases mono 16-bit MPEG-3 at 48 kHz, chosen because the corpus is collected through browsers;
@@ -458,7 +475,7 @@ where:
 *Steps.*
 - WAV size: $44100 \times 16 \times 2 \times 30 / 8 = 5{,}292{,}000$ bytes; data rate 1,411.2 kbit/s.
 - After Whisper-style ingestion (16 kHz, mono, int16): 960,000 bytes, a 5.5125x reduction.
-- The call: an average downmix mixes both speakers at half amplitude each, $20\log_{10}0.5 = -6.02$ dB per speaker. A per-channel pipeline transcribes each speaker separately and is the contract a diarization system wants (Speech Module 07).
+- The call: an average downmix mixes both speakers at half amplitude each, $20\log_{10}0.5 = -6.02$ dB per speaker. Whisper's `-ac 1` path is exactly this average for stereo s16 output (**D**, CLM-031). A per-channel pipeline transcribes each speaker separately and is the contract a diarization system wants (Speech Module 07).
 - The MP3 copy: expect a small WER change on the order GigaSpeech reports for Opus, but measure it; the GigaSpeech numbers are for one codec, bitrate, and model (**O**, CLM-018).
 
 *Result.* The format audit found one size fact, one layout decision with product consequences, and one accuracy risk that needs measurement.
@@ -502,7 +519,7 @@ BS.1770-5 (11/2023) defines gated loudness as follows (**O**, CLM-020):
 5. Relative gate: compute the loudness of the absolutely gated blocks, subtract 10, and keep only blocks above that too.
 6. Integrated loudness is the loudness of the blocks that survive both gates.
 
-EBU R128 V5 (November 2023) then sets the broadcast target: programme loudness normalized to $-23.0$ LUFS, a $\pm1.0$ LU tolerance where the target is not practically achievable (e.g. live), measurement with a BS.1770 meter including gating, and a maximum true peak of $-1$ dBTP in production (**O**, CLM-021). The signs were lost in text extraction and follow the LUFS/dBTP convention, so this claim is medium confidence until checked against the rendered page.
+EBU R128 V5 (November 2023) then sets the broadcast target: programme loudness normalized to $-23.0$ LUFS, a $\pm1.0$ LU tolerance where the target is not practically achievable (e.g. live), measurement with a BS.1770 meter including gating, and a maximum true peak of $-1$ dBTP in production (**O**, CLM-021). The PDF text extraction drops minus glyphs; the EBU publication page states the $-23$ LUFS target, and $-1$ dBTP follows the same dBTP convention. V5 also adds a $\pm0.2$ LU tolerance for QC and workflow implementations, and its revision table records the V3 (2014) change to $\pm0.5$ LU except for live programmes.
 
 Implementations (**O**, CLM-022):
 - `pyloudnorm.Meter` defaults to `block_size=0.400`, `overlap=0.75`, and approximates K-weighting with a 4 dB high shelf at 1500 Hz and a 38 Hz high pass.
@@ -685,7 +702,6 @@ where:
 - **Rate-aware models instead of resampling.** [MSR-HuBERT](https://arxiv.org/abs/2603.23048) — Huang et al. (Mar 2026): multi-rate downsampling CNN, 16–48 kHz without resampling, reported gains over HuBERT on ASR and full-band reconstruction. [TF-Restormer](https://arxiv.org/abs/2509.21003) — Shin et al. (Sep 2025, ICML 2026 per arXiv comment): decoupled input/output rates for speech restoration (CLM-014). Effect on Lesson 1.3: bandwidth and rate become explicit model inputs; the default "resample to 16 kHz" stays until such models are the ones you serve.
 - **Rate mismatch degrades fixed-rate models.** [Imamura et al.](https://arxiv.org/abs/2601.14684) (ICASSP 2026): degradation when the input rate is below the trained rate, mitigated by noisy-kernel resampling; music separation only (CLM-013). [HighRateMOS](https://arxiv.org/abs/2506.21951) — Ren et al. (2025): rate-biased quality scores and a rate embedding (CLM-015). Effect on Lesson 1.6: quality-score filters need a rate field.
 - **Pipelines as the experimental variable.** [Granary](https://arxiv.org/abs/2505.13404) — Koluguri et al. (Interspeech 2025); [Evaluation of preprocessing pipelines for in-the-wild TTS datasets](https://arxiv.org/abs/2510.03111) — Di Bernardo et al. (2025); [Amphion v0.2](https://arxiv.org/abs/2501.15442) — Li et al. (2025), which open-sources Emilia-Pipe (CLM-024, CLM-026).
-- `TODO_VERIFY` (CLM-030): ffmpeg's default resampler, `-ac 1` downmix matrix, and s16 dither in Whisper's ingestion path, and librosa's default resampler, were not read at pinned revisions. No claim is made about them.
 
 **LEGACY / INSUFFICIENT:** "16 kHz mono" as the whole contract; slicing arrays to change rate; peak normalization labelled as loudness normalization; ungated RMS targets on clips with long silence; copying a dither constant across scale conventions; quoting a resampler without its library version.
 
@@ -701,6 +717,12 @@ where:
 - `kaldi-asr/kaldi@e02e35f0254bb033fab73d1df99fc34123e31d56`: `src/feat/feature-window.h` (`dither(1.0)`, `preemph_coeff(0.97)`), `src/feat/feature-window.cc::Dither`, `src/feat/wave-reader.cc::WaveData::Read` (int16 values stored unscaled) (CLM-007).
 - `csteinmetz1/pyloudnorm@b8d67bfd3ce5deef872f688fcfa491a0ca69fddd`: `meter.py::Meter.integrated_loudness`, `util.py::valid_audio`, `normalize.py::peak/loudness` (CLM-020, CLM-022).
 - `open-mmlab/Amphion@26f6883110181f1dbfe95c70a7c7dbaf4de5f42a`: `preprocessors/Emilia/main.py::standardization` (CLM-024, CLM-025).
+- `FFmpeg/FFmpeg@f45a79f62997ee2ee23611a121ec67325e8a7395` (read 2026-12-01):
+  - `libswresample/options.c`: engine `swr`, `filter_type` Kaiser, `kaiser_beta` 9, `filter_size` 32, `phase_shift` 10, `cutoff` 0, `dither_method` 0, `rematrix_maxval` 0 (CLM-030).
+  - `libswresample/resample.c::resample_init`: `double cutoff = cutoff0? cutoff0 : 0.97;`, `factor`, `filter_length` (CLM-030, CLM-031).
+  - `libswresample/rematrix.c::swr_build_matrix2` (`M_SQRT1_2` stereo-to-centre) and `auto_matrix` (normalize by `maxval`, 1.0 for s16 output) (CLM-030, CLM-031).
+  - `libswresample/swresample.c`: dither applied only `if(s->dither.method)` (CLM-030).
+- `librosa/librosa@955781026f49db10587292bc213653e919c97f63`, `librosa/core/audio.py::load` and `::resample`: `res_type: str = "soxr_hq"` (CLM-030).
 - Scope: these are reference implementations and their defaults, not standards. Other runtimes reimplement them and must be checked separately.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -715,7 +737,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** slicing without a low-pass puts tones at the frequencies $f_a$ predicts; torchaudio keeps more of the 7.3–7.9 kHz band than resampy `kaiser_best` when converting 44.1 → 16 kHz (CLM-012).
 - **Independent Variables:** resampler (slice, torchaudio defaults, torchaudio `sinc_interp_kaiser`, resampy `kaiser_best`/`kaiser_fast`, ffmpeg default), source rate (22.05, 44.1, 48 kHz), test signal (tones, log sweep, speech).
 - **Dependent Variables:** alias peak locations and levels, measured pass-band edge and stop-band attenuation, max absolute sample difference between resamplers on speech, run time per audio second, library versions.
-- **Break & Falsify:** generate a 30 kHz tone at 96 kHz and slice to 44.1 kHz; resample twice (48 → 44.1 → 16) and compare with once; upsample 8 kHz speech to 16 kHz and show the empty band. Record ffmpeg's behaviour as an empirical answer to CLM-030, not as a verified default.
+- **Break & Falsify:** generate a 30 kHz tone at 96 kHz and slice to 44.1 kHz; resample twice (48 → 44.1 → 16) and compare with once; upsample 8 kHz speech to 16 kHz and show the empty band. Check ffmpeg's measured edge against the 7,760 Hz read from its source (CLM-031), and confirm that `-ac 1` on a stereo clip with $L = 1$ kHz tone, $R = 0$ gives the tone at half amplitude ($-6.02$ dB).
 - **Alignment:** Lessons 1.1 and 1.3.
 - **Effort Estimate:** 3h.
 
@@ -794,6 +816,14 @@ assert ta_kernel(22050, 16000)[:5] == (50, 441, 320, 9, 459)
 assert ta_kernel(32000, 16000)[:5] == (16000, 2, 1, 13, 28)
 assert ta_kernel(16000, 8000)[3:5] == (13, 28) and math.isclose(ta_kernel(16000, 8000)[5], 3960.0)
 assert round(0.917347 * 8000) == 7339
+# ffmpeg swr defaults (CLM-030), arithmetic derived from resample_init (CLM-031)
+def swr(fin, fout, S=32, c=0.97):
+    phi = min(fout * c / fin, 1.0)
+    return phi, math.ceil(S / phi), c * min(fin, fout) / 2
+assert [round(swr(f, 16000)[0], 4) for f in (44100, 48000, 22050)] == [0.3519, 0.3233, 0.7039]
+assert [swr(f, 16000)[1] for f in (44100, 48000, 22050)] == [91, 99, 46]
+assert math.isclose(swr(44100, 16000)[2], 7760.0)
+assert round(9 / 0.1102 + 8.7) == 90
 
 # Lesson 1.4: data rate and storage
 assert 16000 * 16 * 1 == 256000 and 44100 * 16 * 2 == 1411200
@@ -803,6 +833,10 @@ assert 30 * 16000 * 2 == 960000
 assert math.isclose(10000 * 3600 * 16000 * 2 / 1e9, 1152.0)
 assert 44100 * 16 * 2 * 30 // 8 == 5292000
 assert round(20 * L10(0.5), 2) == -6.02
+# swr stereo->mono: sqrt(1/2) per channel, row sum > maxval 1.0 for s16, renormalized to 0.5
+m = [math.sqrt(0.5)] * 2
+m = [v / max(1.0, sum(m)) for v in m]
+assert all(math.isclose(v, 0.5) for v in m) and round(sum([math.sqrt(0.5)] * 2), 3) == 1.414
 assert 8000 * 8 == 64000 and math.isclose(3600 * 64000 / 8 / 1e6, 28.8)
 
 # Lesson 1.5: loudness

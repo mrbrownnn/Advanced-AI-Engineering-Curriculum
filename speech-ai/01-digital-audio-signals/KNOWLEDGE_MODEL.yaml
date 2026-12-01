@@ -116,8 +116,8 @@ mathematical_models:
 
 implementation_mechanisms:
   - id: "IMPL-01"
-    description: "Whisper load_audio: ffmpeg decode to s16le mono at 16 kHz, then int16 / 32768 to float32; 30 s chunks of 480,000 samples."
-    evidence_ids: ["CLM-002", "CLM-030"]
+    description: "Whisper load_audio: ffmpeg decode to s16le mono at 16 kHz (libswresample defaults: Kaiser sinc beta 9, filter_size 32, cutoff 0.97, no dither; stereo downmix effectively (L+R)/2 for s16), then int16 / 32768 to float32; 30 s chunks of 480,000 samples."
+    evidence_ids: ["CLM-002", "CLM-030", "CLM-031"]
     derived_from: ["MECH-01"]
   - id: "IMPL-02"
     description: "torchaudio.functional.resample (width 6, rolloff 0.99, Hann-windowed sinc, gcd phases) and resampy (kaiser_best: 50 zeros, roll 0.917347, -120 dB) as two pinned resamplers with different transition bands."
@@ -147,15 +147,15 @@ failure_modes:
     derived_from: ["MECH-03", "IMPL-03"]
   - id: "FAIL-03"
     description: "Aliasing from decimation without a low-pass, and transition-band differences between resamplers that break feature parity."
-    evidence_ids: ["CLM-003", "CLM-012", "CLM-030"]
+    evidence_ids: ["CLM-003", "CLM-012", "CLM-030", "CLM-031"]
     derived_from: ["MECH-02", "MECH-04"]
   - id: "FAIL-04"
     description: "Bandwidth mismatch: narrowband audio upsampled to a wideband model's rate stays out of distribution; learned scorers trained at one rate give biased scores at another."
     evidence_ids: ["CLM-012", "CLM-013", "CLM-014", "CLM-015", "CLM-027"]
     derived_from: ["MECH-04"]
   - id: "FAIL-05"
-    description: "Channel errors: interleaved stereo read as mono (2x duration), antiphase downmix cancellation, unverified downmix matrix."
-    evidence_ids: ["CLM-016", "CLM-030"]
+    description: "Channel errors: interleaved stereo read as mono (2x duration), antiphase downmix cancellation, and an implicit library downmix (ffmpeg -ac 1 averages stereo to (L+R)/2) that mixes two call speakers."
+    evidence_ids: ["CLM-016", "CLM-030", "CLM-031"]
     derived_from: ["MATH-04"]
   - id: "FAIL-06"
     description: "Level errors: loudness gain that clips, peak division that undoes a target, meters that reject short or integer input, ungated measurement dominated by silence."
@@ -190,11 +190,7 @@ research_connections:
     evidence_ids: ["CLM-024", "CLM-026"]
     derived_from: ["MECH-06"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Read ffmpeg libswresample defaults and the '-ac 1' downmix matrix used by Whisper's load_audio, and librosa's default resampler, at pinned revisions."
-    evidence_ids: ["CLM-030"]
-    derived_from: ["IMPL-01"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Predict and detect sampling, aliasing, and rate-mismatch errors from first principles and array statistics.", mapped_mechanisms: ["MECH-02", "MATH-01", "FAIL-01", "FAIL-03", "PROD-01"] }

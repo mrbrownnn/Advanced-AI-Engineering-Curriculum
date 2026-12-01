@@ -1,7 +1,7 @@
 module: "01-digital-audio-signals"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "First registry for the split speech-ai Module 01 (waveform contract only). Sources come from dossier 01 (verified 2026-11-29). On 2026-11-30 the author also opened ITU-R BS.1770-5 (11/2023) and EBU R128 V5 (November 2023) from the publishers' PDFs, read the resampy filter docstring and Kaldi WaveData::Read at pinned commits, and re-read the Whisper, pyloudnorm, torchaudio, and Kaldi files listed below. No audio was decoded; arithmetic was checked in Python. 2025-2026 papers were read at abstract level only."
+change_reason: "First registry for the split speech-ai Module 01 (waveform contract only). Sources come from dossier 01 (verified 2026-11-29). On 2026-11-30 the author also opened ITU-R BS.1770-5 (11/2023) and EBU R128 V5 (November 2023) from the publishers' PDFs, read the resampy filter docstring and Kaldi WaveData::Read at pinned commits, and re-read the Whisper, pyloudnorm, torchaudio, and Kaldi files listed below. No audio was decoded; arithmetic was checked in Python. 2025-2026 papers were read at abstract level only. On 2026-12-01 a verification pass read FFmpeg libswresample and librosa at pinned commits, resolving CLM-030 and adding the code-derived CLM-031, and raised CLM-021 to high confidence using the EBU publication page."
 out_of_scope_candidates:
   - "STFT framing, mel filter banks, MFCC, and feature-extractor parity belong to Speech Module 02."
   - "Neural audio codecs and RVQ token rates belong to Speech Module 04."
@@ -28,7 +28,7 @@ claims:
     currentness_status: "REFERENCE / CURRENT DEFAULT"
     evidence:
       - { source_type: source_code, tier: 1, repository: "https://github.com/openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "load_audio; SAMPLE_RATE; CHUNK_LENGTH; N_SAMPLES", verification_date: "2026-11-30" }
-    limitations: ["Static reading only; ffmpeg's default resampler, downmix matrix, and s16 dither behaviour are not specified in this file (CLM-030)."]
+    limitations: ["Static reading only; ffmpeg's default resampler, downmix matrix, and s16 dither behaviour are not specified in this file; they are read from libswresample in CLM-030."]
     applicability: "Reference ingestion path for Whisper; any reimplementation must reproduce rate, channel count, and scale."
     curriculum_usage: { lessons: ["1.2", "1.3", "1.4", "1.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-S01"] }
   - id: CLM-003
@@ -142,7 +142,7 @@ claims:
     evidence:
       - { source_type: source_code, tier: 1, repository: "https://github.com/bmcfee/resampy", commit: "67263d6fc03028d24b69e775a77d12265c7295d9", file: "resampy/filters.py", symbol: "module docstring; sinc_window; get_filter", verification_date: "2026-11-30" }
       - { source_type: source_code, tier: 1, repository: "https://github.com/bmcfee/resampy", commit: "67263d6fc03028d24b69e775a77d12265c7295d9", file: "resampy/core.py", symbol: "resample", verification_date: "2026-11-30" }
-    limitations: ["The precomputed filter tables (.npz) were not opened; parameters come from the docstring.", "Which librosa version routes to resampy by default was not verified (CLM-030)."]
+    limitations: ["The precomputed filter tables (.npz) were not opened; parameters come from the docstring.", "librosa at the pinned commit defaults to soxr_hq, not resampy (CLM-030)."]
     applicability: "Explaining why two 'correct' resamplers produce different arrays."
     curriculum_usage: { lessons: ["1.3"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
   - id: CLM-012
@@ -264,11 +264,12 @@ claims:
     provenance: VERIFIED_FACT
     domain: loudness
     concepts: [loudness_lufs, true_peak]
-    confidence: medium
+    confidence: high
     currentness_status: "CURRENT DEFAULT (broadcast)"
     evidence:
-      - { source_type: specification, tier: 1, title: "EBU R 128: Loudness normalisation and permitted maximum level of audio signals", authors: "EBU", year: "2023", version: "V5, November 2023", url: "https://tech.ebu.ch/docs/r/r128.pdf", section: "Recommends h), k), m); revision history", accessed_at: "2026-11-30" }
-    limitations: ["Text extracted with a stdlib script dropped the minus glyphs; the signs of -23.0 LUFS and -1 dBTP follow the LUFS/dBTP convention and should be confirmed on the rendered page (medium confidence).", "R128 is a broadcast recommendation, not a speech-ML standard."]
+      - { source_type: specification, tier: 1, title: "EBU R 128: Loudness normalisation and permitted maximum level of audio signals", authors: "EBU", year: "2023", version: "V5, November 2023", url: "https://tech.ebu.ch/docs/r/r128.pdf", section: "Recommends h), i), k), m); revision history", accessed_at: "2026-12-01" }
+      - { source_type: specification, tier: 1, title: "EBU R 128 publication page", authors: "EBU", year: "2023", url: "https://tech.ebu.ch/publications/r128", section: "Summary ('average programme loudness of -23 LUFS'; V5.0, 21 Nov 2023)", accessed_at: "2026-12-01" }
+    limitations: ["Stdlib PDF text extraction drops minus glyphs; -23 LUFS is confirmed by the EBU publication page, while -1 dBTP rests on the PDF text plus the dBTP convention (the rendered glyph was not seen).", "V5 also allows +-0.2 LU in QC/workflow implementations and a deliberately lower target; neither is used in this module's arithmetic.", "R128 is a broadcast recommendation, not a speech-ML standard."]
     applicability: "Choosing a loudness target with a documented origin rather than folklore."
     curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
   - id: CLM-022
@@ -380,12 +381,31 @@ claims:
     applicability: "LAB B parity arm."
     curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: [] }
   - id: CLM-030
-    claim: "TODO_VERIFY: the resampler (filter type and length), downmix matrix for '-ac 1', and any dither applied by ffmpeg in Whisper's load_audio path, and which resampler librosa uses by default at a pinned version, were not verified. No numeric statement about them is made."
-    provenance: TODO_VERIFY
+    claim: "At FFmpeg commit f45a79f, libswresample defaults to the swr engine with a Kaiser-windowed sinc filter (kaiser_beta 9, filter_size 32, phase_shift 10, linear_interp and exact_rational on); option cutoff 0 becomes 0.97 in resample_init, with factor = min(out x cutoff / in, 1) and filter_length = ceil(filter_size / factor). dither_method defaults to 0 (none) and swresample.c dithers only when a method is set. For stereo to mono, swr_build_matrix2 assigns sqrt(1/2) to each of L and R, and auto_matrix divides the matrix by its largest row sum when that exceeds maxval, which is 1.0 for s16 output. Whisper's load_audio passes '-ac 1 -ar 16000 -f s16le' with no -af, resampler, or dither option. At librosa commit 9557810, librosa.load and librosa.resample default to res_type='soxr_hq'."
+    provenance: VERIFIED_FACT
     domain: resampling
-    concepts: [resampling, channel_layout, toolkit_parity]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Must not support any required outcome until ffmpeg libswresample/libavfilter source and librosa are read at pinned revisions."]
-    applicability: "Research backlog; LAB A measures the behaviour empirically instead."
-    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-A"], assessments: [] }
+    concepts: [resampling, channel_layout, dither, toolkit_parity]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/options.c", symbol: "options[] (engine, filter_type, kaiser_beta, filter_size, phase_shift, cutoff, dither_method, rematrix_maxval, clev, slev, lfe_mix_level)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/resample.c", symbol: "resample_init (double cutoff = cutoff0? cutoff0 : 0.97)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/rematrix.c", symbol: "swr_build_matrix2; auto_matrix", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/swresample.c", symbol: "swr_convert_internal (if(s->dither.method))", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "load_audio (cmd list)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/librosa/librosa", commit: "955781026f49db10587292bc213653e919c97f63", file: "librosa/core/audio.py", symbol: "load; resample (res_type default)", verification_date: "2026-12-01" }
+    limitations: ["Static reading; ffmpeg was not run.", "These are libswresample library defaults; the ffmpeg CLI inserts the resampler through its filter graph (fftools, libavfilter), which was not read.", "Whether float-to-s16 conversion rounds or truncates was not checked; soxr_hq filter parameters were not read."]
+    applicability: "Reproducing Whisper's ingestion path outside ffmpeg, and naming the resampler behind 'librosa' or 'ffmpeg' in a manifest."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-031
+    claim: "Derived from the CLM-030 code, not from running ffmpeg: Whisper's '-ac 1' on stereo input with s16 output gives coefficients sqrt(1/2)/1.414 = 0.5 each, i.e. mono = (L + R)/2, which cannot clip and puts a speaker present on only one channel at -6.02 dB. swr filter lengths for conversion to 16 kHz are ceil(32/factor) with factor = 16000 x 0.97 / f_in: 91 taps from 44.1 kHz (factor 0.3519), 99 from 48 kHz (0.3233), 46 from 22.05 kHz (0.7039); the pass-band edge is near 0.97 x 8000 = 7760 Hz, between torchaudio's 7920 Hz and resampy kaiser_best's 7339 Hz. Kaiser's design rule beta = 0.1102 (A - 8.7) maps beta 9 to roughly 90 dB of stop-band attenuation."
+    provenance: DERIVED
+    domain: resampling
+    concepts: [resampling, channel_layout, anti_alias_filter]
+    confidence: medium
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["The rematrix runs in an swr instance whose output format is s16 (maxval 1.0); for float or int32 output maxval is INT_MAX and the 0.7071 coefficients stay.", "Defaults in CLM-030 are not overridden by the ffmpeg CLI filter graph.", "The edge is cutoff x the lower Nyquist frequency, as factor = out x cutoff / in implies for downsampling.", "Kaiser's empirical rule describes the window, not the exact filter response."]
+    derivation: "Row abs-sum 2 x 0.70711 = 1.41421 > 1.0, so divide by 1.41421 -> 0.5 each; 20 log10 0.5 = -6.02. factor = 16000 x 0.97 / 44100 = 0.35193 -> 32 / 0.35193 = 90.93 -> 91; / 48000 = 0.32333 -> 98.97 -> 99; / 22050 = 0.70385 -> 45.46 -> 46. Edge 0.97 x 8000 = 7760. A = 9 / 0.1102 + 8.7 = 90.4. Checked in Python (Section 06 block)."
+    limitations: ["Not measured; LAB A measures the edge and the -6.02 dB single-channel level."]
+    applicability: "Predicting what Whisper's ingestion does to stereo calls and the top of the speech band."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
