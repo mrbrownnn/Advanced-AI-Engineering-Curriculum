@@ -1,0 +1,486 @@
+module: "06-encoder-decoder-asr"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "New module split from old speech-ai/02-speech-to-text Lesson SP2.3 (audited 2026-11-28). Sources from dossier 06 (2026-11-29); pinned code blobs re-hashed against the GitHub contents API on 2026-11-30; Whisper paper text (arXiv HTML v1) re-read for sections 2.1-2.3, 3.6, 4.5, 6; Hugging Face model configs read 2026-11-30. Frontier papers read at abstract level only; their numbers are author-reported."
+claims:
+  - id: CLM-001
+    claim: "Whisper resamples audio to 16,000 Hz and computes an 80-channel log-magnitude mel spectrogram on 25 ms windows with a 10 ms stride; a stem of two width-3 convolutions (the second with stride 2) feeds an encoder-decoder Transformer whose encoder and decoder have equal width and depth. Table 1 sizes: Tiny 4 layers/384 wide/6 heads/39M, Base 6/512/8/74M, Small 12/768/12/244M, Medium 24/1024/16/769M, Large 32/1280/20/1550M."
+    provenance: VERIFIED_FACT
+    domain: aed_architecture
+    concepts: [log_mel_frontend, conv_stem, encoder_decoder]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, Ilya Sutskever", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 2.2 Model; Table 1", accessed_at: "2026-11-29" }]
+    limitations: ["Paper v1 predates large-v3, which uses 128 mel bins (CLM-008)."]
+    applicability: "Front-end and model-size reasoning for any Whisper checkpoint."
+    curriculum_usage: { lessons: ["6.1"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-002
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, whisper/audio.py defines SAMPLE_RATE=16000, N_FFT=400, HOP_LENGTH=160, CHUNK_LENGTH=30, N_SAMPLES=480000, N_FRAMES=3000, N_SAMPLES_PER_TOKEN=HOP_LENGTH*2 and TOKENS_PER_SECOND=50; pad_or_trim pads or trims to exactly N_SAMPLES; mel_filters accepts only 80 or 128 bins; transcribe() sets input_stride=N_FRAMES/n_audio_ctx (2) and time_precision=input_stride*HOP_LENGTH/SAMPLE_RATE (0.02 s)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [log_mel_frontend, fixed_window, encoder_positions]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper audio front end and transcribe stride"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/audio.py; whisper/transcribe.py"
+        symbol: "SAMPLE_RATE; N_FFT; HOP_LENGTH; CHUNK_LENGTH; N_SAMPLES; N_FRAMES; TOKENS_PER_SECOND; pad_or_trim; mel_filters; transcribe.input_stride"
+        entry_point: "whisper.transcribe"
+        execution_path: "load_audio -> log_mel_spectrogram(padding=N_SAMPLES) -> pad_or_trim per window -> encoder"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/audio.py"
+    limitations: ["Static reading; nothing executed."]
+    applicability: "Window geometry and timestamp resolution of the reference implementation."
+    curriculum_usage: { lessons: ["6.1", "6.5"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-003
+    claim: "One 30 s window is 480,000 samples, 3,000 mel frames and 1,500 encoder positions of 20 ms; a 5 s clip still runs the full 1,500-position encoder, so 1,250 of 1,500 positions (83.3%) are padding; one hour needs at least 120 sequential windows, and 132 windows if every window advances 27.34 s."
+    provenance: DERIVED
+    domain: aed_architecture
+    concepts: [fixed_window, encoder_positions, padding_cost]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Constants of CLM-002; one stride-2 convolution in the stem (CLM-001); sequential seek decoding without VAD pre-segmentation."]
+    derivation: "30*16000=480000; 480000/160=3000; 3000/2=1500; 30/1500=0.02 s. 5 s/0.02 s=250 real positions, 1-250/1500=0.8333. 3600/30=120; ceil(3600/27.34)=ceil(131.68)=132."
+    limitations: ["Real seek advances vary per window; encoder cost per window is fixed but decoder cost depends on tokens emitted."]
+    applicability: "Cost and latency budgeting for short clips and long files."
+    curriculum_usage: { lessons: ["6.1", "6.5"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-004
+    claim: "Whisper was trained on 680,000 hours of weakly supervised audio, of which 117,000 hours cover 96 other languages, plus 125,000 hours of X-to-English translation; audio is cut into 30-second segments and no-speech segments are kept with sub-sampled probability as voice-activity training data."
+    provenance: VERIFIED_FACT
+    domain: aed_training
+    concepts: [weak_supervision, nospeech_token]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 1 and Section 2.1 Data Processing", accessed_at: "2026-11-29" }]
+    limitations: ["Training data is not public; per-language hours vary widely."]
+    applicability: "Explaining why the decoder emits fluent text and why non-speech handling is learned, not rule-based."
+    curriculum_usage: { lessons: ["6.1", "6.7"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-005
+    claim: "Listen, Attend and Spell emits characters with an attention decoder without independence assumptions between output characters, its stated key improvement over CTC; Kim et al. report that pure attention models are too flexible to predict proper alignments in noisy conditions and with long inputs because they lack CTC's left-to-right constraint, and add a CTC objective to fix this."
+    provenance: VERIFIED_FACT
+    domain: aed_architecture
+    concepts: [encoder_decoder, alignment_freedom]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Listen, Attend and Spell", authors: "William Chan, Navdeep Jaitly, Quoc V. Le, Oriol Vinyals", year: "2015", url: "https://arxiv.org/abs/1508.01211", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Joint CTC-Attention based End-to-End Speech Recognition using Multi-task Learning", authors: "Suyoun Kim, Takaaki Hori, Shinji Watanabe", year: "2016", url: "https://arxiv.org/abs/1609.06773", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; RNN-era models, not Whisper itself."]
+    applicability: "Why an AED can loop, skip, or invent text where CTC cannot."
+    curriculum_usage: { lessons: ["6.1", "6.7"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-006
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, tokenizer.get_encoding appends special tokens after the BPE ranks in this order: <|endoftext|>, <|startoftranscript|>, num_languages language tokens (default 99, sliced from a 100-entry LANGUAGES dict starting with en), <|translate|>, <|transcribe|>, <|startoflm|>, <|startofprev|>, <|nospeech|>, <|notimestamps|>, then 1501 timestamp tokens <|0.00|>..<|30.00|>; sot_sequence uses sot+1+index(language); Tokenizer.decode drops ids >= timestamp_begin; assets/multilingual.tiktoken has 50,257 ranks."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [special_tokens, timestamp_tokens, byte_bpe]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper tokenizer"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/tokenizer.py; whisper/assets/multilingual.tiktoken"
+        symbol: "get_encoding; Tokenizer.sot_sequence; Tokenizer.decode; Tokenizer.timestamp_begin; LANGUAGES"
+        entry_point: "whisper.tokenizer.get_tokenizer"
+        execution_path: "get_tokenizer -> get_encoding(num_languages) -> Tokenizer(sot_sequence)"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/tokenizer.py"
+    limitations: ["The number of language tokens is set by the checkpoint (num_languages), not by the tokenizer file."]
+    applicability: "Building prompts and parsing outputs by token id."
+    curriculum_usage: { lessons: ["6.2"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-007
+    claim: "With 99 language tokens the special block holds 1+1+99+6+1501=1608 tokens, giving eot=50257, sot=50258, <|en|>=50259, <|translate|>=50358, <|transcribe|>=50359, <|startofprev|>=50361, <|nospeech|>=50362, <|notimestamps|>=50363, timestamp_begin=50364 and vocabulary 51865; with 100 language tokens every id after the language block shifts by +1 (timestamp_begin=50365, vocabulary 51866). With n_text_ctx=448, the prompt keeps at most 223 previous tokens and sample_len is 224, but a full prompt makes the prefix 227 tokens, so the n_ctx stop rule ends sampling after 222 tokens."
+    provenance: DERIVED
+    domain: tokenizer_accounting
+    concepts: [special_tokens, prompt_budget]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Special order and rank count from CLM-006; n_text_ctx=448 from the Hugging Face configs in CLM-008; prompt and stop rules from CLM-009."]
+    derivation: "Ids are assigned sequentially from n_vocab=50257. Language block 50259..50357 (99 tokens), so translate=50259+99=50358; six task tokens end at 50363; timestamp_begin=50364; last timestamp 50364+1500=51864; size 51865. Prompt cap 448//2-1=223; sample_len 448//2=224; prefix 1 (startofprev)+223+3 (sot, lang, task)=227; the loop breaks once tokens exceed 448, i.e. after 448-227+1=222 sampled tokens."
+    limitations: ["The 448 value was read from Hugging Face-converted configs, not from the openai .pt checkpoint dims (CLM-030)."]
+    applicability: "Detecting hard-coded token ids that break between v2 and v3 checkpoints; context budgeting."
+    curriculum_usage: { lessons: ["6.2"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-008
+    claim: "The official Hugging Face configs report openai/whisper-large-v2 (revision ae4642769ce2ad8fc292556ccea8e901f1530655) with num_mel_bins=80 and vocab_size=51865, and openai/whisper-large-v3 (revision 06f233fe06e710322aca913c1bc4249a0d71fce1) with num_mel_bins=128 and vocab_size=51866; both have max_target_positions=448, max_source_positions=1500, 32 decoder layers and 20 decoder attention heads."
+    provenance: VERIFIED_FACT
+    domain: checkpoint_config
+    concepts: [log_mel_frontend, special_tokens, prompt_budget]
+    confidence: high
+    currentness_status: "CURRENT CHECKPOINT CONFIG"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper-large-v3 config"
+        repository: "https://huggingface.co/openai/whisper-large-v3"
+        commit: "06f233fe06e710322aca913c1bc4249a0d71fce1"
+        verification_date: "2026-11-30"
+        file: "config.json"
+        symbol: "num_mel_bins; vocab_size; max_target_positions; max_source_positions; decoder_layers; decoder_attention_heads"
+        url: "https://huggingface.co/openai/whisper-large-v3/blob/06f233fe06e710322aca913c1bc4249a0d71fce1/config.json"
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper-large-v2 config"
+        repository: "https://huggingface.co/openai/whisper-large-v2"
+        commit: "ae4642769ce2ad8fc292556ccea8e901f1530655"
+        verification_date: "2026-11-30"
+        file: "config.json"
+        symbol: "num_mel_bins; vocab_size; max_target_positions; max_source_positions"
+        url: "https://huggingface.co/openai/whisper-large-v2/blob/ae4642769ce2ad8fc292556ccea8e901f1530655/config.json"
+    limitations: ["Converted-format configs; the openai package reads dims from its own .pt checkpoints."]
+    applicability: "Front-end parity (80 vs 128 mel) and vocabulary checks when swapping checkpoints."
+    curriculum_usage: { lessons: ["6.1", "6.2"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-009
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, DecodingTask builds initial tokens as [sot_prev] + prompt[-(n_ctx//2 - 1):] + sot_sequence, sets sample_len = n_text_ctx//2, stops when tokens exceed n_ctx, suppresses <|nospeech|> and task tokens during sampling, records no_speech_prob as the softmax probability of <|nospeech|> at the SOT position on the first step, and reports avg_logprob = sum_logprob/(len(tokens)+1). DecodingOptions defaults are temperature 0, beam_size None, best_of None, suppress_tokens '-1', max_initial_timestamp 1.0."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [prompt_budget, nospeech_token, avg_logprob]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper decoding"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/decoding.py"
+        symbol: "DecodingOptions; DecodingTask._get_initial_tokens; DecodingTask._get_suppress_tokens; DecodingTask._main_loop; DecodingTask.run"
+        entry_point: "whisper.decoding.decode"
+        execution_path: "decode -> DecodingTask.run -> _main_loop (logit filters, decoder.update) -> avg_logprobs, no_speech_probs"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/decoding.py"
+    limitations: ["Static reading only."]
+    applicability: "Interpreting the per-window signals that long-form guards consume."
+    curriculum_usage: { lessons: ["6.2", "6.6"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-010
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, detect_language runs one decoder step from SOT, masks every non-language logit to -inf, takes the argmax and a softmax over the masked logits; transcribe() calls it once on pad_or_trim(mel) (the first 30 s) when no language is given and reuses that language for every later window."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [language_id, detect_once]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper language detection"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/decoding.py; whisper/transcribe.py"
+        symbol: "detect_language; transcribe"
+        entry_point: "whisper.transcribe"
+        execution_path: "transcribe -> pad_or_trim(mel, N_FRAMES) -> model.detect_language -> decode_options['language'] fixed"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/decoding.py"
+    limitations: ["Other runtimes add per-segment detection or thresholds; check them separately."]
+    applicability: "Multilingual and code-switched long-form audio."
+    curriculum_usage: { lessons: ["6.3"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-011
+    claim: "The Whisper paper predicts one of 99 language tokens (targets from a VoxLingua107 model) right after <|startoftranscript|>, or <|nospeech|> when there is no speech; zero-shot Whisper reaches 64.5% language-ID accuracy on Fleurs versus 71.4 (w2v-bert-51) and 77.7 (mSLAM-CTC) for supervised models, partly because 20 Fleurs languages have no Whisper training data."
+    provenance: VERIFIED_FACT
+    domain: language_id
+    concepts: [language_id, nospeech_token]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 2.3 Multitask Format; Section 3.6 and Table 5", accessed_at: "2026-11-29" }]
+    limitations: ["Paper-era models; later checkpoints not covered by Table 5."]
+    applicability: "Setting expectations for automatic language detection."
+    curriculum_usage: { lessons: ["6.2", "6.3"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-012
+    claim: "Masked-softmax language probabilities renormalize over language tokens only, so logits en=4.0, de=3.0, nl=2.5 give 0.629/0.231/0.140; because transcribe() fixes the language from the first window, a 30 s introduction in language A forces every later window of language B through the <|A|> prefix."
+    provenance: DERIVED
+    domain: language_id
+    concepts: [language_id, detect_once]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["detect_language and transcribe behave as in CLM-010; logits are synthetic."]
+    derivation: "softmax([4,3,2.5]) = exp(0,-1,-1.5)/sum = 1/1.591, 0.368/1.591, 0.223/1.591 = 0.629, 0.231, 0.140. decode_options['language'] is set once before the window loop and never reassigned inside it."
+    limitations: ["What the model emits under a wrong language token (translation, transliteration, or deletion) is checkpoint-dependent and must be measured."]
+    applicability: "Diagnosing whole-file language errors."
+    curriculum_usage: { lessons: ["6.3"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-013
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, ApplyTimestampRules suppresses <|notimestamps|>, forces timestamps to come in pairs except directly before EOT, forbids decreasing timestamps and forces nonzero segment length ('to prevent infinite looping'), allows only timestamp tokens at the first sampled position up to timestamp_begin + round(max_initial_timestamp/0.02), and masks all text tokens when the log-sum-exp of timestamp log-probabilities exceeds the best text-token log-probability."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [timestamp_tokens, constrained_decoding]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper timestamp logit filter"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/decoding.py"
+        symbol: "ApplyTimestampRules.apply; DecodingTask.__init__ (max_initial_timestamp_index)"
+        entry_point: "whisper.decoding.decode"
+        execution_path: "_main_loop -> logit_filters -> ApplyTimestampRules.apply -> decoder.update"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/decoding.py"
+    limitations: ["Rules are decoding constraints, not model guarantees; a wrong but well-formed timestamp passes."]
+    applicability: "Segment timestamps and the seek position they control."
+    curriculum_usage: { lessons: ["6.4"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-014
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, word timestamps come from timing.find_alignment: a teacher-forced pass collects cross-attention weights of model.alignment_heads, applies softmax over frames, z-normalizes across tokens, median-filters with medfilt_width=7, averages heads, runs DTW on the negated matrix, and converts jump frames to seconds by dividing by TOKENS_PER_SECOND; transcribe() scores word anomalies (probability < 0.15, duration < 0.133 s or > 2.0 s) and treats a segment as anomalous at score >= 3 only when hallucination_silence_threshold is set."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [word_timestamps, dtw_alignment, alignment_heads]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper word timing"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/timing.py; whisper/transcribe.py"
+        symbol: "find_alignment; dtw_cpu; backtrace; median_filter; add_word_timestamps; word_anomaly_score; is_segment_anomaly"
+        entry_point: "whisper.transcribe(word_timestamps=True)"
+        execution_path: "transcribe -> add_word_timestamps -> find_alignment -> dtw(-matrix) -> jump_times"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/timing.py"
+    limitations: ["Alignment heads are per-checkpoint constants; accuracy is not guaranteed by the code."]
+    applicability: "Word-level timing for captions, redaction, and diarization merge."
+    curriculum_usage: { lessons: ["6.4", "6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-015
+    claim: "Yeh et al. report that specific Whisper attention heads capture accurate word alignments, that characters align better than wordpieces, and that head filtering with character teacher forcing beats prior work at 20-100 ms tolerance, noting prior evaluations typically used more than 200 ms; CrisperWhisper reports that adjusting the tokenizer improves word timestamps from DTW on cross-attention."
+    provenance: VERIFIED_FACT
+    domain: word_timestamps
+    concepts: [word_timestamps, alignment_heads]
+    confidence: medium
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Whisper Has an Internal Word Aligner", authors: "Sung-Lin Yeh et al.", year: "2025", url: "https://arxiv.org/abs/2509.09987", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "CrisperWhisper: Accurate Timestamps on Verbatim Speech Transcriptions", authors: "Laurin Wagner et al.", year: "2024", url: "https://arxiv.org/abs/2408.16589", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; results are author-reported."]
+    applicability: "Choosing a timing tolerance and an alignment method."
+    curriculum_usage: { lessons: ["6.4"], labs: ["LAB-E"], assessments: [] }
+  - id: CLM-016
+    claim: "Whisper's long-form heuristics (paper Section 4.5) are beam search with 5 beams, temperature starting at 0 and raised by 0.2 up to 1.0 when average log-probability is below -1 or gzip compression ratio exceeds 2.4, previous-text conditioning only when the applied temperature is below 0.5, a no-speech probability threshold of 0.6 combined with the log-probability threshold because <|nospeech|> alone is not sufficient, and an initial timestamp constrained to 0.0-1.0 s. Table 7 average WER over seven long-form sets: greedy 11.0, +beam 10.6, +temperature fallback 10.6, +VAD 10.2, +previous text 10.0, +initial-timestamp constraint 10.0. Section 6 lists repeat loops, missing first or last words, and complete hallucination as remaining failures."
+    provenance: VERIFIED_FACT
+    domain: long_form_decoding
+    concepts: [temperature_fallback, compression_ratio, sequential_seek, hallucination]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 4.5, Table 7, Section 6", accessed_at: "2026-11-29" }]
+    limitations: ["Table 7 averages hide per-dataset regressions (several rows get worse when a heuristic is added)."]
+    applicability: "Default long-form configuration and its known residual failures."
+    curriculum_usage: { lessons: ["6.5", "6.6", "6.7"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-017
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, transcribe() defaults are temperature=(0.0,0.2,0.4,0.6,0.8,1.0), compression_ratio_threshold=2.4, logprob_threshold=-1.0, no_speech_threshold=0.6, condition_on_previous_text=True, word_timestamps=False, hallucination_silence_threshold=None; decode_with_fallback sets needs_fallback for compression ratio or low avg_logprob, then resets it to False when no_speech_prob > 0.6 and avg_logprob < -1, and returns the last decode tried; the window loop skips a window (seek += segment_size) when no_speech_prob > 0.6 unless avg_logprob > -1; with consecutive timestamps it seeks to the last timestamp (seek += last_timestamp_pos * input_stride) unless the output ends in a single timestamp; previous text is dropped when condition_on_previous_text is False or result.temperature > 0.5. The CLI defaults --beam_size 5 and --best_of 5, while the Python API leaves both unset (greedy at T=0)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [temperature_fallback, compression_ratio, sequential_seek, condition_on_previous_text]
+    confidence: high
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper transcribe loop"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-11-30"
+        file: "whisper/transcribe.py; whisper/utils.py"
+        symbol: "transcribe; decode_with_fallback; should_skip; seek update; prompt_reset_since; cli; compression_ratio"
+        entry_point: "whisper.transcribe"
+        execution_path: "window loop -> decode_with_fallback -> should_skip -> segment split at timestamps -> seek update -> prompt reset"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/transcribe.py"
+    limitations: ["Static reading; other runtimes reimplement this loop (CLM-022)."]
+    applicability: "Every production use of the reference long-form path."
+    curriculum_usage: { lessons: ["6.5", "6.6"], labs: ["LAB-B", "LAB-C"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-018
+    claim: "If a window's last complete timestamp is <|27.34|>, its position is 1367, seek advances by 1367*2=2734 mel frames (27.34 s), and the next window re-decodes the final 2.66 s of the previous one; a wrong last timestamp therefore either re-decodes or skips audio by exactly its error."
+    provenance: DERIVED
+    domain: long_form_decoding
+    concepts: [sequential_seek, timestamp_tokens]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Seek rule of CLM-017; input_stride 2 and 10 ms mel frames (CLM-002)."]
+    derivation: "27.34/0.02=1367; 1367*2=2734 frames; 2734*0.01=27.34 s; 30-27.34=2.66 s. If the last completed segment truly ended at 27.94 s, the next window starts 0.60 s early and re-decodes it; if it truly ended at 26.74 s, the 0.60 s between 26.74 and 27.34 (the start of the dropped unfinished segment) is never decoded."
+    limitations: ["Re-decoded overlap can duplicate or drop words at the boundary depending on the decoder."]
+    applicability: "Diagnosing duplicated or missing phrases at window boundaries."
+    curriculum_usage: { lessons: ["6.5"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-019
+    claim: "WhisperX reports that buffered or sliding-window long-form Whisper is prone to drifting, hallucination and repetition and prevents batching, and that VAD Cut & Merge pre-segmentation improves quality and enables a twelve-fold speedup through batched inference, with word timestamps from forced phoneme alignment; at m-bain/whisperx 8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365, FasterWhisperPipeline.transcribe merges VAD segments to chunk_size=30 with vad_onset 0.500 before batched decoding."
+    provenance: VERIFIED_FACT
+    domain: long_form_decoding
+    concepts: [vad_presegmentation, batched_decoding]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "WhisperX: Time-Accurate Speech Transcription of Long-Form Audio", authors: "Max Bain, Jaesung Huh, Tengda Han, Andrew Zisserman", year: "2023", url: "https://arxiv.org/abs/2303.00747", section: "Abstract", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "whisperx batched pipeline"
+        repository: "https://github.com/m-bain/whisperx"
+        commit: "8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365"
+        verification_date: "2026-11-30"
+        file: "whisperx/asr.py"
+        symbol: "FasterWhisperPipeline.transcribe; merge_chunks; default_vad_options"
+        url: "https://github.com/m-bain/whisperx/blob/8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365/whisperx/asr.py"
+    limitations: ["Speedup is author-reported for their hardware and batch size."]
+    applicability: "Choosing between sequential seek and segment-then-batch."
+    curriculum_usage: { lessons: ["6.5"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-020
+    claim: "Compression ratio is UTF-8 bytes over zlib-compressed bytes: 'Thank you. ' repeated 30 times is 330/24 = 13.75, an 80-byte ordinary sentence is 1.05, three repeats are 1.5 and a single 'Thank you.' is 0.56, so the 2.4 threshold catches long loops but not short or single-phrase hallucinations; avg_logprob divides by len+1, so logprobs [-0.3,-2.5,-1.9,-0.2] give -0.98 (passes -1.0) where a plain mean gives -1.225 (fails)."
+    provenance: DERIVED
+    domain: long_form_decoding
+    concepts: [compression_ratio, avg_logprob]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["compression_ratio and avg_logprob as in CLM-009 and CLM-017; Python zlib default level; synthetic strings and logprobs."]
+    derivation: "Computed with zlib.compress in the module's runnable check. -4.9/(4+1)=-0.98; -4.9/4=-1.225."
+    limitations: ["Byte counts depend on zlib version and level; ratios are illustrative."]
+    applicability: "Predicting which hallucinations the guards can and cannot see."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-021
+    claim: "In the reference transcribe() loop, the silence guard's condition (no_speech_prob > 0.6 and avg_logprob < -1) implies the window-skip condition (no_speech_prob > 0.6 and not avg_logprob > -1), so when the guard cancels a repetition fallback the repetitive text is discarded and seek jumps a full 30 s window; the visible cost is deleted speech in that window, not an emitted loop. A confident single-phrase output on silence (avg_logprob > -1, compression ratio < 2.4) passes every guard."
+    provenance: DERIVED
+    domain: long_form_decoding
+    concepts: [temperature_fallback, nospeech_token, hallucination]
+    confidence: medium
+    currentness_status: "CURRENT REFERENCE SNAPSHOT"
+    assumptions: ["Code paths of CLM-017 at the pinned commit; default thresholds; hallucination_silence_threshold unset."]
+    derivation: "Guard requires avg < -1, hence avg > -1 is false and should_skip stays True; the loop executes seek += segment_size and continue before any segment is appended. For the confident case, needs_fallback is False (ratio <= 2.4, avg >= -1) and should_skip is reset because avg > -1. Open PR openai/whisper#2795 describes the guard as causing endless loops; this trace scopes that claim to runtimes whose window loop differs."
+    limitations: ["Static trace; must be confirmed with logged per-window signals (LAB B). Other runtimes may not pair the two conditions."]
+    applicability: "Reading bug reports against the actual control flow before changing thresholds."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-B"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-022
+    claim: "At huggingface/transformers 518453161921c2e908a64913949dbaaafba64e3e, WhisperGenerationMixin.generate defaults condition_on_prev_tokens, temperature, compression_ratio_threshold, logprob_threshold and no_speech_threshold to None and computes compression ratio on little-endian token-id bytes (2 bytes per id for a 51865 vocabulary), with a docstring calling 1.35 a common threshold; at SYSTRAN/faster-whisper 6cb639e70786aea42b9233006ae60eaf07190bdb, WhisperModel.transcribe defaults beam_size=5, vad_filter=False, without_timestamps=False, while BatchedInferencePipeline.transcribe defaults beam_size=5, vad_filter=True, without_timestamps=True; both keep 2.4/-1.0/0.6 thresholds."
+    provenance: VERIFIED_FACT
+    domain: runtime_parity
+    concepts: [runtime_parity, compression_ratio]
+    confidence: high
+    currentness_status: "CURRENT MAIN SNAPSHOTS"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Whisper generation"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "518453161921c2e908a64913949dbaaafba64e3e"
+        verification_date: "2026-11-30"
+        file: "src/transformers/models/whisper/generation_whisper.py"
+        symbol: "WhisperGenerationMixin.generate; WhisperGenerationMixin._retrieve_compression_ratio"
+        url: "https://github.com/huggingface/transformers/blob/518453161921c2e908a64913949dbaaafba64e3e/src/transformers/models/whisper/generation_whisper.py"
+      - source_type: source_code
+        tier: 1
+        title: "faster-whisper transcribe"
+        repository: "https://github.com/SYSTRAN/faster-whisper"
+        commit: "6cb639e70786aea42b9233006ae60eaf07190bdb"
+        verification_date: "2026-11-30"
+        file: "faster_whisper/transcribe.py"
+        symbol: "WhisperModel.transcribe; BatchedInferencePipeline.transcribe"
+        url: "https://github.com/SYSTRAN/faster-whisper/blob/6cb639e70786aea42b9233006ae60eaf07190bdb/faster_whisper/transcribe.py"
+    limitations: ["Main-branch snapshots, not releases; defaults change between versions."]
+    applicability: "Runtime migration and threshold porting."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-C"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-023
+    claim: "Koenecke et al. report that roughly 1% of evaluated Whisper transcriptions contained entire hallucinated phrases or sentences absent from the audio, that 38% of those hallucinations include explicit harms, and that hallucination rates differ for speakers with aphasia, linked to longer non-vocal durations."
+    provenance: VERIFIED_FACT
+    domain: hallucination
+    concepts: [hallucination, harm_assessment]
+    confidence: medium
+    currentness_status: "REFERENCE / CURRENT CAUTION"
+    evidence: [{ source_type: paper, tier: 1, title: "Careless Whisper: Speech-to-Text Hallucination Harms", authors: "Allison Koenecke et al.", year: "2024", url: "https://arxiv.org/abs/2402.08021", section: "Abstract", accessed_at: "2026-11-30" }]
+    limitations: ["2023 API-era evaluation; rate is dataset- and version-specific. Venue not re-checked."]
+    applicability: "Why insertion audits matter more than average WER for user harm."
+    curriculum_usage: { lessons: ["6.7"], labs: ["LAB-D"], assessments: ["Mastery-06"] }
+  - id: CLM-024
+    claim: "2025-2026 hallucination work (author-reported, abstract-level): non-speech audio triggers a recurring set of phrases usable as a bag-of-hallucinations post-filter (Baranski et al.); 3 of 20 large-v3 decoder self-attention heads account for over 75% of non-speech hallucinations on UrbanSound, and fine-tuning them gives over 80% reduction with under 0.1% WER degradation on LibriSpeech (Calm-Whisper); low-rank projection of decoder activations lowers non-speech hallucination rate from 31.31% to 2.44% always-on or 3.74% gated, with gated WER +0.33 to +4.39 points on LibriSpeech; raising the null-token score suppresses fabrication but deletes valid speech (Borodin et al.); large-v3 emits words on 61.9% of 42 room-tone clips and the best non-speech checkpoint in one study deletes 58% of repeated speech (Zolkepli et al.); decoder-state probing detects hallucinations better than text metrics or LLM judges (Jasinski et al.)."
+    provenance: VERIFIED_FACT
+    domain: hallucination
+    concepts: [hallucination, suppression_deletion_tradeoff]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio", authors: "Mateusz Baranski et al.", year: "2025", url: "https://arxiv.org/abs/2501.11378", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Calm-Whisper: Reduce Whisper Hallucination On Non-Speech By Calming Crazy Heads Down", authors: "Yingzhi Wang et al.", year: "2025", url: "https://arxiv.org/abs/2505.12969", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Reducing Hallucinated Transcripts in Whisper via Hallucination Space Projection", authors: "Maryam Abbasihafshejani et al.", year: "2026", url: "https://arxiv.org/abs/2609.04561", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "The Null Token Knows: Reducing Message-Free Hallucination in ASR and NMT", authors: "Kirill Borodin et al.", year: "2026", url: "https://arxiv.org/abs/2608.15940", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "How to Reduce Whisper Hallucination", authors: "Husein Zolkepli et al.", year: "2026", url: "https://arxiv.org/abs/2609.32560", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "From Text Metrics to Model Internals: A Study of Whisper ASR Hallucination Detection", authors: "Jan Jasinski et al.", year: "2026", url: "https://arxiv.org/abs/2606.23060", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Preprints read at abstract level; venues not verified; benchmarks differ, so numbers are not comparable across papers."]
+    applicability: "Choosing and evaluating a mitigation; every method must be scored on suppression and deletion together."
+    curriculum_usage: { lessons: ["6.7"], labs: ["LAB-D"], assessments: ["Mastery-06"] }
+  - id: CLM-025
+    claim: "Whisper-CD (author-reported) is a training-free contrastive decoder that contrasts clean-audio logits with Gaussian-noise, silence and time-shift negatives combined by log-sum-exp, reducing WER by up to 24.3 points on CORAAL with 48% faster token generation than beam search across five English long-form benchmarks, and notes that errors are amplified when the previous segment's transcription is used as decoding context."
+    provenance: VERIFIED_FACT
+    domain: long_form_decoding
+    concepts: [condition_on_previous_text, hallucination]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Whisper-CD: Accurate Long-Form Speech Recognition using Multi-Negative Contrastive Decoding", authors: "Hoseong Ahn et al.", year: "2026", url: "https://arxiv.org/abs/2603.06193", section: "Abstract", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level; extra forward passes per token; venue not verified."]
+    applicability: "Inference-time alternative to temperature fallback for long-form English."
+    curriculum_usage: { lessons: ["6.5", "6.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-026
+    claim: "Alternatives to the Whisper recipe (author-reported, abstract-level): Distil-Whisper is 5.8x faster with 51% fewer parameters, within 1% WER out of distribution and less prone to long-form hallucination, and supports speculative decoding with 2x speed-up; OWSM and OWSM v3.1 reproduce Whisper-style multitask AED training on public data; OWSM-CTC is an encoder-only CTC model for ASR, translation and LID that its authors describe as more robust and 3-4x faster at inference; Canary is a FastConformer AED trained on an order of magnitude less data than Whisper; Voxtral is an audio chat model with a 32K context handling up to 40 minutes of audio."
+    provenance: VERIFIED_FACT
+    domain: aed_alternatives
+    concepts: [encoder_decoder, runtime_parity]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT / FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Distil-Whisper: Robust Knowledge Distillation via Large-Scale Pseudo Labelling", authors: "Sanchit Gandhi, Patrick von Platen, Alexander M. Rush", year: "2023", url: "https://arxiv.org/abs/2311.00430", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Reproducing Whisper-Style Training Using an Open-Source Toolkit and Publicly Available Data", authors: "Yifan Peng et al.", year: "2023", url: "https://arxiv.org/abs/2309.13876", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "OWSM v3.1: Better and Faster Open Whisper-Style Speech Models based on E-Branchformer", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2401.16658", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "OWSM-CTC: An Open Encoder-Only Speech Foundation Model for Speech Recognition, Translation, and Language Identification", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2402.12654", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Less is More: Accurate Speech Recognition & Translation without Web-Scale Data", authors: "Krishna C. Puvvada et al.", year: "2024", url: "https://arxiv.org/abs/2406.19674", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Voxtral", authors: "Alexander H. Liu et al.", year: "2025", url: "https://arxiv.org/abs/2507.13264", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Each comparison is scoped to the authors' benchmarks and hardware."]
+    applicability: "Architecture choice when hallucination, latency, or data licensing dominate."
+    curriculum_usage: { lessons: ["6.1"], labs: ["LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-027
+    claim: "Hallucination mitigation must be scored with two rates on separate sets: non-speech emission rate HR = clips with any emitted word / non-speech clips, and speech deletion rate DR = reference utterances with no recovered words / reference utterances; on a synthetic fixture where gating moves HR from 62/100 to 9/100 and DR from 3/200 to 21/200, 53 clips are fixed while 18 real utterances are lost."
+    provenance: DERIVED
+    domain: evaluation
+    concepts: [suppression_deletion_tradeoff, hallucination]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT"
+    assumptions: ["Disjoint labelled non-speech and short-speech sets; counts are synthetic."]
+    derivation: "Any suppressor that lowers emission probability on uncertain inputs also lowers it on short, quiet, or repeated real speech; WER on long speech-only sets cannot see either term. 62-9=53; 21-3=18; HR 0.62->0.09, DR 0.015->0.105."
+    limitations: ["Utterance-level rates ignore partial deletions; add word-level deletion for long utterances."]
+    applicability: "Release gates for VAD, threshold, or model-level hallucination fixes."
+    curriculum_usage: { lessons: ["6.7"], labs: ["LAB-D"], assessments: ["Mastery-06"] }
+  - id: CLM-028
+    claim: "On audio with long non-speech stretches, VAD pre-segmentation plus default guards reduces insertions inside reference-silent regions relative to guards alone, and increases deletion of short real utterances by a measurable amount that depends on VAD onset/offset."
+    provenance: HYPOTHESIS
+    domain: long_form_decoding
+    concepts: [vad_presegmentation, suppression_deletion_tradeoff]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Silent-region insertions fall and short-utterance deletions rise when VAD is enabled, with the deletion rise growing as the VAD onset threshold rises."
+      measurement_target: "Per-window no_speech_prob, avg_logprob, compression ratio, temperature, silent-region insertions, HR and DR (CLM-027) for VAD off/on across three onset values on the same recordings."
+      falsifying_observation: "Insertions do not fall within paired uncertainty, or deletions do not change across onset values."
+    limitations: ["Depends on VAD model, checkpoint, and recording conditions."]
+    applicability: "Deciding whether to add VAD in front of a Whisper deployment."
+    curriculum_usage: { lessons: ["6.5", "6.7"], labs: ["LAB-B", "LAB-D"], assessments: ["Incident-06.1"] }
+  - id: CLM-029
+    claim: "Running the same checkpoint and audio through openai/whisper, faster-whisper (sequential and batched) and transformers with parameter names copied across runtimes produces different per-window guard decisions and transcripts, driven mainly by default VAD, timestamp, and compression-ratio definitions rather than by numerical kernels."
+    provenance: HYPOTHESIS
+    domain: runtime_parity
+    concepts: [runtime_parity, compression_ratio]
+    confidence: medium
+    currentness_status: "CURRENT MAIN SNAPSHOTS"
+    hypothesis:
+      prediction: "After aligning VAD, timestamps, beam size and compression-ratio definition, transcript differences shrink to a small residual; before alignment they are large on long, pause-heavy audio."
+      measurement_target: "Word-level diff, silent-region insertions, guard firings and WER per runtime, before and after explicit parameter alignment, on a fixed audio set."
+      falsifying_observation: "Differences persist at similar size after alignment (kernels or model conversion dominate), or there is no difference before alignment."
+    limitations: ["Runtime versions change; pin them."]
+    applicability: "Runtime migrations."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-C"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-030
+    claim: "TODO_VERIFY: (a) n_text_ctx=448 and n_mels=128 read directly from the openai .pt checkpoint dims (only Hugging Face configs were read); (b) the root cause behind faster-whisper issue #1179 ('BatchedInferencePipeline degrades transcription quality heavily'), whose body was not read; (c) venues of the frontier preprints."
+    provenance: TODO_VERIFY
+    domain: verification_backlog
+    concepts: [runtime_parity, prompt_budget]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Must not support any required outcome until resolved."]
+    applicability: "Research backlog for the next verification pass."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-C"], assessments: [] }
