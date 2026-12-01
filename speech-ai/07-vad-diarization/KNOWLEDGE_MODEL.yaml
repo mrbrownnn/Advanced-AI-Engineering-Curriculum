@@ -137,7 +137,7 @@ mathematical_models:
     evidence_ids: ["CLM-019"]
     derived_from: ["MECH-06"]
   - id: "MATH-07"
-    description: "DER speaker-count decomposition; JER per-speaker mean; collar budget c*B (centered total width) versus 2c*B (per side)."
+    description: "DER speaker-count decomposition; JER per-speaker mean; collar budget c*B for pyannote.metrics collar c (centered total width) versus 2c*B for md-eval -c c (per side), so pyannote collar=0.5 equals md-eval -c 0.25."
     evidence_ids: ["CLM-023", "CLM-026"]
     derived_from: ["MECH-07"]
 
@@ -159,8 +159,8 @@ implementation_mechanisms:
     evidence_ids: ["CLM-020", "CLM-022"]
     derived_from: ["MECH-05", "MECH-06"]
   - id: "IMPL-05"
-    description: "pyannote.metrics 2b02d045: DiarizationErrorRate defaults (collar 0, skip_overlap False), extrude centered collar of total width, JaccardErrorRate per-speaker average."
-    evidence_ids: ["CLM-025"]
+    description: "pyannote.metrics 2b02d045: DiarizationErrorRate defaults (collar 0, skip_overlap False), extrude centered collar of total width, JaccardErrorRate per-speaker average; SCTK md-eval.pl add_collars_to_uem per-side collar (+/- c, called by dscore)."
+    evidence_ids: ["CLM-025", "CLM-029"]
     derived_from: ["MECH-07"]
 
 failure_modes:
@@ -174,7 +174,7 @@ failure_modes:
     derived_from: ["MECH-02", "MATH-02"]
   - id: "FAIL-03"
     description: "Clustering thresholds transferred across algorithms, domains, or distance/cosine semantics cause over- or under-clustering visible as confusion and quiet-speaker merges."
-    evidence_ids: ["CLM-010", "CLM-011", "CLM-029"]
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-032"]
     derived_from: ["MECH-04", "MATH-04"]
   - id: "FAIL-04"
     description: "Slot and overlap caps: more speakers than slots causes slot reuse and confusion; more than m overlapping speakers forces miss."
@@ -182,7 +182,7 @@ failure_modes:
     derived_from: ["MECH-05", "MATH-05"]
   - id: "FAIL-05"
     description: "Unpinned upgrades change segmentation, embedding, and clustering together, so DER deltas cannot be attributed."
-    evidence_ids: ["CLM-012"]
+    evidence_ids: ["CLM-012", "CLM-033"]
     derived_from: ["MECH-06"]
   - id: "FAIL-06"
     description: "Convention drift: collar width semantics, overlap scoring, UEM, and pause annotation change DER without any system change; DER hides quiet speakers that JER exposes."
@@ -211,9 +211,9 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "Verify WebRTC VAD modes, md-eval collar semantics, community-1 checkpoint internals, VBx Fa/Fb roles, and DiariZen challenge DER values."
-    evidence_ids: ["CLM-028", "CLM-029"]
-    derived_from: ["FAIL-01", "FAIL-03", "FAIL-06"]
+    description: "Verify the community-1 checkpoint chunk duration and max_speakers_per_chunk (gated config) and any canonical energy-VAD margin."
+    evidence_ids: ["CLM-031"]
+    derived_from: ["FAIL-01", "FAIL-04"]
 
 candidate_capabilities:
   - { capability: "Predict and tune VAD segment output from its scoring model and state machine, and evaluate VADs without window, prior, or convention artifacts.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "FAIL-01", "FAIL-02"] }

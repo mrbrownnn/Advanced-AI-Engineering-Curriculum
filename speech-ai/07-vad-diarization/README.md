@@ -27,7 +27,7 @@ Scope boundaries:
 - Confidence intervals and significance tests for DER belong to Speech Module 12.
 - Endpointing and turn-taking for voice agents belong to Speech Module 13. A VAD that cuts a sentence there is an agent failure, not a DER failure.
 
-**Research cutoff:** 2026-11-29. Source code was read at the pinned commits in §05 on 2026-11-29. The pyannote.metrics collar implementation, the pyannote segmentation-task defaults, the pyannote-audio 3.1.1 tag, and the x-vector paper were read on 2026-11-30. Paper numbers marked author-reported come from the abstracts or tables named in the registry and were not reproduced.
+**Research cutoff:** 2026-11-29. Source code was read at the pinned commits in §05 on 2026-11-29. The pyannote.metrics collar implementation, the pyannote segmentation-task defaults, the pyannote-audio 3.1.1 tag, and the x-vector paper were read on 2026-11-30. The WebRTC VAD header, SCTK `md-eval.pl`, the dscore scorer, VBx §3 (eq. 13), the BUT MLC-SLM tables, the pyannote-audio README benchmark, and the community-1 model card were read on 2026-12-01. Paper numbers marked author-reported come from the abstracts or tables named in the registry and were not reproduced.
 
 **Module Orientation**
 
@@ -174,8 +174,8 @@ where:
 *Step-by-step.*
 
 1. A frame with RMS amplitude $r$ has mean square $r^2$, so $E_t=20\log_{10} r$. RMS 0.1 gives −20 dBFS and RMS 0.01 gives −40 dBFS. Each factor of 10 in amplitude is 20 dB.
-2. An energy VAD declares speech when $E_t > \hat N + \Delta$, where $\hat N$ is a running noise-floor estimate and $\Delta$ a margin. No canonical $\Delta$ exists. This module uses $\Delta=6$ dB as an exercise value only, and the WebRTC VAD modes are not sourced here (TODO_VERIFY, CLM-028).
-3. At 0 dB SNR, speech and noise have equal power, so speech-plus-noise frames sit only about 3 dB above noise-only frames ($10\log_{10}2=3.01$). That is below a 6 dB margin: the energy VAD misses all of it, whatever you set $\hat N$ to (**D**, CLM-003).
+2. An energy VAD declares speech when $E_t > \hat N + \Delta$, where $\hat N$ is a running noise-floor estimate and $\Delta$ a margin. No canonical $\Delta$ was found in the sources read; this module uses $\Delta=6$ dB as an exercise value only (TODO_VERIFY, CLM-031). WebRTC VAD, the common non-neural baseline, does not expose a dB margin at all: it takes an integer aggressiveness mode 0–3, where a higher mode is more restrictive about reporting speech (fewer false alarms, more misses), and accepts only 10, 20, or 30 ms frames at 8, 16, or 32 kHz (**O**, CLM-028).
+3. At 0 dB SNR, speech and noise have equal power, so speech-plus-noise frames sit only about 3 dB above noise-only frames ($10\log_{10}2=3.01$). That is below a 6 dB margin: with $\hat N$ tracking the noise floor, the energy VAD misses those frames on average. Lowering $\hat N$ or $\Delta$ to catch them also passes noise-only frames, because the two populations are only 3 dB apart (**D**, CLM-003).
 4. With hop $W$ samples at rate $f_s$, a duration rule of $D$ ms becomes a frame count. Silero closes a segment when silence $\ge$ `min_silence_samples` and keeps it when its length is $>$ `min_speech_samples`, so:
 
 $$
@@ -189,7 +189,7 @@ where $N_{\text{sil}}$ is the number of sub-threshold frames needed to close a s
 
 **Break cases:**
 - a single threshold with no hysteresis flickers on breathy speech;
-- a raised `threshold=0.1` makes the exit threshold `max(-0.05, 0.01)=0.01`, so segments almost never close;
+- a lowered `threshold=0.1` makes the exit threshold `max(-0.05, 0.01)=0.01`, so segments almost never close;
 - 8 kHz telephony audio sent to the 16 kHz path;
 - music or TV in the background passes an energy VAD;
 - `min_speech_duration_ms` deletes one-word answers in call-center audio.
@@ -387,7 +387,13 @@ At the pinned pyannote-audio develop commit (**O**, CLM-011):
 - If the resulting count falls outside `min_clusters`/`max_clusters`, or differs from a requested `num_clusters`, it re-clusters with KMeans on the normalized embeddings.
 - `default_parameters()` returns clustering `threshold=0.6`, `Fa=0.07`, `Fb=0.8`, and VBx tunes `threshold` in [0.5, 0.8].
 
-What exactly `Fa` and `Fb` scale in the VBx objective comes from the VBx paper's notation, which was not read at section level here (TODO_VERIFY, CLM-029). Treat them as tuned hyperparameters.
+`Fa` and `Fb` come from the VBx paper's modified evidence lower bound (eq. 13) (**O**, CLM-032):
+- $F_A$ multiplies the expected log-likelihood of the x-vectors, $\mathbb{E}_{q(Y,Z)}[\ln p(X\mid Y,Z)]$, that is, the acoustic evidence;
+- $F_B$ multiplies the speaker-model term $\mathbb{E}_{q(Y)}[\ln p(Y)/q(Y)] = -\mathrm{KL}(q(Y)\,\|\,p(Y))$;
+- the third term, the KL divergence of the HMM state path $Z$, is left unscaled;
+- the theoretically correct values are $F_A=F_B=1$.
+
+The pyannote defaults `Fa=0.07`, `Fb=0.8` therefore weight the acoustic evidence at 7% of its nominal value relative to the speaker-model and transition terms. Both are tuned hyperparameters, and a value tuned with one embedding model does not transfer to another.
 
 **Quantitative Model / Derivation:**
 
@@ -461,7 +467,7 @@ pyannote's segmentation task at the pinned develop commit has these defaults (**
 - `max_speakers_per_frame=2`, which is $m$;
 - `max_speakers_per_chunk=None`. When unset, `setup()` scans training windows with a 25% hop and sets $K_{\max}$ to the smallest speaker count covering more than 97% of windows, and never less than 2.
 
-So $K_{\max}$ of a model you train depends on your training data. The value inside a pretrained checkpoint has to be read from that checkpoint (TODO_VERIFY, CLM-029). `Powerset(num_classes, max_set_size)` enumerates `combinations(range(num_classes), set_size)` for set sizes 0 to $m$, with the empty set first (**O**, CLM-014).
+So $K_{\max}$ of a model you train depends on your training data. The value inside a pretrained checkpoint has to be read from that checkpoint's specs; for `pyannote/speaker-diarization-community-1` the config is gated and was not read (TODO_VERIFY, CLM-031). `Powerset(num_classes, max_set_size)` enumerates `combinations(range(num_classes), set_size)` for set sizes 0 to $m$, with the empty set first (**O**, CLM-014).
 
 Sortformer (ICML 2025) trains with Sort Loss alone or together with PIL (**O**, CLM-020). In NeMo at the pin, `SortformerEncLabelModel` reads `ats_weight` (default 1.0) and `pil_weight` (default 0.0) and normalizes them to sum to 1, so the default is pure arrival-time sorting. The PIL targets come from `get_pil_targets_hungarian`. Published checkpoints are four-speaker models (`diar_sortformer_4spk-v1`, `diar_streaming_sortformer_4spk-v2`, `-v2.1`).
 
@@ -538,11 +544,19 @@ At the pinned develop commit, `SpeakerDiarization.apply` runs these stages, each
 5. `clustering` produces hard clusters and centroids.
 6. `reconstruct` and `to_annotation` build the output.
 
-Its constructor defaults are `segmentation_step=0.1`, `embedding_exclude_overlap=False`, `clustering="VBxClustering"`, with segmentation, embedding, and PLDA from `pyannote/speaker-diarization-community-1`.
+Its constructor defaults are `segmentation_step=0.1`, `embedding_exclude_overlap=False`, `clustering="VBxClustering"`, with segmentation, embedding, and PLDA from `pyannote/speaker-diarization-community-1`. That model card cites powerset segmentation (Plaquet and Bredin 2023), a WeSpeaker speaker embedding, and VBx clustering (**O**, CLM-033).
+
+The pyannote-audio README benchmark (updated 2025-09) reports DER for the 3.1 legacy pipeline versus community-1 (author-reported; the collar and overlap settings are not stated there) (**O**, CLM-033):
+- AMI IHM 18.8% → 17.0%, AMI SDM 22.7% → 19.9%;
+- DIHARD III full 21.4% → 20.2%;
+- VoxConverse v0.3 11.2% → 11.2%;
+- REPERE 7.9% → 8.9%, the only one of the twelve benchmark sets where community-1 is worse.
+
+The same table lists a paid `precision-2` model lower still. Treat these as a vendor's numbers under an unstated convention: they show direction, not a DER you should expect on your data.
 
 The pyannote-audio 3.1.1 release tag is different (**O**, CLM-012). There `segmentation="pyannote/segmentation@2022.07"`, the embedding is a SpeechBrain ECAPA VoxCeleb checkpoint pinned by hash, and `clustering="AgglomerativeClustering"`. "Upgrading pyannote" can therefore change the clustering algorithm, the embedding model, and the segmentation model at once. A DER change after an upgrade cannot be attributed to any one of them without a one-factor replay. Pin the library version and the checkpoint revision separately.
 
-DiariZen follows the same hybrid structure, but replaces the local model with a WavLM + Conformer EEND. Its authors report state-of-the-art results on AMI and AISHELL-4, and better robustness than filterbank features with little data (**O**, CLM-022). At the pinned DiariZen commit the inference CLI defaults to `--seg_duration 16`, `--segmentation_step 0.1`, and `--clustering_method VBxClustering`. In a 2025 challenge system, DiariZen consistently outperformed the pyannote baseline out of domain and after fine-tuning (author-reported; the specific DER values were not verified, TODO_VERIFY, CLM-029). The same paper reports labeling problems in the challenge data, such as missing speech segments and wrong silence annotations, that hurt diarization fine-tuning.
+DiariZen follows the same hybrid structure, but replaces the local model with a WavLM + Conformer EEND. Its authors report state-of-the-art results on AMI and AISHELL-4, and better robustness than filterbank features with little data (**O**, CLM-022). At the pinned DiariZen commit the inference CLI defaults to `--seg_duration 16`, `--segmentation_step 0.1`, and `--clustering_method VBxClustering`. In the BUT MLC-SLM 2025 challenge system, scored without a forgiveness collar, DiariZen reached 21.8% overall DER out of domain and 12.7% after fine-tuning, against 27.2% and 16.4% for the pyannote baseline (author-reported, Table 1) (**O**, CLM-022). The fine-tuned DiariZen error splits into miss 3.8%, FA 6.7%, and confusion 2.2% (Table 3). The authors caution that the gain may not come from diarization fine-tuning itself, and they report labeling problems in the challenge data, such as missing speech segments and wrong silence annotations, that distort DER.
 
 **Quantitative Model / Derivation:**
 
@@ -594,7 +608,10 @@ Two systems report 15% and 11% DER. What must be true before you can say the sec
 
 - **DER:** (missed speaker-time + false-alarm speaker-time + confusion speaker-time) / total reference speaker-time, after an optimal one-to-one mapping between system and reference labels. DIHARD III uses this definition and scores without forgiveness collars and with overlapped speech (**O**, CLM-024).
 - **Speaker-time:** time multiplied by the number of active speakers. Two people talking for 4 s is 8 s of reference speaker-time.
-- **Collar:** a region around reference boundaries that is removed from scoring. In pyannote.metrics at the pin, `collar` is the *total width* of a window centered on each reference segment start and end, that is $\pm c/2$ (**O**, CLM-025).
+- **Collar:** a region around reference boundaries that is removed from scoring. The two common scorers define the number differently:
+  - In pyannote.metrics at the pin, `collar` is the *total width* of a window centered on each reference segment start and end, that is $\pm c/2$ (**O**, CLM-025).
+  - In NIST `md-eval.pl` (and dscore, which calls it), `-c` is *per side*: the no-score zone is $\pm c$ around each reference speaker boundary, a total width of $2c$, default 0 (**O**, CLM-029).
+  - So pyannote `collar=0.5` equals md-eval `-c 0.25`.
 - **skip_overlap:** removes reference overlap regions from scoring. The pyannote.metrics defaults are `collar=0.0` and `skip_overlap=False` (**O**, CLM-025).
 - **JER:** Jaccard error rate. For each reference speaker, (FA + MISS) / union duration, then averaged over speakers, so every speaker counts equally whatever their talk time (**O**, CLM-024, CLM-025).
 - **UEM:** the un-partitioned evaluation map, the regions of the file that are scored at all.
@@ -603,7 +620,7 @@ Two systems report 15% and 11% DER. What must be true before you can say the sec
 
 Evaluation conventions differ across benchmarks. The 2021 pyannote segmentation paper scored resegmentation without a collar but with overlap, consistent with DIHARD III and AMI, and noted that VoxConverse rules use a 250 ms collar (**O**, CLM-017). DIHARD III reports 10.04% overlapped speech in the dev core set and 8.75% in the eval core set (**O**, CLM-024), so the skip-overlap choice alone moves several points of DER.
 
-The collar width convention is a second trap. pyannote.metrics' `UEMSupportMixin.extrude` adds `Segment(t - 0.5 * collar, t + 0.5 * collar)` around every reference start and end (**O**, CLM-025). So `collar=0.25` there removes 0.25 s per boundary. The common phrase "a 0.25 s collar" in NIST-style tools is usually read as 0.25 s on each side, but the md-eval source was not read here (TODO_VERIFY, CLM-029). Write the semantics, not just the number.
+The collar width convention is a second trap. pyannote.metrics' `UEMSupportMixin.extrude` adds `Segment(t - 0.5 * collar, t + 0.5 * collar)` around every reference start and end (**O**, CLM-025). So `collar=0.25` there removes 0.25 s per boundary. SCTK `md-eval.pl` instead adds no-score events at `TBEG - collar` to `TBEG + collar` and at `TEND - collar` to `TEND + collar` (`add_collars_to_uem`), so `-c 0.25` removes 0.5 s per boundary (**O**, CLM-029). The same printed number, "0.25 s collar", means twice as much excluded time under md-eval as under pyannote.metrics. The equivalent settings are md-eval `-c 0.25` and pyannote `collar=0.5`. If the VoxConverse 250 ms collar above is applied with md-eval or dscore, it corresponds to pyannote `collar=0.5`. Write the scorer and the semantics, not just the number.
 
 pyannote-audio's training metric uses a frame-wise speaker-count form (**O**, CLM-018): `detection_error = sum(hyp) - sum(target)`, `false_alarm = max(detection_error, 0)`, `missed_detection = max(-detection_error, 0)`, and `speaker_confusion = sum((hyp != target) * hyp) - false_alarm`, after a permutation search. It is a training monitor on chunks, not a replacement for the file-level scorer.
 
@@ -632,10 +649,11 @@ where $N$ is the number of reference speakers and $\text{TOTAL}_i$ is the union 
 1. *Decomposition.* Miss 30 s, FA 18 s, confusion 42 s over 600 s of reference speaker-time gives $90/600=15\%$: miss 5%, FA 3%, confusion 7%. Confusion is the largest, so look at Lessons 7.3–7.4 first (**D**, CLM-023).
 2. *Overlap.* A 4 s overlap of A and B where the system outputs only A adds 8 s to the denominator and 4 s of miss: 50% DER on that segment, although every second was labeled as speech.
 3. *DER vs JER.* A speaks 540 s, B 60 s; the system gets A perfectly and misses B entirely. DER $=60/600=10\%$, but JER $=(0+1)/2=50\%$. DER hides a quiet speaker; JER exposes them (**D**, CLM-023).
-4. *Collar budget.* With pyannote semantics, collar $c$ removes at most $c$ seconds per reference boundary (overlapping collars merge). For 100 boundaries in a 3600 s file, $c=0.25$ removes at most 25 s (0.69%). Under a per-side reading of "0.25 s", the same file loses up to 50 s (1.39%). The two conventions differ by a factor of 2 (**D**, CLM-026).
+4. *Collar budget.* With pyannote semantics, `collar` $=c$ removes at most $c$ seconds per reference boundary; with md-eval semantics, `-c` $c$ removes at most $2c$ (overlapping collars merge in both). For 100 boundaries in a 3600 s file, pyannote `collar=0.25` removes at most 25 s (0.69%), while md-eval `-c 0.25` removes up to 50 s (1.39%), the same as pyannote `collar=0.5`. The same printed number differs by a factor of 2 (**D**, CLM-026).
 
 **Break cases:**
 - comparing a no-collar DER with a 0.25 s-collar DER;
+- comparing pyannote `collar=0.25` with md-eval `-c 0.25`, which excludes twice as much time;
 - one scorer with `skip_overlap=True` and another with overlap scored;
 - references with different pause-filling rules;
 - a quiet participant invisible in DER;
@@ -651,7 +669,7 @@ where $N$ is the number of reference speakers and $\text{TOTAL}_i$ is the union 
 
 **Knowledge Check:** Why can JER never exceed 100% while DER can exceed it greatly?
 
-**Guided Practice:** Score one system output four ways: collar 0 or 0.25 (pyannote semantics) × overlap scored or skipped. Report DER, miss, FA, confusion, and JER for each.
+**Guided Practice:** Score one system output four ways: collar 0 or 0.5 in pyannote.metrics (total width, equal to md-eval `-c 0.25`) × overlap scored or skipped. Report DER, miss, FA, confusion, and JER for each. Then score the collar-0.5 row once more with md-eval `-c 0.25` (or dscore `--collar 0.25`) and confirm that the two scorers agree to rounding.
 
 **Feedback Contract:**
 - *Expected Evidence*: a 4-row table with the scorer, version, collar semantics, and UEM stated on every row, plus the boundary count used to bound the collar effect.
@@ -670,7 +688,7 @@ where $N$ is the number of reference speakers and $\text{TOTAL}_i$ is the union 
 - [X-Vectors: Robust DNN Embeddings for Speaker Recognition](https://www.danielpovey.com/files/2018_icassp_xvectors.pdf) — Snyder, Garcia-Romero, Sell, Povey, Khudanpur (ICASSP 2018; no arXiv version; author-hosted PDF read 2026-11-30). Reading pointer: Table 1 (TDNN contexts and statistics pooling) (CLM-007).
 - [ECAPA-TDNN](https://arxiv.org/abs/2005.07143) — Desplanques et al. (2020). Reading pointers: §4.1 (features, crops, AAM 0.2/30) and Table 1 (CLM-008).
 - [End-to-End Neural Speaker Diarization with Permutation-Free Objectives](https://arxiv.org/abs/1909.05952) — Fujita et al. (Interspeech 2019); [SA-EEND](https://arxiv.org/abs/1909.06247) (ASRU 2019); [EEND-EDA](https://arxiv.org/abs/2005.09921) (Interspeech 2020); [TS-VAD](https://arxiv.org/abs/2005.07272) (Interspeech 2020). Abstract-level reading (CLM-013).
-- [VBx](https://arxiv.org/abs/2012.14952) — Landini et al. (submitted to Computer Speech and Language). Abstract-level reading (CLM-011).
+- [VBx](https://arxiv.org/abs/2012.14952) — Landini et al. (submitted to Computer Speech and Language). Reading pointers: abstract (CLM-011) and the VB-inference section, eq. 13 and footnote 3 (`Fa`/`Fb`, CLM-032).
 - [pyannote.audio: neural building blocks for speaker diarization](https://arxiv.org/abs/1911.01255) — Bredin et al. (submitted to ICASSP 2020). Toolkit overview (CLM-018).
 - [End-to-end speaker segmentation for overlap-aware resegmentation](https://arxiv.org/abs/2104.04045) — Bredin and Laurent (2021). Reading pointers: §2.1 (PIT over 5 s chunks) and the evaluation-protocol paragraph on collars (CLM-017).
 - [Powerset multi-class cross entropy loss for neural speaker diarization](https://arxiv.org/abs/2310.13025) — Plaquet and Bredin (2023). Reading pointers: §1 (cascade and EEND limits) and §3 (powerset classes) (CLM-001, CLM-014).
@@ -694,10 +712,10 @@ where $N$ is the number of reference speakers and $\text{TOTAL}_i$ is the union 
 - [Pushing the Limits of End-to-End Diarization](https://arxiv.org/abs/2509.14737) — Broughton et al. (Interspeech 2025): EEND-TA, a single non-autoregressive model, 14.49% DER on DIHARD III with 8-speaker simulated pretraining. Author-reported (CLM-021).
 - [Slots Are Not Speakers](https://arxiv.org/abs/2610.28053) — Menon et al. (submitted to ICASSP 2027): training-free speaker linking for frozen streaming diarizers; DER above the 4-slot cap 36.8% → 22.6% on 1418 sessions (CLM-021).
 - [LibriConvo](https://arxiv.org/abs/2510.23320) — Gedeon et al. (TSD 2026): a 240.1 h synthetic conversational corpus (1,496 dialogues, 830 speakers); on its test split Sortformer 11.1% vs the pyannote pipeline 24.4% DER. Synthetic data, author-reported (CLM-021).
-- [Leveraging Self-Supervised Learning for Speaker Diarization](https://arxiv.org/abs/2409.09408) — Han et al. (DiariZen) and [BUT System for the MLC-SLM Challenge](https://arxiv.org/abs/2506.13414) — Polok et al. (2025) (CLM-022).
+- [Leveraging Self-Supervised Learning for Speaker Diarization](https://arxiv.org/abs/2409.09408) — Han et al. (DiariZen) and [BUT System for the MLC-SLM Challenge](https://arxiv.org/abs/2506.13414) — Polok et al. (2025): Tables 1 and 3, DER without collar (CLM-022).
 - [Window Size Matters](https://arxiv.org/abs/2610.14607) — Kumar et al. (2026): VAD benchmark in noise (CLM-004). [LibriVAD](https://arxiv.org/abs/2512.17281) — Stylianou et al. (Computer Speech & Language) and [ClusterVAD](https://arxiv.org/abs/2611.33059) — El Hajal et al. (2026) (CLM-006).
 - [Diarization Error Decomposition Under Pause Annotation Ambiguity](https://arxiv.org/abs/2609.11007) — Horiguchi et al. (2026) (CLM-027).
-- `TODO_VERIFY` (CLM-028, CLM-029): WebRTC VAD modes, md-eval collar semantics, the community-1 checkpoint's chunk duration, $K_{\max}$, and embedding model, the role of VBx `Fa`/`Fb`, and DiariZen challenge DER values were not read from primary sources. No result is claimed for them.
+- `TODO_VERIFY` (CLM-031): the community-1 checkpoint's chunk duration and `max_speakers_per_chunk` (gated config), and any canonical energy-VAD margin, were not read from a primary source. No result depends on them.
 
 **LEGACY / INSUFFICIENT:**
 - energy-only VAD on far-field or noisy audio;
@@ -718,6 +736,8 @@ where $N$ is the number of reference speakers and $\text{TOTAL}_i$ is the union 
 | `speechbrain/speechbrain` | `c672b6607d195b1fd2bf6e66c4b1eb281798bc02` | `speechbrain/lobes/models/ECAPA_TDNN.py`: `ECAPA_TDNN.__init__` | 2026-11-29 | CLM-008 |
 | `NVIDIA/NeMo` | `085f576a789000f2d0e4de5a71677080c46979f4` | `nemo/collections/asr/models/sortformer_diar_models.py`: `SortformerEncLabelModel` | 2026-11-29 | CLM-020 |
 | `BUTSpeechFIT/DiariZen` | `844f5555b0a98acd0931511fc641a8c5b8ba92c7` | `diarizen/pipelines/inference.py`: CLI defaults, `DiariZenPipeline` | 2026-11-29 | CLM-022 |
+
+Read at branch tip on 2026-12-01 without a pinned commit, so cited as documentation rather than pinned source: WebRTC `common_audio/vad/include/webrtc_vad.h` (`WebRtcVad_set_mode`, CLM-028), SCTK `src/md-eval/md-eval.pl` (usage text and `add_collars_to_uem`, CLM-029), and dscore `scorelib/metrics.py` (`der`, CLM-029).
 
 Scope: these are branch-tip snapshots, not releases, except the 3.1.1 tag. Defaults can change at the next commit, which is the point of Incident 07.1.
 
@@ -767,7 +787,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** at least one pairwise comparison between the two versions changes sign across the four scoring settings, or the confusion component moves in the opposite direction from total DER.
 - **Independent Variables:** library version, checkpoint, clustering algorithm, step, collar, and skip_overlap.
 - **Dependent Variables:** stage times, hook array shapes, DER components, JER, and boundary count.
-- **Break & Falsify:** swap one component at a time between versions; a single collar convention across all rows.
+- **Break & Falsify:** swap one component at a time between versions; a single collar convention across all rows. Score one row with pyannote `collar=0.5` and with md-eval `-c 0.25`; the collar equivalence of Lesson 7.7 is falsified if those two DERs differ by more than rounding.
 - **Alignment:** Lessons 7.6, 7.7, and Incident 07.1.
 - **Effort Estimate:** 4h.
 
@@ -879,6 +899,9 @@ assert 4 / 8 == 0.5
 assert 60 / 600 == 0.10 and (0 + 60 / 60) / 2 == 0.5
 assert 100 * 0.25 == 25 and math.isclose(25 / 3600, 0.0069, abs_tol=1e-4)
 assert 100 * 0.5 == 50 and math.isclose(50 / 3600, 0.0139, abs_tol=1e-4)
+per_side = lambda pyannote_collar: pyannote_collar / 2   # pyannote: total width
+assert per_side(0.5) == 0.25                             # == md-eval -c 0.25
+assert 100 * 2 * 0.25 == 100 * 0.5 == 50                  # md-eval -c 0.25 budget
 ref = [{"A"}, {"A"}, {"A", "B"}, {"A", "B"}]
 hyp = [{"A"}, {"A", "B"}, {"B"}, {"B"}]
 fa = miss = conf = 0

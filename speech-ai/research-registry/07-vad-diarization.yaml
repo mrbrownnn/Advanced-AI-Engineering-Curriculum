@@ -1,7 +1,7 @@
 module: "07-vad-diarization"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "New module split from speech-ai/02-speech-to-text Lesson SP2.4. Sources from dossier 07 (verified 2026-11-29); pyannote.metrics extrude, pyannote segmentation-task setup, pyannote-audio 3.1.1 tag, x-vector PDF, and the abstracts of 2506.13414, 2510.23320, 2611.33059, 2610.14607, 2609.11007 read 2026-11-30. Arithmetic checked in Python. Unread items are TODO_VERIFY."
+change_reason: "New module split from speech-ai/02-speech-to-text Lesson SP2.4. Sources from dossier 07 (verified 2026-11-29); pyannote.metrics extrude, pyannote segmentation-task setup, pyannote-audio 3.1.1 tag, x-vector PDF, and the abstracts of 2506.13414, 2510.23320, 2611.33059, 2610.14607, 2609.11007 read 2026-11-30. Arithmetic checked in Python. 2026-12-01 review: WebRTC VAD header, SCTK md-eval.pl, dscore, VBx eq. 13, BUT MLC-SLM Tables 1 and 3, pyannote-audio README benchmark, and community-1 model card read; CLM-028/CLM-029 resolved, CLM-031 to CLM-033 added. Unread items are TODO_VERIFY (CLM-031)."
 claims:
   - id: CLM-001
     claim: "Cascaded diarization (VAD, speaker embedding, clustering) propagates errors from each step to later steps and is not designed to detect overlapping speech; EEND struggles with more speakers than seen in training, is data hungry, and self-attention does not scale to long conversations; hybrid pipelines split audio into short chunks, run local EEND, and stitch with embeddings and clustering."
@@ -132,7 +132,7 @@ claims:
     evidence:
       - { source_type: source_code, tier: 1, repository: "pyannote/pyannote-audio", commit: "1a22b0236c52fd3e20d41315e7b340cf5c623a52", file: "src/pyannote/audio/pipelines/clustering.py", symbol: "VBxClustering.__call__", verification_date: "2026-11-29" }
       - { source_type: paper, tier: 2, title: "Bayesian HMM clustering of x-vector sequences (VBx) in speaker diarization: theory, implementation and analysis on standard tasks", authors: "Federico Landini et al.", year: "2020", url: "https://arxiv.org/abs/2012.14952", section: "Abstract", accessed_at: "2026-11-29" }
-    limitations: ["Role of Fa/Fb in the VBx objective not read at section level (CLM-029)."]
+    limitations: ["Role of Fa/Fb in the VBx objective is in CLM-032."]
     applicability: "Tuning and diagnosing clustering in pyannote."
     curriculum_usage: { lessons: ["7.4"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
   - id: CLM-012
@@ -266,7 +266,7 @@ claims:
     applicability: "Frontier map; not a default."
     curriculum_usage: { lessons: ["7.5"], labs: ["LAB-E"], assessments: ["Mastery-07"] }
   - id: CLM-022
-    claim: "DiariZen combines a WavLM plus Conformer local EEND with a pyannote-style pipeline; its authors report state-of-the-art AMI and AISHELL-4 results and better robustness than filterbanks with little data. The DiariZen inference CLI at the pin defaults to seg_duration 16 s, segmentation_step 0.1, and VBxClustering. A 2025 BUT challenge system reports DiariZen consistently outperforming the pyannote baseline out of domain and after fine-tuning, and identifies missing speech segments and incorrect silence annotations in the training data."
+    claim: "DiariZen combines a WavLM plus Conformer local EEND with a pyannote-style pipeline; its authors report state-of-the-art AMI and AISHELL-4 results and better robustness than filterbanks with little data. The DiariZen inference CLI at the pin defaults to seg_duration 16 s, segmentation_step 0.1, and VBxClustering. The 2025 BUT MLC-SLM system reports overall DER without a forgiveness collar of 21.8% (out of domain) and 12.7% (fine-tuned) for DiariZen versus 27.2% and 16.4% for the pyannote baseline (Table 1); fine-tuned DiariZen splits into miss 3.8, FA 6.7, confusion 2.2 (Table 3). The authors caution that the gain may not come from diarization fine-tuning itself and identify missing speech segments and incorrect silence annotations in the challenge data."
     provenance: VERIFIED_FACT
     domain: diarization_architecture
     concepts: [hybrid_diarization_pipeline, annotation_convention]
@@ -274,9 +274,9 @@ claims:
     currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
     evidence:
       - { source_type: paper, tier: 2, title: "Leveraging Self-Supervised Learning for Speaker Diarization", authors: "Jiangyu Han et al.", year: "2024", url: "https://arxiv.org/abs/2409.09408", section: "Abstract", accessed_at: "2026-11-29" }
-      - { source_type: paper, tier: 2, title: "BUT System for the MLC-SLM Challenge", authors: "Polok et al.", year: "2025", url: "https://arxiv.org/abs/2506.13414", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 2, title: "BUT System for the MLC-SLM Challenge", authors: "Polok et al.", year: "2025", url: "https://arxiv.org/abs/2506.13414", section: "Section 4.1", table: "Tables 1 and 3", accessed_at: "2026-12-01" }
       - { source_type: source_code, tier: 1, repository: "BUTSpeechFIT/DiariZen", commit: "844f5555b0a98acd0931511fc641a8c5b8ba92c7", file: "diarizen/pipelines/inference.py", symbol: "DiariZenPipeline", verification_date: "2026-11-29" }
-    limitations: ["Specific DER values not verified (CLM-029)."]
+    limitations: ["Author-reported challenge numbers on one dataset; not reproduced."]
     applicability: "SSL-based hybrid diarization."
     curriculum_usage: { lessons: ["7.6"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
   - id: CLM-023
@@ -312,18 +312,18 @@ claims:
     evidence:
       - { source_type: source_code, tier: 1, repository: "pyannote/pyannote-metrics", commit: "2b02d04586bad4dedb7ad05ea01a987c7021bf12", file: "src/pyannote/metrics/utils.py", symbol: "UEMSupportMixin.extrude", verification_date: "2026-11-30" }
       - { source_type: source_code, tier: 1, repository: "pyannote/pyannote-metrics", commit: "2b02d04586bad4dedb7ad05ea01a987c7021bf12", file: "src/pyannote/metrics/diarization.py", symbol: "JaccardErrorRate", verification_date: "2026-11-29" }
-    limitations: ["Other scorers (md-eval, dscore) may define collar per side (CLM-029)."]
+    limitations: ["md-eval and dscore define collar per side, so pyannote collar=0.5 equals md-eval -c 0.25 (CLM-029)."]
     applicability: "Reproducible DER/JER scoring."
     curriculum_usage: { lessons: ["7.7"], labs: ["LAB-D"], assessments: ["Mastery-07", "Incident-07.1"] }
   - id: CLM-026
-    claim: "Under pyannote collar semantics a collar c removes at most c seconds per reference boundary, so 100 boundaries at c=0.25 remove at most 25 s of a 3600 s file (0.69%); a per-side reading of the same number removes up to 50 s (1.39%), a factor of 2."
+    claim: "Under pyannote.metrics semantics collar=c removes at most c seconds per reference boundary, so 100 boundaries at c=0.25 remove at most 25 s of a 3600 s file (0.69%); md-eval -c 0.25 (per side) removes up to 50 s (1.39%), a factor of 2, and equals pyannote collar=0.5."
     provenance: DERIVED
     domain: diarization_evaluation
     concepts: [scoring_collar]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    assumptions: ["Collar semantics from CLM-025; per-side reading is hypothetical pending CLM-029.", "Upper bound: overlapping collars merge."]
-    derivation: "Unscored time <= c*B (centered total width) versus 2c*B (per side)."
+    assumptions: ["pyannote.metrics semantics from CLM-025; md-eval per-side semantics from CLM-029.", "Upper bound: overlapping collars merge."]
+    derivation: "Unscored time <= c*B for pyannote collar c (centered total width) versus 2c*B for md-eval -c c (per side); setting pyannote c = 2 * md-eval c equalizes them."
     limitations: ["Actual unscored time depends on boundary spacing and UEM."]
     applicability: "Bounding collar effects before comparing DERs."
     curriculum_usage: { lessons: ["7.7"], labs: ["LAB-D"], assessments: ["Incident-07.1"] }
@@ -339,25 +339,31 @@ claims:
     applicability: "Separating annotation-convention error from system error."
     curriculum_usage: { lessons: ["7.7"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
   - id: CLM-028
-    claim: "TODO_VERIFY: WebRTC VAD aggressiveness modes and frame sizes, and any canonical energy-VAD margin, were not read from a primary source; the module uses a 6 dB margin only as an exercise value."
-    provenance: TODO_VERIFY
+    claim: "WebRTC VAD takes an integer aggressiveness mode 0-3; a higher mode is more restrictive in reporting speech (higher missed-detection, lower false-alarm). It accepts 10, 20, and 30 ms frames at 8000, 16000, and 32000 Hz (py-webrtcvad also documents 48 kHz). The header does not expose a dB energy margin."
+    provenance: VERIFIED_FACT
     domain: vad
     concepts: [frame_energy]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["No claim depends on it."]
-    applicability: "Future revision of Lesson 7.1."
-    curriculum_usage: { lessons: ["7.1"] }
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "WebRTC common_audio/vad/include/webrtc_vad.h (WebRtcVad_set_mode, WebRtcVad_ValidRateAndFrameLength), read at branch tip", url: "https://chromium.googlesource.com/external/webrtc/+/refs/heads/main/common_audio/vad/include/webrtc_vad.h", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "py-webrtcvad README", url: "https://github.com/wiseman/py-webrtcvad", accessed_at: "2026-12-01" }
+    limitations: ["Read at branch tip, not pinned to a commit.", "Default mode at Init not named in the header."]
+    applicability: "Choosing and configuring a non-neural VAD baseline."
+    curriculum_usage: { lessons: ["7.1"], labs: ["LAB-A"] }
   - id: CLM-029
-    claim: "TODO_VERIFY: (a) md-eval/dscore collar semantics (per side or total); (b) the community-1 checkpoint's chunk duration, max_speakers_per_chunk, embedding model, and benchmark DERs; (c) the role of VBx Fa and Fb in the VBx objective; (d) DiariZen versus pyannote DER values in the BUT MLC-SLM system paper (search summaries quoted 12.7 vs 16.4%, not verified)."
-    provenance: TODO_VERIFY
+    claim: "SCTK md-eval.pl defines -c as a no-score zone of +/- collar seconds around each reference speaker segment boundary (add_collars_to_uem adds TBEG-collar..TBEG+collar and TEND-collar..TEND+collar), default 0.00 s, so the excluded width is 2c per boundary; dscore's der() calls md-eval.pl with -c collar, default 0. pyannote.metrics collar is the total centered width (CLM-025), so pyannote collar=0.5 equals md-eval -c 0.25."
+    provenance: VERIFIED_FACT
     domain: diarization_evaluation
-    concepts: [scoring_collar, vbx, hybrid_diarization_pipeline]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Not used for any required outcome."]
-    applicability: "Future revision of Lessons 7.4-7.7."
-    curriculum_usage: { lessons: ["7.4", "7.5", "7.6", "7.7"] }
+    concepts: [scoring_collar, der]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "usnistgov/SCTK src/md-eval/md-eval.pl (usage text for -c; add_collars_to_uem), read at branch tip", url: "https://github.com/usnistgov/SCTK/blob/master/src/md-eval/md-eval.pl", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "nryant/dscore README and scorelib/metrics.py der(), read at branch tip", url: "https://github.com/nryant/dscore", accessed_at: "2026-12-01" }
+    limitations: ["Read at branch tip, not pinned to a commit."]
+    applicability: "Converting collar settings between NIST-style and pyannote scorers."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-D"], assessments: ["Mastery-07", "Incident-07.1"] }
   - id: CLM-030
     claim: "Silero's reported AUC drop at 20 ms frames (CLM-004) is caused by the fixed-frame protocol (zero padding, sub-chunk averaging, unreset state) rather than the model."
     provenance: HYPOTHESIS
@@ -372,3 +378,38 @@ claims:
     limitations: ["Requires aligning frame labels across hop sizes."]
     applicability: "LAB A falsification target."
     curriculum_usage: { lessons: ["7.2"], labs: ["LAB-A"], assessments: ["Mastery-07"] }
+  - id: CLM-031
+    claim: "TODO_VERIFY: the pyannote/speaker-diarization-community-1 checkpoint's chunk duration and max_speakers_per_chunk (config is gated on Hugging Face), and any canonical energy-VAD margin, were not read from a primary source; the module uses a 6 dB margin only as an exercise value and the task default (10 s) only as a budget assumption."
+    provenance: TODO_VERIFY
+    domain: diarization_architecture
+    concepts: [local_segmentation, frame_energy]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["No claim or required outcome depends on it."]
+    applicability: "Future revision of Lessons 7.1, 7.5, and 7.6."
+    curriculum_usage: { lessons: ["7.1", "7.5"] }
+  - id: CLM-032
+    claim: "VBx modifies the ELBO by scaling its first two terms: F_A multiplies the expected log-likelihood E_q(Y,Z)[ln p(X|Y,Z)] and F_B multiplies the speaker-model term E_q(Y)[ln p(Y)/q(Y)] = -KL(q(Y)||p(Y)); the HMM state-path KL term is unscaled, and the theoretical values are F_A = F_B = 1."
+    provenance: VERIFIED_FACT
+    domain: clustering
+    concepts: [vbx]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Bayesian HMM clustering of x-vector sequences (VBx) in speaker diarization: theory, implementation and analysis on standard tasks", authors: "Federico Landini et al.", year: "2020", url: "https://arxiv.org/abs/2012.14952", section: "VB inference, eq. 13 and footnote 3", accessed_at: "2026-12-01" }
+    limitations: ["Interpretation of pyannote's Fa=0.07, Fb=0.8 as relative weights is a reading of eq. 13, not a measured effect."]
+    applicability: "Tuning VBx clustering."
+    curriculum_usage: { lessons: ["7.4"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-033
+    claim: "The pyannote/speaker-diarization-community-1 model card cites powerset segmentation (Plaquet and Bredin 2023), a WeSpeaker speaker embedding, and VBx clustering. The pyannote-audio README benchmark (updated 2025-09) reports DER for legacy 3.1 / community-1 / precision-2 of AMI IHM 18.8/17.0/12.9, AMI SDM 22.7/19.9/15.6, DIHARD3 full 21.4/20.2/14.7, VoxConverse v0.3 11.2/11.2/8.5, and REPERE 7.9/8.9/7.4, without stating collar or overlap settings."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [hybrid_diarization_pipeline, version_pinning]
+    confidence: medium
+    currentness_status: "CURRENT DEFAULT (vendor-reported)"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "pyannote/speaker-diarization-community-1 model card (Citations)", url: "https://huggingface.co/pyannote/speaker-diarization-community-1", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "pyannote/pyannote-audio README, Benchmark section", url: "https://github.com/pyannote/pyannote-audio", accessed_at: "2026-12-01" }
+    limitations: ["Vendor-reported; collar and overlap conventions not stated.", "precision-2 is a paid model."]
+    applicability: "Upgrade expectations and version pinning."
+    curriculum_usage: { lessons: ["7.6"], labs: ["LAB-D"], assessments: ["Incident-07.1"] }
