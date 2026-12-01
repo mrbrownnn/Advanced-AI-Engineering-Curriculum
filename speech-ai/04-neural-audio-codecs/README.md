@@ -37,7 +37,7 @@ This module covers codec anatomy, vector quantization, residual vector quantizat
 **Research cutoff:** 2026-11-29.
 - Papers were read from arXiv PDFs (SoundStream, EnCodec, DAC, FSQ, SpeechTokenizer, Moshi, U-Codec, the 2026 frame-rate study, ZipCodec) or from arXiv abstracts (all other frontier items) on 2026-11-29/30.
 - Code was read statically with `gh api` at pinned SHAs on 2026-11-29/30; nothing was executed against a pretrained model.
-- Venues are named only where the arXiv comment field states them; otherwise arXiv is cited (TODO_VERIFY, CLM-028).
+- Venues come from the arXiv comment field, or from the publisher or proceedings record (Crossref, ACL Anthology, ICLR proceedings, TMLR listing) checked on 2026-12-01; the arXiv link is kept for reading.
 
 **Module Orientation**
 
@@ -470,7 +470,7 @@ where:
 - SoundStream with $Q=8$: $\mathbb{E}[n_q]=4.5$; full-bitrate examples $1/8$.
 - DAC with $Q=9$, $p=0.5$, batch 12: `n_dropout = 6`; $P(n_q=9)=0.5+0.5/9=0.556$; $\mathbb{E}[n_q]=0.5\cdot9+0.5\cdot5=7.0$.
 
-*Result.* DAC's rule spends more than half of training at full bitrate; SoundStream's spends one eighth. That is the mechanism behind DAC's reported full-bandwidth quality gain.
+*Result.* DAC's rule spends more than half of training at full bitrate; SoundStream's spends one eighth. This is the mechanism DAC's authors give for the full-bandwidth quality they report at $p=0.5$; the attribution is theirs, not an ablation run here.
 
 *Interpretation and limits.* Entropy-coded savings are averages over the authors' content and vary per utterance; LM token budgets do not change.
 
@@ -623,7 +623,7 @@ where $B_{sem}$ is the semantic level's nominal rate and $B_{ac}$ the acoustic l
 
 *Result.* The split reduces the conflict but does not remove it; the choice depends on whether the downstream task values phonetic discriminability or listening quality.
 
-*Interpretation and limits.* One evaluation set, author-reported, and PDF extraction lost Table 3's configuration checkmarks; only numbers stated in prose and Table 4 rows are used. Whether level 1 of SpeechTokenizer or Mimi beats later levels on a phone probe in your data is a hypothesis to test (**H**, CLM-026). BiMTokenizer's internal level layout was not read (TODO_VERIFY, CLM-028).
+*Interpretation and limits.* One evaluation set, author-reported, and PDF extraction lost Table 3's configuration checkmarks; only numbers stated in prose and Table 4 rows are used. Whether level 1 of SpeechTokenizer or Mimi beats later levels on a phone probe in your data is a hypothesis to test (**H**, CLM-026). BiMTokenizer (Sec. 3.3, Table 1, author-reported) makes the same choice as SpeechTokenizer inside one residual stack: $Q=5$ Residual Spherical Leech Quantization levels at 12.5 Hz, level 1 trained with a semantic distillation loss and levels 2–5 as the acoustic residual chain. Its codebook has 196,560 entries (the number of minimal vectors of the Leech lattice), so $\log_2K=17.58$ bits and $B=12.5\times5\times17.58\approx1{,}099$ bps, the reported ~1.10 kbps (**O**, CLM-023). Because level 1 feeds the residual of levels 2–5, Moshi's coupling argument applies to it; whether its first level trades away acoustic quality is untested here.
 
 **Knowledge Check:** Why does distilling into the first level of a single RVQ constrain the acoustic levels, and how does summing parallel quantizers change that?
 
@@ -665,7 +665,7 @@ TaDiCodec's decoder is conditioned on text, so its bitrate is not comparable wit
 
 **The low-rate cliff is partly a recipe artifact.** Gichamba et al. (arXiv comment: accepted at Interspeech 2026) reproduce a quality cliff at 6.25 Hz and find that a fixed $T_{clip}=0.38$ s (following DAC) leaves $K_{clip}=2$ frames per crop at 6.25 Hz versus 19 at 50 Hz, starving the decoder of inter-token context; corrected, WER degrades smoothly down to 3.1 and 1.6 Hz (**O**, CLM-021). This changes the CURRENT DEFAULT: a low-frame-rate failure is not evidence of a fundamental floor until crop length is controlled.
 
-**Chunking and streaming break code identity.** DAC's `CodecMixin.compress` encodes long inputs in windows (`win_duration` default 1.0 s) with convolution padding disabled. Open issue #39 reports that concatenated chunk codes differ from whole-file codes, about 5 ms of audio repeats per boundary, and codes cannot be indexed by timestamp × 86 Hz (**O**, CLM-024). In Moshi's MLX port at the pinned SHA, `SeanetResnetBlock.reset_state()` resets its convolutions but not the `StreamingAdd` buffers that `StreamingAdd.step` carries between calls, matching open issue #407's report that multi-call `decode_step` breaks (**O**, CLM-024). Moshi issue #381 reports Mimi losing content above about 5–6 kHz; its cause is unconfirmed (TODO_VERIFY, CLM-028).
+**Chunking and streaming break code identity.** DAC's `CodecMixin.compress` encodes long inputs in windows (`win_duration` default 1.0 s) with convolution padding disabled. Open issue #39 reports that concatenated chunk codes differ from whole-file codes, about 5 ms of audio repeats per boundary, and codes cannot be indexed by timestamp × 86 Hz (**O**, CLM-024). In Moshi's MLX port at the pinned SHA, `SeanetResnetBlock.reset_state()` resets its convolutions but not the `StreamingAdd` buffers that `StreamingAdd.step` carries between calls, matching open issue #407, a user report (no maintainer reply) that multi-call `decode_step` breaks (**O**, CLM-024). The bug is specific to the MLX port: the PyTorch `SEANetResnetBlock.forward` at the same SHA returns a plain `u + v` with no `StreamingAdd` buffer, and its streaming state lives in `StreamingConv1d`, cleared by `reset_streaming` (**O**, CLM-024). Moshi issue #381 reports Mimi losing content above about 5–6 kHz; the only maintainer reply is a stated guess (Mimi was trained mostly on English speech, whose energy lies mostly below 5 kHz), not a confirmed cause (TODO_VERIFY, CLM-028).
 
 **Quantitative Model / Derivation:**
 
@@ -725,10 +725,10 @@ where:
 **REFERENCE / BASELINE**
 
 - [Neural Discrete Representation Learning (VQ-VAE)](https://arxiv.org/abs/1711.00937) — van den Oord et al. (2017). Origin of codebook, STE, and commitment loss (background for Lesson 4.2; not separately registered).
-- [SoundStream](https://arxiv.org/abs/2107.03312) — Zeghidour et al. (arXiv v1 July 2021; venue TODO_VERIFY, CLM-028). Reading pointers: §III-A strides; §III-C RVQ, Algorithm 1, quantizer dropout; Tables II–III (CLM-001, CLM-002).
-- [High Fidelity Neural Audio Compression (EnCodec)](https://arxiv.org/abs/2210.13438) — Défossez et al. (arXiv October 2022; comment "Preprint"; venue TODO_VERIFY). Reading pointers: §3.1–3.3, Table 1 (CLM-003, CLM-007).
+- [SoundStream](https://arxiv.org/abs/2107.03312) — Zeghidour et al., IEEE/ACM Transactions on Audio, Speech, and Language Processing 30:495–507, 2022 (DOI 10.1109/TASLP.2021.3129994; arXiv v1 July 2021). Reading pointers: §III-A strides; §III-C RVQ, Algorithm 1, quantizer dropout; Tables II–III (CLM-001, CLM-002).
+- [High Fidelity Neural Audio Compression (EnCodec)](https://arxiv.org/abs/2210.13438) — Défossez et al., Transactions on Machine Learning Research (TMLR), 2023 (arXiv October 2022). Reading pointers: §3.1–3.3, Table 1 (CLM-003, CLM-007).
 - [High-Fidelity Audio Compression with Improved RVQGAN (DAC)](https://arxiv.org/abs/2306.06546) — Kumar et al. (arXiv comment: NeurIPS 2023 spotlight). Reading pointers: Table 1; §3.2 factorized codes; §3.3 quantizer dropout; broader impact (CLM-008, CLM-010, CLM-011).
-- [Finite Scalar Quantization](https://arxiv.org/abs/2309.15505) — Mentzer et al. (arXiv September 2023; venue TODO_VERIFY). Reading pointers: §3.1–3.2, Table 1 (CLM-012).
+- [Finite Scalar Quantization](https://arxiv.org/abs/2309.15505) — Mentzer et al., ICLR 2024 (arXiv September 2023). Reading pointers: §3.1–3.2, Table 1 (CLM-012).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-004, CLM-009, CLM-014, CLM-021, CLM-024; not a survey of industry adoption): a pinned codec manifest (SHA, $f_s$, $r$, $Q$, $K$, quantizer type, causal flag, side information, chunking policy); bitrate and token rate recomputed from code; RVQ with factorized/L2 lookup and dropout fraction $p\approx0.5$, or FSQ; for speech LMs, a low-frame-rate codec with a distilled semantic level (Mimi-style 12.5 Hz is the best-documented open option in this module's evidence); low-rate failures checked against training crop length; chunk/stream parity tests before extracting LM training data.
 
@@ -739,7 +739,7 @@ where:
 - [SpeechTokenizer](https://arxiv.org/abs/2308.16692) — Zhang et al. (arXiv comment: ICLR 2024): HuBERT distilled into RVQ level 1 (CLM-018).
 - [Codec Does Matter (X-Codec)](https://arxiv.org/abs/2408.17175) — Ye et al. (2024): semantic features before RVQ, semantic loss after (CLM-018).
 - [Moshi / Mimi](https://arxiv.org/abs/2410.00037) — Défossez et al. (2024 technical report): §3.3, §3.3.2, §3.4.1, Tables 3–4 (CLM-014, CLM-015).
-- [Codec-SUPERB](https://arxiv.org/abs/2402.13071) — Wu et al. (2024; venue TODO_VERIFY): application-level codec evaluation (CLM-030).
+- [Codec-SUPERB](https://arxiv.org/abs/2402.13071) — Wu et al., Findings of ACL 2024, pp. 10330–10348 (DOI 10.18653/v1/2024.findings-acl.616): application-level codec evaluation (CLM-030).
 
 **FRONTIER / NEWER WORK (2025–2026; author-reported; abstract-level unless noted)**
 
@@ -752,7 +752,7 @@ where:
 - [FlexiCodec](https://arxiv.org/abs/2510.00981) (arXiv comment: ICLR 2026): dynamic 3–12.5 Hz (CLM-020).
 - [Probing Low Frame Rate Degradation](https://arxiv.org/abs/2606.16969) (arXiv comment: Interspeech 2026; PDF read): the 6.25 Hz cliff is a crop-length artifact (CLM-021). Changes Lesson 4.7's CURRENT DEFAULT.
 - [ZipCodec](https://arxiv.org/abs/2609.11642) (Sep 2026; PDF read): streaming 6.25 Hz, 0.80 kbps, 160 ms (CLM-023).
-- [BiMTokenizer](https://arxiv.org/abs/2609.00562) (arXiv comment: EMNLP 2026 Main): single-tower, ~1.1 kbps, Residual Spherical Leech Quantization (CLM-023); level layout TODO_VERIFY (CLM-028).
+- [BiMTokenizer](https://arxiv.org/abs/2609.00562) (arXiv comment: EMNLP 2026 Main): single-tower, ~1.1 kbps, 5 Residual Spherical Leech Quantization levels at 12.5 Hz with a 196,560-entry codebook; level 1 semantic-distilled, levels 2–5 acoustic (Sec. 3.3, Table 1 read) (CLM-023). Changes Lesson 4.6: first-level distillation is still used at ~1 kbps.
 - [ECC rate-distortion benchmark](https://arxiv.org/abs/2606.11631) (Jun 2026): entropy-constrained scalar codec; BD-rate reductions author-reported (CLM-023). Changes Lesson 4.4: entropy modelling is an active lever again.
 
 **LEGACY / INSUFFICIENT:** quoting bitrate without $Q$, $K$, and exact $r$; assuming 10-bit codebooks; selecting codecs by one signal metric; treating an acoustic codec's first level as semantic; copying EnCodec's RVQ training path without the detach fix; inferring a frame-rate floor without controlling crop length; extracting LM data with unchecked chunking.
@@ -769,7 +769,7 @@ where:
   - `dac/model/base.py`: `CodecMixin.compress` windowed encoding (CLM-024).
 - `kyutai-labs/moshi@e6a55d2722a65870ef52a6c9f6ecfc0e90f38362` (main, 2026-05-16):
   - `moshi/moshi/models/loaders.py`: `SAMPLE_RATE`, `FRAME_RATE`, `_seanet_kwargs`, `_quantizer_kwargs`, `get_mimi`; `moshi/moshi/models/compression.py`: `MimiModel.__init__`; `moshi/moshi/quantization/vq.py`: `SplitResidualVectorQuantizer` (CLM-016).
-  - `moshi_mlx/moshi_mlx/modules/seanet.py`: `SeanetResnetBlock.reset_state`, `StreamingAdd.step` (CLM-024).
+  - `moshi_mlx/moshi_mlx/modules/seanet.py`: `SeanetResnetBlock.reset_state`, `StreamingAdd.step` (CLM-024); contrast `moshi/moshi/modules/seanet.py`: `SEANetResnetBlock.forward` (plain `u + v`, no `StreamingAdd`) (CLM-024).
 - `lucidrains/vector-quantize-pytorch@649c7a79962a217d32d8f9ba85bfa23fbe114036` (third-party): `finite_scalar_quantization.py` `FSQ.bound`, `codes_to_indices`, `round_ste` (CLM-012); fix commit `ecf2f7c7c7701029488500b6b3d46b7c895063bf` in `residual_vq.py` (CLM-005).
 - Scope: these are reference implementations at one revision; forks and later releases must be re-read.
 
@@ -924,6 +924,8 @@ assert 87.5 / 6.25 == 14 and 800 / 6.25 == 128 and close(1890 / 21.5, 87.9, 0.01
 assert [math.floor(0.38 * r) for r in (r_dac, 50, 12.5, 6.25)] == [32, 19, 4, 2]
 assert close(19 / 6.25, 3.04) and close(3.04 / 0.38, 8.0) and close(19 / 3.1, 6.129)
 assert 1 / 12.5 == 0.08 and 1 / 6.25 == 0.16 and 9 * 5 == 45
+# BiMTokenizer contract (author-reported): 5 levels, 12.5 Hz, 196,560 entries
+assert close(math.log2(196560), 17.584, 1e-3) and close(12.5 * 5 * math.log2(196560), 1099.0, 0.5)
 print("all codec arithmetic checks passed")
 ```
 

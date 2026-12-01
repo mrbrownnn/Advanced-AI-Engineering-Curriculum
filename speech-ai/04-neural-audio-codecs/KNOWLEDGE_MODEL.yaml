@@ -191,7 +191,7 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "Confirm peer-reviewed venues for SoundStream, EnCodec, FSQ, Codec-SUPERB; read BiMTokenizer level layout and Moshi issue #381 discussion."
+    description: "Confirm the cause of Moshi issue #381 (Mimi high-frequency loss); the only maintainer reply is a guess (English-heavy training data)."
     evidence_ids: ["CLM-028"]
     derived_from: ["RESEARCH-01"]
 

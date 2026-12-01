@@ -1,7 +1,7 @@
 module: "04-neural-audio-codecs"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "First registry for Speech Module 04 in core format. Papers read from arXiv PDFs or abstracts via export.arxiv.org (2026-11-29/30); code statically read with gh api at the pinned SHAs (2026-11-29/30). Venues are stated only where the arXiv comment field states them; otherwise arXiv is cited. Nothing was executed against a pretrained model; all arithmetic is recomputed in the README's runnable check."
+change_reason: "First registry for Speech Module 04 in core format. Papers read from arXiv PDFs or abstracts via export.arxiv.org (2026-11-29/30); code statically read with gh api at the pinned SHAs (2026-11-29/30). Venues are stated from the arXiv comment field or, in the 2026-12-01 review, from publisher/proceedings records (Crossref, ACL Anthology, ICLR proceedings, TMLR listing). Nothing was executed against a pretrained model; all arithmetic is recomputed in the README's runnable check."
 out_of_scope_candidates:
   - "Sampling, PCM, and resampling (Speech Module 01)"
   - "STFT and mel features used by codec losses (Speech Module 02)"
@@ -16,8 +16,8 @@ claims:
     concepts: [frame_rate, residual_vector_quantization, bitrate_budget, quantizer_dropout]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "SoundStream: An End-to-End Neural Audio Codec", authors: "Neil Zeghidour, Alejandro Luebs, Ahmed Omran, Jan Skoglund, Marco Tagliasacchi", year: "2021", url: "https://arxiv.org/abs/2107.03312", section: "Abstract; Sec. III-A encoder; Sec. III-C residual vector quantizer (Limitations of VQ, Algorithm 1, Enabling bitrate scalability); Sec. V Latency paragraph", accessed_at: "2026-11-29" }]
-    limitations: ["Peer-reviewed venue not confirmed from a primary page in this revision; arXiv v1 cited.", "Quality figures are tied to the authors' data and ViSQOL/MUSHRA protocol."]
+    evidence: [{ source_type: paper, tier: 1, title: "SoundStream: An End-to-End Neural Audio Codec", authors: "Neil Zeghidour, Alejandro Luebs, Ahmed Omran, Jan Skoglund, Marco Tagliasacchi", year: "2021", url: "https://arxiv.org/abs/2107.03312", section: "Abstract; Sec. III-A encoder; Sec. III-C residual vector quantizer (Limitations of VQ, Algorithm 1, Enabling bitrate scalability); Sec. V Latency paragraph", accessed_at: "2026-11-29" }, { source_type: paper, tier: 1, title: "SoundStream: An End-to-End Neural Audio Codec (journal version)", authors: "Neil Zeghidour et al.", year: "2022", venue: "IEEE/ACM Transactions on Audio, Speech, and Language Processing, vol. 30, pp. 495-507", url: "https://doi.org/10.1109/TASLP.2021.3129994", section: "Crossref metadata (container-title, volume, pages); IEEE Xplore 9625818", accessed_at: "2026-12-01" }]
+    limitations: ["Content read from arXiv v1; the TASLP 2022 version was identified from Crossref metadata, not re-read.", "Quality figures are tied to the authors' data and ViSQOL/MUSHRA protocol."]
     applicability: "Deriving frame rate, bits per frame, and why codecs use RVQ rather than one large codebook."
     curriculum_usage: { lessons: ["4.1", "4.3", "4.4"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-04"] }
   - id: CLM-002
@@ -39,8 +39,8 @@ claims:
     concepts: [frame_rate, residual_vector_quantization, bandwidth_set]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "High Fidelity Neural Audio Compression", authors: "Alexandre Défossez, Jade Copet, Gabriel Synnaeve, Yossi Adi", year: "2022", url: "https://arxiv.org/abs/2210.13438", section: "Sec. 3.1 encoder-decoder; Sec. 3.2 residual vector quantization", accessed_at: "2026-11-29" }]
-    limitations: ["arXiv comment field says 'Preprint'; journal venue not confirmed in this revision."]
+    evidence: [{ source_type: paper, tier: 1, title: "High Fidelity Neural Audio Compression", authors: "Alexandre Défossez, Jade Copet, Gabriel Synnaeve, Yossi Adi", year: "2022", url: "https://arxiv.org/abs/2210.13438", section: "Sec. 3.1 encoder-decoder; Sec. 3.2 residual vector quantization", accessed_at: "2026-11-29" }, { source_type: paper, tier: 1, title: "High Fidelity Neural Audio Compression (TMLR version)", authors: "Alexandre Défossez et al.", year: "2023", venue: "Transactions on Machine Learning Research (TMLR), 2023; OpenReview forum ivCd8z8zR2", url: "https://openreview.net/forum?id=ivCd8z8zR2", section: "Venue record via mlanthology.org/tmlr/2023 (OpenReview page itself blocked to fetch)", accessed_at: "2026-12-01" }]
+    limitations: ["Content read from arXiv; TMLR venue confirmed from a secondary index of TMLR papers, not from the OpenReview page."]
     applicability: "Reference token contract for EnCodec-based codec language models."
     curriculum_usage: { lessons: ["4.1"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
   - id: CLM-004
@@ -201,7 +201,7 @@ claims:
         file: "vector_quantize_pytorch/finite_scalar_quantization.py"
         symbol: "FSQ.__init__; FSQ.bound; FSQ.codes_to_indices; round_ste"
         url: "https://github.com/lucidrains/vector-quantize-pytorch/blob/649c7a79962a217d32d8f9ba85bfa23fbe114036/vector_quantize_pytorch/finite_scalar_quantization.py"
-    limitations: ["FSQ paper experiments are vision tasks; audio use is via later codecs (CLM-020).", "Peer-reviewed venue not confirmed in this revision; arXiv cited."]
+    limitations: ["FSQ paper experiments are vision tasks; audio use is via later codecs (CLM-020).", "Published at ICLR 2024 (poster; iclr.cc/virtual/2024/poster/19317, checked 2026-12-01); content read from arXiv."]
     applicability: "Choosing a quantizer that avoids learned-codebook collapse."
     curriculum_usage: { lessons: ["4.5"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
   - id: CLM-013
@@ -338,7 +338,7 @@ claims:
     applicability: "Predicting recipe artifacts when lowering frame rate."
     curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
   - id: CLM-023
-    claim: "2026 frontier (abstract-level, author-reported): ZipCodec is a streaming speech codec at 6.25 Hz and 0.80 kbps with 160 ms theoretical latency, WavLM distillation, a scalar spherical quantizer and 842M parameters; BiMTokenizer (arXiv comment: EMNLP 2026 Main) is a single-tower codec around 1.1 kbps with Residual Spherical Leech Quantization; ECC (Xu et al.) benchmarks codecs from a rate-distortion view and adds a learned entropy model to scalar quantization, reporting average BD-rate reductions of 39.9% (ViSQOL) and 76.3% (PESQ)."
+    claim: "2026 frontier (abstract-level, author-reported): ZipCodec is a streaming speech codec at 6.25 Hz and 0.80 kbps with 160 ms theoretical latency, WavLM distillation, a scalar spherical quantizer and 842M parameters; BiMTokenizer (arXiv comment: EMNLP 2026 Main) is a single-tower codec at about 1.10 kbps using Q = 5 Residual Spherical Leech Quantization levels at 12.5 Hz with a 196,560-entry codebook (about 17.58 bits per token), allocating the first level to semantic modelling (semantic distillation loss) and levels 2-5 to acoustic residual coding ('we allocate the first quantization layer to semantic modeling and the remaining layers to acoustic residual coding'); ECC (Xu et al.) benchmarks codecs from a rate-distortion view and adds a learned entropy model to scalar quantization, reporting average BD-rate reductions of 39.9% (ViSQOL) and 76.3% (PESQ)."
     provenance: VERIFIED_FACT
     domain: codec_frontier
     concepts: [streaming_codec, lattice_quantization, entropy_coding]
@@ -346,13 +346,13 @@ claims:
     currentness_status: "FRONTIER 2026"
     evidence:
       - { source_type: paper, tier: 2, title: "ZipCodec: Ultra-Low-Frame-Rate Streaming Speech Coding", authors: "Luca Della Libera et al.", year: "2026", url: "https://arxiv.org/abs/2609.11642", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 2, title: "BiMTokenizer: Preserving Semantic-Acoustic Balance in Low-Bitrate Speech Tokenization via Bidirectional State-Space Modeling", authors: "Zhang et al.", year: "2026", url: "https://arxiv.org/abs/2609.00562", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "BiMTokenizer: Preserving Semantic-Acoustic Balance in Low-Bitrate Speech Tokenization via Bidirectional State-Space Modeling", authors: "Zhang et al.", year: "2026", url: "https://arxiv.org/html/2609.00562", section: "Abstract; Sec. 3.3 (quantizer layout); Table 1", accessed_at: "2026-12-01" }
       - { source_type: paper, tier: 2, title: "Benchmarking Neural Speech Compression from a Rate-Distortion Perspective", authors: "Xu et al.", year: "2026", url: "https://arxiv.org/abs/2606.11631", section: "Abstract", accessed_at: "2026-11-30" }
-    limitations: ["Abstract-level only; baselines and test sets not read."]
+    limitations: ["ZipCodec and ECC read at abstract level; BiMTokenizer Sec. 3.3 and Table 1 read (first ~100k of 142k characters of the HTML); baselines and test sets not read."]
     applicability: "Frontier map for streaming, quantizer geometry and entropy-constrained coding."
     curriculum_usage: { lessons: ["4.4", "4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
   - id: CLM-024
-    claim: "At descript-audio-codec c7cfc5d, CodecMixin.compress encodes long inputs in windows of win_duration (default 1.0 s) with conv padding disabled; open issue #39 reports that concatenated chunk codes differ from whole-sequence codes, repeat about 5 ms of audio per boundary, and cannot be indexed by timestamp*86 Hz. Moshi open issue #407 reports that SeanetResnetBlock.reset_state() does not reset StreamingAdd buffers, breaking multi-call decode_step."
+    claim: "At descript-audio-codec c7cfc5d, CodecMixin.compress encodes long inputs in windows of win_duration (default 1.0 s) with conv padding disabled; open issue #39 reports that concatenated chunk codes differ from whole-sequence codes, repeat about 5 ms of audio per boundary, and cannot be indexed by timestamp*86 Hz. Moshi open issue #407 (a user report against moshi_mlx 0.3.0, opened 2026-03-31, no maintainer reply) reports that SeanetResnetBlock.reset_state() does not reset StreamingAdd buffers, breaking multi-call decode_step; at e6a55d2 this pattern is specific to the MLX port, because the PyTorch SEANetResnetBlock.forward returns a plain u + v with no StreamingAdd buffer and keeps streaming state in StreamingConv1d, cleared by StreamingModule.reset_streaming."
     provenance: VERIFIED_FACT
     domain: streaming_inference
     concepts: [chunked_inference, streaming_state, code_alignment]
@@ -370,14 +370,23 @@ claims:
         url: "https://github.com/descriptinc/descript-audio-codec/issues/39"
       - source_type: source_code
         tier: 1
-        title: "Moshi MLX streaming SEANet state (confirms the issue #407 report at the pinned SHA)"
+        title: "Moshi MLX streaming SEANet state (code pattern matching the issue #407 user report at the pinned SHA)"
         repository: "https://github.com/kyutai-labs/moshi"
         commit: "e6a55d2722a65870ef52a6c9f6ecfc0e90f38362"
         verification_date: "2026-11-30"
         file: "moshi_mlx/moshi_mlx/modules/seanet.py"
         symbol: "SeanetResnetBlock.reset_state; StreamingAdd.step"
         url: "https://github.com/kyutai-labs/moshi/issues/407"
-    limitations: ["DAC issue #39 is a user report; maintainers' replies were not read.", "At e6a55d2, SeanetResnetBlock.reset_state in the MLX port resets shortcut and block convs but not streaming_add._lhs/_rhs, which StreamingAdd.step keeps between calls; the PyTorch moshi/moshi/modules/seanet.py was not checked for the same pattern."]
+      - source_type: source_code
+        tier: 1
+        title: "Moshi PyTorch SEANet residual block (no StreamingAdd buffer)"
+        repository: "https://github.com/kyutai-labs/moshi"
+        commit: "e6a55d2722a65870ef52a6c9f6ecfc0e90f38362"
+        verification_date: "2026-12-01"
+        file: "moshi/moshi/modules/seanet.py"
+        symbol: "SEANetResnetBlock.forward"
+        url: "https://github.com/kyutai-labs/moshi/blob/e6a55d2722a65870ef52a6c9f6ecfc0e90f38362/moshi/moshi/modules/seanet.py"
+    limitations: ["DAC issue #39 and Moshi issue #407 are user reports; #407 has no maintainer response (the only comment is a non-maintainer who opened PR #424).", "At e6a55d2, SeanetResnetBlock.reset_state in the MLX port resets shortcut and block convs but not streaming_add._lhs/_rhs, which StreamingAdd.step keeps between calls.", "PyTorch StreamingConv1d residual-length handling was not read in full; SEANetResnetBlock asserts u.shape == v.shape."]
     applicability: "Chunk and streaming parity checks before training on extracted codes."
     curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Incident-04.1", "Mastery-04"] }
   - id: CLM-025
@@ -423,7 +432,7 @@ claims:
     applicability: "Sizing codec choice for latency-bound TTS."
     curriculum_usage: { lessons: ["4.7"], labs: ["LAB-E"], assessments: ["Mastery-04"] }
   - id: CLM-028
-    claim: "TODO_VERIFY: peer-reviewed venues for SoundStream, EnCodec, FSQ and Codec-SUPERB were not confirmed from primary pages (arXiv cited instead); BiMTokenizer's level split (semantic vs acoustic levels) and the cause of Moshi issue #381 (Mimi losing content above about 5-6 kHz) were not read from primary text; no claim depends on them."
+    claim: "TODO_VERIFY: the cause of Moshi issue #381 (Mimi losing content above about 5-6 kHz) is unconfirmed. The issue is open; the only maintainer reply is a stated guess that Mimi was trained mostly on English speech (Moshi paper Sec. 4.2) so most energy lies below 5 kHz, and a non-maintainer reports systematic loss above 4 kHz on CANDOR. No claim depends on a cause."
     provenance: TODO_VERIFY
     domain: codec_frontier
     concepts: [venue_verification, open_questions]
@@ -431,7 +440,7 @@ claims:
     currentness_status: "UNVERIFIED"
     limitations: ["Placeholder; must not support any required outcome."]
     applicability: "Research backlog."
-    curriculum_usage: { lessons: ["4.6", "4.7"], labs: [], assessments: [] }
+    curriculum_usage: { lessons: ["4.7"], labs: [], assessments: [] }
   - id: CLM-029
     claim: "For a codec with frame rate r, Q codebooks of size K, nominal bitrate is B = r*Q*log2 K and token rate is T = r*Q; e.g. EnCodec 24 kHz: 75*8*10 = 6,000 bps and 600 tokens/s; 24 kHz 16-bit PCM is 384 kbps, 64x the 6 kbps stream; plain VQ at 80 bits/frame needs 2^80 (1.2e24) entries while 8 RVQ stages of 1024 store 8,192 vectors."
     provenance: DERIVED
@@ -451,7 +460,7 @@ claims:
     concepts: [codec_benchmarking, metric_validity]
     confidence: medium
     currentness_status: "CURRENT / WORKLOAD-DEPENDENT"
-    evidence: [{ source_type: paper, tier: 2, title: "Codec-SUPERB: An In-Depth Analysis of Sound Codec Models", authors: "Haibin Wu et al.", year: "2024", url: "https://arxiv.org/abs/2402.13071", section: "Abstract (v3)", accessed_at: "2026-11-30" }]
-    limitations: ["Abstract-level; venue unconfirmed (see CLM-028); no leaderboard numbers imported."]
+    evidence: [{ source_type: paper, tier: 2, title: "Codec-SUPERB: An In-Depth Analysis of Sound Codec Models", authors: "Haibin Wu et al.", year: "2024", url: "https://arxiv.org/abs/2402.13071", section: "Abstract (v3)", accessed_at: "2026-11-30" }, { source_type: paper, tier: 1, title: "Codec-SUPERB: An In-Depth Analysis of Sound Codec Models", authors: "Haibin Wu et al.", year: "2024", venue: "Findings of the Association for Computational Linguistics: ACL 2024, pp. 10330-10348", url: "https://aclanthology.org/2024.findings-acl.616", section: "Proceedings record (DOI 10.18653/v1/2024.findings-acl.616)", accessed_at: "2026-12-01" }]
+    limitations: ["Abstract-level; no leaderboard numbers imported."]
     applicability: "Choosing codec evaluation beyond reconstruction metrics."
     curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
