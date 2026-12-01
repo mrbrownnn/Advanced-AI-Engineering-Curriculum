@@ -1,0 +1,367 @@
+module: "10-codec-language-model-tts"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "New module split from speech-ai/03-text-to-speech (codec-LM knowledge type only). Sources from dossier 10 (verified 2026-11-29); VALL-E Table 2/3, VALL-E 2 Table 1 and RAS hyperparameters, CosyVoice 2 Table 4, AudioSeal Tables 3-4 and the VALL-E NAR prompt-summing text were re-read from the fetched arXiv HTML on 2026-11-30; CosyVoice llm.py/common.py/cosyvoice2.yaml/cli/model.py and lifeiteng/vall-e valle.py/macros.py were re-read at the pinned SHAs on 2026-11-30. Confucius4-TTS and TaDiCodec abstracts read from the arXiv API on 2026-11-30 (bodies not read). Unresolved items are TODO_VERIFY."
+out_of_scope_candidates:
+  - "EnCodec/DAC/Mimi codec internals and RVQ training (Speech Module 04)"
+  - "Flow-matching acoustic models such as F5-TTS, Matcha-TTS, Voicebox (Speech Module 08)"
+  - "Vocoder design and mel inversion (Speech Module 09)"
+  - "Streaming capacity, jitter buffers, chunk scheduling (Speech Module 11)"
+  - "MOS/UTMOS and confidence intervals for TTS evaluation (Speech Module 12)"
+claims:
+  - id: CLM-001
+    claim: "VALL-E tokenizes 24 kHz speech with pretrained EnCodec at 75 Hz (a 320-fold reduction) using eight hierarchical quantizers, equivalent to EnCodec at 6 kbps; a 10-second waveform becomes a 750 x 8 code matrix."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [codec_token_grid, rvq_codebook_hierarchy]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Neural Codec Language Models are Zero-Shot Text to Speech Synthesizers", authors: "Chengyi Wang et al.", year: "2023", url: "https://arxiv.org/abs/2301.02111", section: "§4.1 Speech Quantization; §3 Problem Formulation", accessed_at: "2026-11-29" }
+    limitations: ["Codebook size 1024 is confirmed in the unofficial lifeiteng/vall-e code (CLM-013), not re-quoted from the paper."]
+    applicability: "Token-count and context-budget arithmetic for any RVQ-codec LM."
+    curriculum_usage: { lessons: ["10.1"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-002
+    claim: "VALL-E generates quantizer-1 codes with an autoregressive (AR) Transformer and quantizers 2-8 with a non-autoregressive (NAR) Transformer; each NAR training step samples a stage i in [2,8], the NAR input embeds and sums the codes of stages 1..i-1 (Eq. 4-5), and the acoustic prompt for the NAR model is the sum of the embeddings of all eight codebooks of the enrolled recording; for the AR model the enrolled recording's first-quantizer codes are the decoding prefix."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [ar_nar_factorization, acoustic_prompt]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Neural Codec Language Models are Zero-Shot Text to Speech Synthesizers", authors: "Chengyi Wang et al.", year: "2023", url: "https://arxiv.org/abs/2301.02111", section: "§4.2.1 AR model; §4.2.2 NAR model, Eq. 4-6", accessed_at: "2026-11-30" }
+    limitations: ["Microsoft did not release VALL-E code; implementation details beyond the paper come only from unofficial reimplementations."]
+    applicability: "Counting sequential passes and locating where prompt information enters."
+    curriculum_usage: { lessons: ["10.1", "10.2"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-003
+    claim: "At inference VALL-E uses sampling-based decoding for the AR model because the authors observed that beam search may lead the LM into an infinite loop, and greedy decoding for the NAR model."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_decoding
+    concepts: [sampling_decoding, ar_nar_factorization]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Neural Codec Language Models are Zero-Shot Text to Speech Synthesizers", authors: "Chengyi Wang et al.", year: "2023", url: "https://arxiv.org/abs/2301.02111", section: "§4.3 Inference: In-Context Learning via Prompting", accessed_at: "2026-11-30" }
+    limitations: ["The paper reports an observation, not a rate of looping."]
+    applicability: "Choosing decoding strategies for codec-LM AR stages."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-004
+    claim: "VALL-E Table 2 (LibriSpeech test-clean 4-10 s subset, 3 s prompt cropped from another utterance of the same speaker, three runs averaged) reports WER 5.9 and speaker similarity 0.580 for VALL-E, 3.8 / 0.508 for VALL-E-continual, 7.7 / 0.337 for YourTTS and 2.2 / 0.754 for ground truth; WER uses a HuBERT-Large CTC ASR without LM fusion and similarity uses WavLM-TDNN. Table 3 reports SMOS 4.38 (VALL-E), 3.45 (YourTTS), 4.5 (ground truth) over 40 speakers. The paper also reports that VALL-E could keep the acoustic environment (e.g., reverberation) and emotion of the acoustic prompt. All numbers are author-reported."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_evaluation
+    concepts: [zero_shot_cloning, speaker_similarity, round_trip_wer]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Neural Codec Language Models are Zero-Shot Text to Speech Synthesizers", authors: "Chengyi Wang et al.", year: "2023", url: "https://arxiv.org/abs/2301.02111", section: "§5.1 Experiment Setup; §5.2 LibriSpeech Evaluation", table: "Table 2; Table 3", accessed_at: "2026-11-30" }
+    numeric_metadata: { numeric_type: measured_behavior, workload: "LibriSpeech test-clean 4-10 s, 2.2 h", model: "VALL-E (60K h LibriLight)", metric_definition: "WER from HuBERT-Large CTC; SPK from WavLM-TDNN cosine", measurement_method: "author-reported" }
+    limitations: ["Author-reported; the SIM protocol differs from later papers so values are not comparable across papers."]
+    applicability: "Calibrating what 'zero-shot cloning works' meant in 2023."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-005
+    claim: "VALL-E §6 lists synthesis robustness limits (some words unclear, missed or duplicated, attributed to disordered attention alignments with no constraints) and data-coverage limits (accented speakers), and its broader-impacts text names spoofing voice identification and impersonating a specific speaker as misuse risks."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_failure
+    concepts: [ar_nar_factorization, voice_consent]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Neural Codec Language Models are Zero-Shot Text to Speech Synthesizers", authors: "Chengyi Wang et al.", year: "2023", url: "https://arxiv.org/abs/2301.02111", section: "§6 Conclusion, Limitations, and Future Work; Broader impacts", accessed_at: "2026-11-29" }
+    limitations: ["Qualitative; no failure rate is given."]
+    applicability: "Failure taxonomy for AR codec LMs."
+    curriculum_usage: { lessons: ["10.1", "10.3", "10.6"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-006
+    claim: "VALL-E 2 Algorithm 1 (Repetition Aware Sampling) draws a code by nucleus sampling with top-p v, computes r = (1/K) * sum_{k=0..K} 1[c_t' = c_{t'-k}] over the preceding code sequence, and if r > t_r replaces the code by random sampling from the full distribution; the experiments set K=10 and t_r=0.1 and select v from 0.0 to 0.8 in steps of 0.1. The abstract states RAS circumvents the infinite-loop issue."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_decoding
+    concepts: [repetition_aware_sampling, sampling_decoding]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "VALL-E 2: Neural Codec Language Models are Human Parity Zero-Shot Text to Speech Synthesizers", authors: "Sanyuan Chen et al.", year: "2024", url: "https://arxiv.org/abs/2406.05370", version: "v2", section: "§3.4.1 Algorithm 1; §4.1 inference setup", accessed_at: "2026-11-30" }
+    limitations: ["The algorithm header names the window t_n while the body and setup use K; the sum includes k=0 (always true) with a 1/K normaliser. Read the indexing literally (CLM-010)."]
+    applicability: "Decoding stabilization for AR codec LMs."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-007
+    claim: "VALL-E 2 Grouped Code Modeling predicts G consecutive first-quantizer codes per AR step (Eq. 18-20); the paper evaluates G = 1, 2, 4, 8 with a shared NAR model, trains on Libriheavy (50k hours, about 7000 speakers), uses BPE text tokens, EnCodec at 6 kbps and a Vocos decoder. Table 1 (LibriSpeech test-clean, single sampling, reference-utterance prompt) reports SIM/WER 0.633/3.1 for re-trained VALL-E, 0.643/1.5 (G=1), 0.635/1.5 (G=2), 0.615/2.2 (G=4), 0.566/4.2 (G=8), ground truth 0.779/1.6; under the 3 s prefix protocol ground truth SIM is 0.905 and the codec-resynthesised ground truth 0.823. Author-reported."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [grouped_code_modeling, token_rate]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "VALL-E 2: Neural Codec Language Models are Human Parity Zero-Shot Text to Speech Synthesizers", authors: "Sanyuan Chen et al.", year: "2024", url: "https://arxiv.org/abs/2406.05370", version: "v2", section: "§3.3 Grouped Code Modeling; §4.1 Setups; §4.2.1", table: "Table 1", accessed_at: "2026-11-30" }
+    numeric_metadata: { numeric_type: measured_behavior, workload: "LibriSpeech test-clean", model: "VALL-E 2 (Libriheavy)", metric_definition: "SIM WavLM-TDNN; WER per paper protocol", measurement_method: "author-reported" }
+    limitations: ["Ground-truth SIM is 0.779 here versus 0.754 in VALL-E Table 2: metric pipelines differ between papers."]
+    applicability: "Trading AR step count against quality."
+    curriculum_usage: { lessons: ["10.4"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-008
+    claim: "VALL-E 2's broader-impacts statement says experiments assumed the user agrees to be the target speaker and that a real-world deployment to unseen speakers should include a protocol to ensure the speaker approves the use of their voice and a synthesized speech detection model."
+    provenance: VERIFIED_FACT
+    domain: voice_safety
+    concepts: [voice_consent, audio_watermarking]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "VALL-E 2: Neural Codec Language Models are Human Parity Zero-Shot Text to Speech Synthesizers", authors: "Sanyuan Chen et al.", year: "2024", url: "https://arxiv.org/abs/2406.05370", section: "Broader Impacts", accessed_at: "2026-11-30" }
+    limitations: ["A statement of intent; no protocol is specified."]
+    applicability: "Consent requirements for cloning products."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-009
+    claim: "At FunAudioLLM/CosyVoice 074ca6dc, ras_sampling(weighted_scores, decoded_tokens, sampling, top_p=0.8, top_k=25, win_size=10, tau_r=0.1) draws top_ids by nucleus_sampling (top-p and top-k jointly), counts rep_num = occurrences of top_ids in decoded_tokens[-win_size:], and if rep_num >= win_size * tau_r sets weighted_scores[top_ids] = -inf and calls random_sampling, which samples from the softmax of the remaining scores."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_decoding
+    concepts: [repetition_aware_sampling]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "CosyVoice sampling utilities", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "cosyvoice/utils/common.py", symbol: "ras_sampling; nucleus_sampling; random_sampling", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/utils/common.py" }
+    limitations: ["Main-branch snapshot, not a release tag."]
+    applicability: "Production RAS port for CosyVoice 1/2/3 LMs."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-010
+    claim: "With K = win_size = 10 and t_r = tau_r = 0.1, the paper's test r > t_r and the code's test rep_num >= 1.0 both fire exactly when the sampled code occurs at least once among the previous 10 codes; they differ in that (a) the code masks the repeated code before resampling while the paper resamples from the full distribution, so the paper can re-draw the same code, and (b) the code's window covers only generated tokens (out_tokens), while the paper's preceding sequence is defined as prompt plus generated codes."
+    provenance: DERIVED
+    domain: codec_lm_decoding
+    concepts: [repetition_aware_sampling]
+    confidence: medium
+    assumptions:
+      - "The paper's sum over k = 0..K contains the k = 0 term (always 1) and K further lags, normalised by 1/K, as printed in Algorithm 1 step 4."
+      - "At least K codes precede the current step; earlier steps have shorter windows in the code."
+      - "The paper's 'preceding code sequence' is the c_{<t.G,0} sequence named in Algorithm 1 step 1 (prompt codes concatenated with generated groups); whether a reference implementation truncates it to generated codes is not known."
+    derivation: "Let m be the number of matches among lags 1..10. Paper: r = (1 + m)/10, and (1 + m)/10 > 0.1 iff m >= 1. Code: rep_num = m over decoded_tokens[-10:], and m >= 10 * 0.1 = 1.0 iff m >= 1. Same trigger set. Resample: code sets the matched logit to -inf before softmax sampling (CLM-009); Algorithm 1 step 6 samples from p unchanged (CLM-006)."
+    limitations: ["Equivalence holds only at these constants; changing tau_r to 0.15 makes the paper need m >= 1 (r=0.2>0.15) but the code need m >= 2 (1.5 rounds up)."]
+    applicability: "Porting RAS constants between paper and code."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-011
+    claim: "At CosyVoice 074ca6dc, TransformerLM.inference prefixes [sos, speaker embedding, prompt+target text, task_id, prompt speech tokens], sets min_len = int((text_len - prompt_text_len) * 2) and max_len = int((text_len - prompt_text_len) * 20) by default, loops at most max_len steps, and sampling_ids masks the EOS logit (index speech_token_size) to -inf while i < min_len; generation stops when the sampled id equals the EOS id."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_decoding
+    concepts: [length_guards, acoustic_prompt]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "CosyVoice LLM inference", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "cosyvoice/llm/llm.py", symbol: "TransformerLM.inference; TransformerLM.sampling_ids", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/llm/llm.py" }
+    limitations: ["Ratios are per text token after BPE, not per word or per second."]
+    applicability: "Bounding runaway and premature-stop failures."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-012
+    claim: "At CosyVoice 074ca6dc, Qwen2LM.inference_wrapper has two paths: when a vLLM engine is attached it builds SamplingParams(top_k=sampling, stop_token_ids=self.stop_token_ids, min_tokens=min_len, max_tokens=max_len) and never calls the configured ras_sampling function; otherwise it loops with sampling_ids (RAS). cosyvoice/cli/model.py calls llm.inference without a sampling argument, so the integer default 25 becomes vLLM's top_k."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_serving
+    concepts: [repetition_aware_sampling, length_guards]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "CosyVoice Qwen2LM inference and model wrapper", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "cosyvoice/llm/llm.py; cosyvoice/cli/model.py", symbol: "Qwen2LM.inference_wrapper; llm.inference call site in cosyvoice/cli/model.py", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/llm/llm.py" }
+    limitations: ["Static reading; the effect on repetition rate is a hypothesis (CLM-025). The wrapper method name in cli/model.py was read as the llm.inference call site; exact enclosing method name is TODO_VERIFY."]
+    applicability: "Serving-path parity checks when swapping in an accelerated engine."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-013
+    claim: "lifeiteng/vall-e is an unofficial VALL-E reimplementation. At commit 9c69096d it sets NUM_AUDIO_TOKENS = 1024 and NUM_TEXT_TOKENS = 512 (valle/models/macros.py); VALLF uses num_quantizers = 8, reserves id NUM_AUDIO_TOKENS as PAD/EOS and +1 as BOS, samples a random NAR stage per training step, and in inference stops the AR loop when the argmax or the sample equals NUM_AUDIO_TOKENS or when generated frames exceed x_lens.max() * 16, raising SyntaxError if EOS arrives immediately."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [ar_nar_factorization, length_guards]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "lifeiteng/vall-e (unofficial reimplementation)", repository: "https://github.com/lifeiteng/vall-e", commit: "9c69096d603ce13174fb5cb025f185e2e9b36ac7", verification_date: "2026-11-30", file: "valle/models/valle.py; valle/models/macros.py", symbol: "VALLF.__init__; VALLF.forward; VALLF.inference; NUM_AUDIO_TOKENS", url: "https://github.com/lifeiteng/vall-e/blob/9c69096d603ce13174fb5cb025f185e2e9b36ac7/valle/models/valle.py" }
+    limitations: ["Unofficial: not evidence of what Microsoft's VALL-E does beyond the paper."]
+    applicability: "Readable reference loop for AR/NAR codec-LM inference."
+    curriculum_usage: { lessons: ["10.1", "10.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-014
+    claim: "CosyVoice (v1) derives supervised semantic speech tokens by inserting vector quantization after the first six encoder layers of a SenseVoice-Large ASR model, with a single codebook of 4,096 codes; its LibriTTS config uses 50 Hz tokens by default (25 Hz recipe optional), sample_rate 22050 and a 192-dim speaker embedding."
+    provenance: VERIFIED_FACT
+    domain: speech_tokenizer
+    concepts: [supervised_semantic_tokens]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "CosyVoice: A Scalable Multilingual Zero-shot Text-to-speech Synthesizer based on Supervised Semantic Tokens", authors: "Zhihao Du et al.", year: "2024", url: "https://arxiv.org/abs/2407.05407", section: "§4.1", accessed_at: "2026-11-29" }
+      - { source_type: source_code, tier: 1, title: "CosyVoice v1 LibriTTS config", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-29", file: "examples/libritts/cosyvoice/conf/cosyvoice.yaml", symbol: "input_frame_rate; speech_token_size; sample_rate; spk_embed_dim" }
+    limitations: ["Config values are a recipe, not every released checkpoint."]
+    applicability: "Contrast between acoustic RVQ tokens and ASR-supervised tokens."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-015
+    claim: "CosyVoice 2 replaces VQ with finite scalar quantization (FSQ) inside the SenseVoice-Large encoder: features are projected to a D-dimensional space, each dimension bounded-rounded to [-K, K], and the token index is sum_j h_j (2K+1)^j (Eq. 1-2); the tokenizer runs at 25 tokens per second. Table 4 reports codebook utilisation of 963 of 4,096 codes (23%) for VQ versus 6,561 of 6,561 (100%) for FSQ, with lower ASR error for FSQ (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: speech_tokenizer
+    concepts: [fsq, supervised_semantic_tokens, token_rate]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models", authors: "Zhihao Du et al.", year: "2024", url: "https://arxiv.org/abs/2412.10117", section: "§2.2 Supervised Semantic Speech Tokenizer; §4", table: "Table 4", accessed_at: "2026-11-30" }
+    limitations: ["K and D are not stated in the text read (CLM-016)."]
+    applicability: "Tokenizer choice and codebook-collapse diagnosis."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-016
+    claim: "The CosyVoice 2 FSQ level count K and dimension D that yield 6,561 codes. 6561 = 3^8 = 9^4 = 81^2, so (K, D) could be (1, 8), (4, 4) or (40, 2) under Eq. 2; the paper text read does not state which, and the tokenizer ships as a model file rather than source in the pinned repo."
+    provenance: TODO_VERIFY
+    domain: speech_tokenizer
+    concepts: [fsq]
+    confidence: low
+    limitations: ["Must not support any required outcome until confirmed from a tokenizer config or the authors' FSQ code."]
+    applicability: "Exact tokenizer reproduction."
+    curriculum_usage: { lessons: ["10.5"], labs: [], assessments: [] }
+  - id: CLM-017
+    claim: "CosyVoice 2 uses pretrained Qwen2.5-0.5B as the text-speech LM; for streaming it mixes text and speech tokens in a fixed N:M ratio and predicts a filling token at text positions; a chunk-aware causal flow-matching model converts tokens to mel at 50 Hz for 24 kHz audio, up-sampling the 25 Hz tokens by a ratio of two. §6 lists limits: few languages, degradation for languages with overlapping character sets, no timbre control by instruction, weak singing."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [text_speech_lm, streaming_interleave, flow_matching_token_to_mel]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models", authors: "Zhihao Du et al.", year: "2024", url: "https://arxiv.org/abs/2412.10117", section: "§2.3; §2.4; §6 Limitations", accessed_at: "2026-11-29" }
+    limitations: ["Flow-matching internals belong to Speech Module 08."]
+    applicability: "Two-stage LM plus flow-matching architecture."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-018
+    claim: "At CosyVoice 074ca6dc, examples/libritts/cosyvoice2/conf/cosyvoice2.yaml sets sample_rate 24000, token_frame_rate 25, token_mel_ratio 2, speech_token_size 6561, mix_ratio [5, 15], pre_lookahead_len 3, and the LLM sampling function ras_sampling with top_p 0.8, top_k 25, win_size 10, tau_r 0.1; Qwen2LM defines eos = speech_token_size, fill_token = speech_token_size + 2, an output layer of speech_token_size + 3 classes and stop_token_ids = speech_token_size + {0,1,2}; in training, Qwen2LM applies the interleaved text/speech format with probability 0.5 only when an utterance's speech/text token ratio exceeds mix_ratio[1]/mix_ratio[0], appending remaining speech tokens and then EOS after the last text chunk."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [streaming_interleave, repetition_aware_sampling, token_rate]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "CosyVoice 2 config and Qwen2LM", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "examples/libritts/cosyvoice2/conf/cosyvoice2.yaml; cosyvoice/llm/llm.py", symbol: "llm.sampling; mix_ratio; Qwen2LM.__init__", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/examples/libritts/cosyvoice2/conf/cosyvoice2.yaml" }
+    limitations: ["Training-recipe config; released inference configs may differ (TODO_VERIFY per checkpoint)."]
+    applicability: "Concrete constants for token budget and streaming arithmetic."
+    curriculum_usage: { lessons: ["10.3", "10.5"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-019
+    claim: "CosyVoice 3 scales training data from 10k to 1M hours over 9 languages and 18 Chinese accents/dialects, scales the LM from 0.5B to 1.5B parameters, uses a multi-task supervised tokenizer, and adds DiffRO differentiable-reward post-training; its limitations section notes no singing and no timbre editing."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_tts
+    concepts: [supervised_semantic_tokens, text_speech_lm]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "CosyVoice 3: Towards In-the-wild Speech Generation via Scaling-up and Post-training", authors: "Zhihao Du et al.", year: "2025", url: "https://arxiv.org/abs/2505.17589", section: "§1 contributions; §7 limitations", accessed_at: "2026-11-29" }
+    limitations: ["Author-reported scale; result tables not imported."]
+    applicability: "Frontier default for open codec-LM TTS."
+    curriculum_usage: { lessons: ["10.5"], labs: [], assessments: ["Mastery-10"] }
+  - id: CLM-020
+    claim: "AudioSeal jointly trains a watermark generator and a detector that outputs a per-sample watermark probability (localized detection up to the sample level) plus an optional multi-bit message; the authors state that the detector's weights must be kept private or adversarial attacks could be easily forged, report detection up to two orders of magnitude faster than synchronisation-based methods, and the arXiv record states publication at ICML 2024."
+    provenance: VERIFIED_FACT
+    domain: voice_safety
+    concepts: [audio_watermarking, watermark_threat_model]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Proactive Detection of Voice Cloning with Localized Watermarking", authors: "Robin San Roman et al.", year: "2024", url: "https://arxiv.org/abs/2401.17264", section: "Abstract; §3; §5.5; arXiv comment 'Published at ICML 2024'", accessed_at: "2026-11-30" }
+    limitations: ["Speed and robustness are author-reported."]
+    applicability: "Provenance marking for generated speech."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-021
+    claim: "At facebookresearch/audioseal 1496f766, AudioSealWM.forward returns x + alpha * wm (alpha default 1.0), get_watermark warns when sample_rate is not 16000, the 16-bit model card sets nbits 16, and AudioSealDetector.detect_watermark(x, sample_rate=None, message_threshold=0.5, detection_threshold=0.5) returns detect_prob as the fraction of frames whose watermark probability exceeds detection_threshold and a message thresholded at message_threshold; its docstring says the message is random if the audio is not watermarked."
+    provenance: VERIFIED_FACT
+    domain: voice_safety
+    concepts: [audio_watermarking]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, title: "AudioSeal models", repository: "https://github.com/facebookresearch/audioseal", commit: "1496f7662d6aa625602bb0dcd1b4997b63b47609", verification_date: "2026-11-29", file: "src/audioseal/models.py; src/audioseal/cards/audioseal_wm_16bits.yaml", symbol: "AudioSealWM.forward; AudioSealWM.get_watermark; AudioSealDetector.detect_watermark", url: "https://github.com/facebookresearch/audioseal/blob/1496f7662d6aa625602bb0dcd1b4997b63b47609/src/audioseal/models.py" }
+    limitations: ["Default thresholds are library defaults, not calibrated operating points for any corpus."]
+    applicability: "Integrating watermark embed/detect into a TTS service."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-022
+    claim: "AudioSeal Table 3 (threshold chosen for best accuracy on a balanced augmented set) reports average accuracy 0.96 (TPR/FPR 0.98/0.04) for AudioSeal versus 0.85 (0.85/0.14) for WavMark, with AudioSeal weakest under highpass filtering (accuracy 0.61, TPR/FPR 0.82/0.60) and white noise (0.91); Table 4, detecting at FPR 1e-3 and averaging over the Table 3 edits, reports attribution accuracy 59.3% and false attribution rate 8.96% at N = 1,000 candidate messages. Author-reported."
+    provenance: VERIFIED_FACT
+    domain: voice_safety
+    concepts: [audio_watermarking, watermark_threat_model]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Proactive Detection of Voice Cloning with Localized Watermarking", authors: "Robin San Roman et al.", year: "2024", url: "https://arxiv.org/abs/2401.17264", section: "§5.2-5.4", table: "Table 3; Table 4", accessed_at: "2026-11-30" }
+    numeric_metadata: { numeric_type: measured_behavior, workload: "authors' edit suite", metric_definition: "accuracy, TPR/FPR, AUC; attribution accuracy and FAR", measurement_method: "author-reported" }
+    limitations: ["Edits are the authors' suite; adaptive white-box attacks are out of these tables."]
+    applicability: "Choosing which edits to test before trusting a watermark."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-023
+    claim: "At the library default detection threshold, AudioSeal's detector will flag a non-zero fraction of unwatermarked human recordings, and that fraction depends on corpus, channel and preprocessing (motivated by audioseal GitHub issues #14 and #17 reporting false positives, both closed, resolution not read)."
+    provenance: HYPOTHESIS
+    domain: voice_safety
+    concepts: [audio_watermarking]
+    confidence: medium
+    hypothesis:
+      prediction: "On a held-out set of unwatermarked human speech, detect_prob at threshold 0.5 exceeds a chosen decision cut for some clips, and the rate differs between clean read speech and telephone/compressed speech."
+      measurement_target: "False-positive rate with Wilson interval per corpus slice, at the library defaults and at a threshold calibrated to a target FPR."
+      falsifying_observation: "Zero false positives across a large (for example 10k-clip) multi-slice negative set at the default threshold."
+    limitations: ["GitHub issues are user reports with unknown setup."]
+    applicability: "Calibrating watermark detection before using it for enforcement."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-024
+    claim: "Speaker similarity of zero-shot cloning rises with prompt length and cleanliness up to a plateau, while round-trip WER and AR cost per step also change with prompt length; the trade-off point is model- and domain-specific."
+    provenance: HYPOTHESIS
+    domain: codec_lm_evaluation
+    concepts: [zero_shot_cloning, acoustic_prompt, speaker_similarity]
+    confidence: medium
+    hypothesis:
+      prediction: "For a fixed model and speaker set, mean SIM increases from a 3 s to a 10 s clean prompt and then flattens; noisy prompts lower SIM and raise WER."
+      measurement_target: "Per-utterance SIM (fixed SV model), round-trip WER (fixed ASR and normaliser), AR time per step, across prompt lengths 3/6/10/15 s and clean/noisy prompts."
+      falsifying_observation: "No monotone SIM change with prompt length within paired confidence intervals, or noisy prompts matching clean ones."
+    limitations: ["VALL-E 2 Broader Impacts states that similarity and naturalness depend on prompt length, quality and background noise; the shape of the curve is not reported."]
+    applicability: "Prompt-capture requirements for a cloning product."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-025
+    claim: "Serving a CosyVoice 2/3 LM through the vLLM path (top-k only, no RAS) increases the rate of repeated phrases and token loops relative to the RAS path under the same prompts and length guards."
+    provenance: HYPOTHESIS
+    domain: codec_lm_serving
+    concepts: [repetition_aware_sampling, length_guards]
+    confidence: low
+    hypothesis:
+      prediction: "On a fixed 500-sentence set with matched seeds per path, the fraction of outputs with a repeated n-gram in ASR transcripts or hitting max_len is higher on the vLLM path."
+      measurement_target: "Repeated-n-gram rate, max_len hit rate, round-trip WER, insertion rate, with paired bootstrap intervals."
+      falsifying_observation: "No difference within intervals, or lower repetition on the vLLM path."
+    limitations: ["Upstream CosyVoice issues #1877 (repeated tokens/hallucination in first packet) and #1902 (CosyVoice3 sentence read twice with 3 s prompt) were seen by title only; the serving path used there is unknown."]
+    applicability: "Parity testing when swapping inference engines."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-026
+    claim: "Token-budget arithmetic: frames = duration x frame rate; VALL-E AR passes = frames (+1 EOS step) and NAR passes = Q - 1; bit rate = frame rate x codebooks x log2(codebook size); grouped modeling divides AR steps by G (ceiling); CosyVoice length guards give min/max = 2x/20x new text tokens; under uniform i.i.d. tokens the chance a sampled code repeats within the previous W codes is 1 - (1 - 1/V)^W."
+    provenance: DERIVED
+    domain: codec_lm_tts
+    concepts: [codec_token_grid, token_rate, grouped_code_modeling, length_guards, repetition_aware_sampling]
+    confidence: high
+    assumptions:
+      - "Constant frame rate; no padding except as stated."
+      - "Uniform i.i.d. tokens is a null model only; real speech tokens repeat far more often in silences and steady segments."
+    derivation: "Direct counting from CLM-001, CLM-002, CLM-007, CLM-011, CLM-015, CLM-018; all numbers asserted in the README §06 runnable check."
+    limitations: ["Step counts are not wall time; per-step cost grows with context."]
+    applicability: "Capacity and latency planning before measurement."
+    curriculum_usage: { lessons: ["10.1", "10.3", "10.4", "10.5", "10.6"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-027
+    claim: "Abstract-level 2025 AR frontier: Llasa uses a single-layer VQ codec and a single Llama-style Transformer and studies train- and inference-time compute scaling; Spark-TTS uses BiCodec (low-bitrate semantic tokens plus fixed-length global speaker tokens) with a Qwen2.5 LLM; IndexTTS2 offers a mode that fixes the number of generated tokens for precise duration and a free mode, with disentangled emotion and speaker; VibeVoice performs next-token diffusion over continuous latents and reports a tokenizer with 80x better compression than EnCodec and up to 90 minutes / 4 speakers in a 64K context. All author-reported."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_frontier
+    concepts: [token_rate, text_speech_lm]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Llasa: Scaling Train-Time and Inference-Time Compute for Llama-based Speech Synthesis", authors: "Zhen Ye et al.", year: "2025", url: "https://arxiv.org/abs/2502.04128", section: "Abstract", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "Spark-TTS: An Efficient LLM-Based Text-to-Speech Model with Single-Stream Decoupled Speech Tokens", authors: "Xinsheng Wang et al.", year: "2025", url: "https://arxiv.org/abs/2503.01710", section: "Abstract", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "IndexTTS2: A Breakthrough in Emotionally Expressive and Duration-Controlled Auto-Regressive Zero-Shot Text-to-Speech", authors: "Siyi Zhou et al.", year: "2025", url: "https://arxiv.org/abs/2506.21619", section: "Abstract", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "VibeVoice Technical Report", authors: "Zhiliang Peng et al.", year: "2025", url: "https://arxiv.org/abs/2508.19205", section: "Abstract", accessed_at: "2026-11-29" }
+    limitations: ["Abstract-level reading; no result tables imported."]
+    applicability: "Frontier map in §05."
+    curriculum_usage: { lessons: ["10.4"], labs: [], assessments: [] }
+  - id: CLM-028
+    claim: "Abstract-level NAR and post-training frontier: MaskGCT argues AR codec LMs implicitly model duration but lack robustness and duration controllability, and uses a fully NAR text-to-semantic-to-acoustic masked generative design without duration prediction; OmniVoice (2026) maps text directly to multi-codebook acoustic tokens with a diffusion-LM-style discrete NAR model over 600+ languages and flags misuse risk; Audio8-TTS (2026) trains a 0.6B zero-shot cloner with SFT then GRPO on WER and SIM rewards and then a realism critic that requires a matched human reference per sentence."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_frontier
+    concepts: [ar_nar_factorization, zero_shot_cloning]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "MaskGCT: Zero-Shot Text-to-Speech with Masked Generative Codec Transformer", authors: "Yuancheng Wang et al.", year: "2024", url: "https://arxiv.org/abs/2409.00750", section: "Abstract", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "OmniVoice: Towards Omnilingual Zero-Shot Text-to-Speech with Diffusion Language Models", authors: "Han Zhu et al.", year: "2026", url: "https://arxiv.org/abs/2604.00688", section: "Abstract; App. F Ethics", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "Training a Compact, Strong, and Realistic Text-to-Speech Model", authors: "Runyuan Cai et al.", year: "2026", url: "https://arxiv.org/abs/2610.14776", section: "Abstract; §6", accessed_at: "2026-11-29" }
+    limitations: ["Abstract-level; numbers not imported."]
+    applicability: "Where AR codec LMs are no longer the only default."
+    curriculum_usage: { lessons: ["10.4", "10.6"], labs: [], assessments: [] }
+  - id: CLM-029
+    claim: "Abstract-level: Confucius4-TTS (2026) is a two-stage T2S (LLM with a learnable speaker encoder over self-supervised features) plus flow-matching S2A system that clones across 14 languages without a prompt transcript and reports average WER 3.73% over six CV3-Eval cross-lingual directions; TaDiCodec (2025) is a single-layer-codebook diffusion-autoencoder speech tokenizer at 6.25 Hz and 0.0875 kbps for 24 kHz speech, trained end to end with text guidance in the decoder. Author-reported; bodies not read."
+    provenance: VERIFIED_FACT
+    domain: codec_lm_frontier
+    concepts: [acoustic_prompt, token_rate]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Confucius4-TTS: Transcript-Free Cross-Lingual Zero-Shot TTS with a Learnable Speaker Encoder", authors: "Huaxuan Wang et al.", year: "2026", url: "https://arxiv.org/abs/2608.11650", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "TaDiCodec: Text-aware Diffusion Speech Tokenizer for Speech Language Modeling", authors: "Yuancheng Wang et al.", year: "2025", url: "https://arxiv.org/abs/2508.16790", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Bodies unread; codebook size of TaDiCodec is derived in the README, not quoted."]
+    applicability: "Transcript-free prompting and very low token rates."
+    curriculum_usage: { lessons: ["10.2", "10.4"], labs: [], assessments: [] }
+  - id: CLM-030
+    claim: "VibeVoice's acoustic tokenizer runs at 7.5 Hz (3,200x downsampling of 24 kHz audio). Carried from the 2026-11-28 audit of the old README but not re-read in this revision; the dossier only confirmed the abstract's '80 times' compression statement."
+    provenance: TODO_VERIFY
+    domain: codec_lm_frontier
+    concepts: [token_rate]
+    confidence: low
+    limitations: ["Do not use for required outcomes until re-read."]
+    applicability: "Frame-rate lever example."
+    curriculum_usage: { lessons: ["10.4"], labs: [], assessments: [] }
+  - id: CLM-031
+    claim: "Resolution status of CosyVoice issues #1877 and #1902 and audioseal issues #14 and #17 (titles only read; the CosyVoice issue URLs resolved under QwenAudio/CosyVoice, indicating a repository move not yet confirmed)."
+    provenance: TODO_VERIFY
+    domain: codec_lm_serving
+    concepts: [repetition_aware_sampling, audio_watermarking]
+    confidence: low
+    limitations: ["Issue titles motivate hypotheses CLM-023 and CLM-025 only."]
+    applicability: "Incident evidence backlog."
+    curriculum_usage: { lessons: ["10.3", "10.6"], labs: [], assessments: [] }

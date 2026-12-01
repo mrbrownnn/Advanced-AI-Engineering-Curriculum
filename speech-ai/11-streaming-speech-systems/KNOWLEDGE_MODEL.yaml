@@ -1,0 +1,194 @@
+module: "11-streaming-speech-systems"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "algorithmic_latency"
+  - "chunk_size"
+  - "lookahead"
+  - "receptive_field"
+  - "chunk_mask"
+  - "dynamic_chunk_training"
+  - "commit_policy"
+  - "local_agreement"
+  - "alignatt"
+  - "truncation_detection"
+  - "delayed_streams"
+  - "rtf"
+  - "re_transcription"
+  - "stream_capacity"
+  - "vad"
+  - "endpointing"
+  - "speculative_execution"
+  - "stream_state"
+  - "streaming_tts"
+  - "text_lookahead"
+  - "ttfa"
+  - "jitter_buffer"
+  - "playout_delay"
+  - "underrun"
+
+prerequisite_concepts:
+  - "sample_rate_and_frames"
+  - "ctc_transducer_decoding"
+  - "encoder_decoder_asr"
+  - "queueing"
+  - "media_clocks"
+
+first_occurrence_concepts:
+  - "algorithmic_latency"
+  - "lookahead"
+  - "chunk_mask"
+  - "dynamic_chunk_training"
+  - "commit_policy"
+  - "local_agreement"
+  - "alignatt"
+  - "delayed_streams"
+  - "re_transcription"
+  - "stream_capacity"
+  - "speculative_execution"
+  - "text_lookahead"
+  - "ttfa"
+  - "jitter_buffer"
+  - "playout_delay"
+
+concept_dependencies:
+  - { concept: "algorithmic_latency", depends_on: ["chunk_size", "lookahead", "commit_policy"] }
+  - { concept: "lookahead", depends_on: ["receptive_field", "sample_rate_and_frames"] }
+  - { concept: "chunk_mask", depends_on: ["receptive_field", "chunk_size"] }
+  - { concept: "dynamic_chunk_training", depends_on: ["chunk_mask", "ctc_transducer_decoding"] }
+  - { concept: "local_agreement", depends_on: ["commit_policy", "encoder_decoder_asr"] }
+  - { concept: "alignatt", depends_on: ["commit_policy", "encoder_decoder_asr"] }
+  - { concept: "truncation_detection", depends_on: ["alignatt", "chunk_size"] }
+  - { concept: "delayed_streams", depends_on: ["lookahead", "algorithmic_latency"] }
+  - { concept: "re_transcription", depends_on: ["local_agreement", "chunk_size"] }
+  - { concept: "stream_capacity", depends_on: ["rtf", "re_transcription", "queueing"] }
+  - { concept: "endpointing", depends_on: ["vad", "algorithmic_latency"] }
+  - { concept: "speculative_execution", depends_on: ["endpointing", "stream_capacity"] }
+  - { concept: "stream_state", depends_on: ["endpointing", "vad"] }
+  - { concept: "streaming_tts", depends_on: ["text_lookahead", "rtf"] }
+  - { concept: "ttfa", depends_on: ["streaming_tts", "playout_delay"] }
+  - { concept: "jitter_buffer", depends_on: ["media_clocks"] }
+  - { concept: "playout_delay", depends_on: ["jitter_buffer", "rtf"] }
+  - { concept: "underrun", depends_on: ["playout_delay", "streaming_tts"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Streaming latency splits into algorithmic waiting (chunk, lookahead, confirmation updates, timeouts), compute per update, and transport/playout; only compute shrinks with faster hardware."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-023"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Chunk-masked encoders bound each frame's future context to the end of its chunk in every layer; dynamic chunk training lets one model decode at several chunk sizes; memory-bank encoders bound per-chunk compute; selective lookahead caps future context independent of depth."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-010", "CLM-012", "CLM-013"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Offline encoder-decoder models stream by re-decoding a growing buffer and committing only stable output: LocalAgreement-2 commits the common prefix of consecutive hypotheses; AlignAtt stops decoding when cross-attention reaches the buffer end; truncation detection removes a cut last word; buffer trimming bounds re-work."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Delayed-streams models train on time-aligned streams with a fixed inter-stream delay, so the delay is the lookahead and no confirmation update is needed, for both ASR and TTS."
+    evidence_ids: ["CLM-022"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "VAD gates audio and a silence timeout or learned endpointer decides turn end; endpoint anticipation trades speculative compute for latency; streaming state carried across turns protects onset accuracy."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-019", "CLM-020", "CLM-021"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-06"
+    description: "Streaming TTS consumes incremental text with limited text lookahead and bounded context; the client plays audio after a playout delay, and an RTP jitter buffer separately reorders packets and assembles frames."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-026", "CLM-027"]
+    derived_from: ["MECH-01"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Committed-word latency interval [A + (n-1)C + t_c + t_n, C + A + (n-1)C + t_c + t_n], mean C/2 + A + (n-1)C + t_c + t_n; VibeVoice's C/2 + T_lookahead is the n=1 algorithmic part."
+    evidence_ids: ["CLM-006", "CLM-007"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Future receptive field L r f_s for per-layer right context versus (K-1) f_s bound under chunk masks, plus K f_s of chunk waiting."
+    evidence_ids: ["CLM-011", "CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "RTF_stream = (t_e + t_d)/C, N_max = floor(u_max/RTF_stream), untrimmed re-work C k(k+1)/2, backlog slope R - 1 above saturation."
+    evidence_ids: ["CLM-014", "CLM-015"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Endpoint latency L_end = T_s + f + t_f; speculative saving per unit of extra compute as a trade-off ratio."
+    evidence_ids: ["CLM-018", "CLM-020"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-05"
+    description: "Playout bound B >= max(a(tau) - tau) + J and constant-rate form t_0 + max(0,(rho-1)U) + J; packet-count jitter buffer converted to time as keep x p and capacity x p."
+    evidence_ids: ["CLM-024", "CLM-028"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "whisper_streaming HypothesisBuffer.insert/flush (LocalAgreement-2, 0.1 s overlap guard) and OnlineASRProcessor segment trimming at 15 s; SimulStreaming --frame_threshold in 0.02 s frames and CIF truncation flags."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-004"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-02"
+    description: "WeNet subsequent_chunk_mask and add_optional_chunk_mask: per-frame attention window ending at the chunk end, random chunk sizes in training, fixed decoding_chunk_size at inference."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-03"
+    description: "Silero VAD 32 ms chunks and segmenter defaults; WebRTC VAD 10/20/30 ms frames and modes 0-3."
+    evidence_ids: ["CLM-016", "CLM-017"]
+    derived_from: ["MECH-05"]
+  - id: "IMPL-04"
+    description: "aiortc JitterBuffer: sequence-number reorder and frame assembly with power-of-2 packet capacity, prefetch-based hold-back, misorder reset and overflow release; audio receiver uses capacity 16, prefetch 4; no adaptive playout estimator."
+    evidence_ids: ["CLM-027", "CLM-028"]
+    derived_from: ["MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Offline RTF quoted as streaming capacity hides sliding-window re-transcription; total RTF above 1 makes lag grow without bound."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-029"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-02"
+    description: "Untrimmed buffers make decoder time and lag grow with session length even for one stream."
+    evidence_ids: ["CLM-002", "CLM-014"]
+    derived_from: ["MECH-03"]
+  - id: "FAIL-03"
+    description: "Per-layer future context silently multiplies lookahead by depth, so quoted chunk latency understates real latency."
+    evidence_ids: ["CLM-011", "CLM-012"]
+    derived_from: ["MATH-02"]
+  - id: "FAIL-04"
+    description: "Words cut at chunk boundaries are transcribed wrongly and committed if no truncation handling exists."
+    evidence_ids: ["CLM-004", "CLM-005"]
+    derived_from: ["MECH-03"]
+  - id: "FAIL-05"
+    description: "Fixed silence timeouts cut users off or feel slow; per-turn state reset degrades onsets."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-021"]
+    derived_from: ["MECH-05"]
+  - id: "FAIL-06"
+    description: "Playout underrun when TTS RTF exceeds 1 or the first chunk is slow; a packet-reorder buffer mistaken for adaptive playout control."
+    evidence_ids: ["CLM-024", "CLM-026", "CLM-027"]
+    derived_from: ["MECH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Admission control per device at u_max/RTF_stream, measured under concurrency, with buffer trimming and lag-slope alerts."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-002"]
+    derived_from: ["MATH-03", "FAIL-01"]
+  - id: "PROD-02"
+    description: "A latency budget table per product target (captions, voice agent) with chunk, lookahead, commit policy, endpoint policy, and client-measured TTFA and playout delay."
+    evidence_ids: ["CLM-006", "CLM-018", "CLM-024"]
+    derived_from: ["MATH-01", "MATH-04", "MATH-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 work moves streaming toward fixed-delay or adaptive-lookahead models (DSM, selective lookahead, VibeVoice-ASR-Streaming), learned and anticipatory endpointing, stateful ASR across turns, and streaming-text TTS."
+    evidence_ids: ["CLM-007", "CLM-012", "CLM-019", "CLM-020", "CLM-021", "CLM-022", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-02", "MECH-04", "MECH-05", "MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Open primary text for production streaming runtime chunk/right-context/RTF settings and for the latency definitions in Emformer and Selective Lookahead."
+    evidence_ids: ["CLM-030"]
+    derived_from: ["MECH-02"]
+
+candidate_capabilities:
+  - { capability: "Predict committed-word latency from chunk, lookahead, commit policy and compute, and measure it from word end times.", mapped_mechanisms: ["MECH-01", "MATH-01", "PROD-02"] }
+  - { capability: "Determine a streaming encoder's true lookahead from its masks and depth.", mapped_mechanisms: ["MECH-02", "MATH-02", "IMPL-02", "FAIL-03"] }
+  - { capability: "Stream an offline encoder-decoder model with a stable commit policy and bounded buffer.", mapped_mechanisms: ["MECH-03", "IMPL-01", "FAIL-02", "FAIL-04"] }
+  - { capability: "Compute per-stream RTF and capacity and diagnose lag that grows over time.", mapped_mechanisms: ["MATH-03", "FAIL-01", "PROD-01"] }
+  - { capability: "Budget endpointing and choose between fixed, learned and anticipatory endpoints.", mapped_mechanisms: ["MECH-05", "MATH-04", "IMPL-03", "FAIL-05"] }
+  - { capability: "Size streaming TTS playout and separate packet reordering from playout delay.", mapped_mechanisms: ["MECH-06", "MATH-05", "IMPL-04", "FAIL-06"] }
