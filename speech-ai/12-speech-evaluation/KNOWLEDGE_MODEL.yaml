@@ -1,0 +1,189 @@
+module: "12-speech-evaluation"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "edit_alignment"
+  - "word_error_rate"
+  - "character_error_rate"
+  - "text_normalization"
+  - "aggregation_rule"
+  - "bootstrap_interval"
+  - "paired_comparison"
+  - "mean_opinion_score"
+  - "mushra"
+  - "t_interval"
+  - "predicted_mos"
+  - "audio_llm_judge"
+  - "speaker_similarity"
+  - "tts_intelligibility"
+  - "real_time_factor"
+  - "latency_percentile"
+
+prerequisite_concepts:
+  - "levenshtein_distance"
+  - "experimental_units"
+  - "confidence_intervals"
+  - "cosine_similarity"
+  - "speaker_embeddings"
+  - "unicode_categories"
+  - "percentiles"
+
+first_occurrence_concepts:
+  - "edit_alignment"
+  - "text_normalization"
+  - "aggregation_rule"
+  - "mushra"
+  - "predicted_mos"
+  - "audio_llm_judge"
+  - "speaker_similarity"
+  - "tts_intelligibility"
+
+concept_dependencies:
+  - { concept: "edit_alignment", depends_on: ["levenshtein_distance"] }
+  - { concept: "word_error_rate", depends_on: ["edit_alignment", "text_normalization"] }
+  - { concept: "character_error_rate", depends_on: ["edit_alignment", "unicode_categories"] }
+  - { concept: "text_normalization", depends_on: ["unicode_categories"] }
+  - { concept: "aggregation_rule", depends_on: ["word_error_rate"] }
+  - { concept: "bootstrap_interval", depends_on: ["aggregation_rule", "experimental_units", "confidence_intervals"] }
+  - { concept: "paired_comparison", depends_on: ["bootstrap_interval"] }
+  - { concept: "t_interval", depends_on: ["confidence_intervals"] }
+  - { concept: "mean_opinion_score", depends_on: ["t_interval", "experimental_units"] }
+  - { concept: "mushra", depends_on: ["mean_opinion_score"] }
+  - { concept: "predicted_mos", depends_on: ["mean_opinion_score"] }
+  - { concept: "audio_llm_judge", depends_on: ["mean_opinion_score"] }
+  - { concept: "speaker_similarity", depends_on: ["cosine_similarity", "speaker_embeddings"] }
+  - { concept: "tts_intelligibility", depends_on: ["word_error_rate", "text_normalization", "aggregation_rule"] }
+  - { concept: "real_time_factor", depends_on: ["percentiles"] }
+  - { concept: "latency_percentile", depends_on: ["percentiles"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Edit-distance metrics: a transform tokenizes reference and hypothesis, a unit-cost alignment yields H/S/D/I per pair, and a tool sums them (pooled) before dividing by H+S+D (WER/CER) or H+S+D+I (MER); empty references need an explicit policy."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-011"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Text normalization is part of the metric: a pinned normalizer removes some formatting differences (case, punctuation, fillers, contractions, spelled numbers) but not others (spelled letters), can create tokens (o k -> 0 k), and splits or merges non-Latin tokens through Unicode-category rules."
+    evidence_ids: ["CLM-003", "CLM-004", "CLM-005", "CLM-006", "CLM-007", "CLM-008"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Aggregation and uncertainty: pooled, per-unit mean, filtered mean and per-dataset average are distinct rules used by real tools; bootstrap intervals resample at the unit of dependence and paired resampling compares systems on identical items."
+    evidence_ids: ["CLM-001", "CLM-008", "CLM-009", "CLM-010", "CLM-012", "CLM-013"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Listening tests: ACR rates stimuli in isolation; MUSHRA rates all conditions against an open reference with hidden reference and anchors and post-screens assessors; intervals must reflect listener and item dependence."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-016", "CLM-023"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "Automatic judges learn rating distributions of their training listeners and domains; a pinned predictor's identity includes checkpoint, judge and domain IDs and resampling, and it may replace listeners only after system-level ranking validation."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-019", "CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "TTS panel metrics are measured through instruments: SIM is a cosine under one speaker embedder; intelligibility is WER of one ASR model under one text cleanup and aggregation rule."
+    evidence_ids: ["CLM-010", "CLM-023", "CLM-024", "CLM-025"]
+    derived_from: ["MECH-01", "MECH-02", "MECH-03"]
+  - id: "MECH-07"
+    description: "Speed metrics: RTF/RTFx are throughput ratios under stated hardware and batch conditions; latency needs a percentile distribution with sample size and load; targets need a product source."
+    evidence_ids: ["CLM-008", "CLM-026", "CLM-027"]
+    derived_from: []
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "WER=(S+D+I)/(H+S+D), MER=(S+D+I)/(H+S+D+I), CER = WER over characters including spaces by default; WER can exceed 1, MER cannot."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Pooled sum(E)/sum(N) versus mean of E_u/N_u versus mean over datasets; worked divergence 0.1 vs 0.5 and 0.15625 vs 0.525 vs 0.0333 (filtered)."
+    evidence_ids: ["CLM-009", "CLM-010", "CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-03"
+    description: "Percentile bootstrap and paired bootstrap of the pooled-WER difference with stored indices; synthetic 0.008 with [0.003, 0.014]."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "t-interval half-width t(0.975,n-1)*s/sqrt(n) with quantiles computed by a stdlib incomplete-beta routine; MUSHRA 15%/90 and 25% post-screening counts."
+    evidence_ids: ["CLM-015", "CLM-016"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "UTMOS demo map y = 2*mean_f(o_f)+3; system-level Spearman 1-6*sum(d^2)/(n(n^2-1)) for ranking validation."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-011"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "SIM = cosine of embeddings under one embedder; 30 degrees gives 0.866."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-07"
+    description: "RTFx = T_audio/T_proc = 1/RTF; nearest-rank percentile; tail compounding 1-q^k."
+    evidence_ids: ["CLM-008", "CLM-026"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "jiwer at 2227002: process_words/process_characters pooled H/S/D/I, N=0 insertion rule, wer_default/wer_standardize/cer_default transforms."
+    evidence_ids: ["CLM-001", "CLM-002"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "Whisper normalizers at 8609812: EnglishTextNormalizer pipeline and remove_symbols_and_diacritics / remove_symbols, executed on module strings."
+    evidence_ids: ["CLM-003", "CLM-004", "CLM-005"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-03"
+    description: "SCTK sclite Sum/Avg vs Mean rows; seed-tts-eval run_wer.py, average_wer.py (mean and wers_below50), cal_sim.sh (wavlm_large)."
+    evidence_ids: ["CLM-009", "CLM-010", "CLM-013"]
+    derived_from: ["MECH-03", "MECH-06"]
+  - id: "IMPL-04"
+    description: "UTMOS demo Space at 4721205: Score.score resamples to 16 kHz, fixes domains=0 and judge_id=288, maps frame mean by *2+3; single strong learner, not the stacked ensemble."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["MECH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Normalizer mismatch or overreach: different normalizers between runs, English normalizer on non-Latin scripts (Mc to space splits words, vowel-sign collisions), or the belief that spelled letters are joined."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006", "CLM-007", "CLM-028"]
+    derived_from: ["MECH-02"]
+  - id: "FAIL-02"
+    description: "Aggregation drift: per-utterance mean or filtered mean compared with pooled WER, hiding catastrophic items; empty references dropped or pooled via the N=0 rule."
+    evidence_ids: ["CLM-001", "CLM-009", "CLM-010", "CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "FAIL-03"
+    description: "Overconfident intervals: word-level or independent-system resampling, ratings treated as independent across listeners, unscreened MUSHRA without reference and anchors."
+    evidence_ids: ["CLM-012", "CLM-015", "CLM-016", "CLM-029"]
+    derived_from: ["MECH-03", "MECH-04"]
+  - id: "FAIL-04"
+    description: "Automatic judge substitution: predicted MOS or audio-LLM judgments reported as listener results, or a demo predictor described with ensemble results, out of domain."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-020", "CLM-030"]
+    derived_from: ["MECH-05"]
+  - id: "FAIL-05"
+    description: "Instrument swap: SIM or ASR-WER compared across embedders, ASR models or text cleanups; RTFx presented as latency."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Release gates use a versioned harness (normalizer commit, aggregation rule, empty-reference policy), paired slice intervals, filter and drop counts, and latency percentiles with n."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-012", "CLM-026"]
+    derived_from: ["IMPL-01", "IMPL-02", "FAIL-02"]
+  - id: "PROD-02"
+    description: "TTS releases combine a screened listening test with pinned SIM and ASR-WER instruments; automatic predictors gate only after system-level validation."
+    evidence_ids: ["CLM-015", "CLM-018", "CLM-019", "CLM-023"]
+    derived_from: ["IMPL-03", "IMPL-04", "FAIL-04"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Standardized ASR benchmarking (Open ASR Leaderboard) and multilingual normalization pitfalls."
+    evidence_ids: ["CLM-007", "CLM-008"]
+    derived_from: ["MECH-02", "MECH-07"]
+  - id: "RESEARCH-02"
+    description: "Automatic speech quality judges 2024-2026 (AudioMOS 2025, SpeechJudge, Beyond Naturalness, SpeechBERTScore; UTMOSv2/TTSDS/Audiobox Aesthetics TODO_VERIFY)."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-05"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Open ITU-T P.800 and P.808 full texts; read Bisani and Ney 2004 and the SCTK sc_stats test list; read UTMOS Space lightning_module.py (judge 288, phoneme input); source any latency target."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-022", "CLM-027"]
+    derived_from: ["MECH-03", "MECH-04", "MECH-07"]
+
+candidate_capabilities:
+  - { capability: "Compute and reproduce WER/MER/CER with a pinned tool and normalizer, and predict what the normalizer changes.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "IMPL-01", "IMPL-02", "FAIL-01"] }
+  - { capability: "Name and convert aggregation rules and attach paired, correctly-unitized intervals.", mapped_mechanisms: ["MECH-03", "MATH-02", "MATH-03", "IMPL-03", "FAIL-02", "FAIL-03"] }
+  - { capability: "Design screened listening tests and validate automatic judges at system level.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-04", "MATH-05", "IMPL-04", "FAIL-04", "PROD-02"] }
+  - { capability: "Report TTS instruments and speed metrics with their conditions.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-06", "MATH-07", "FAIL-05", "PROD-01"] }
