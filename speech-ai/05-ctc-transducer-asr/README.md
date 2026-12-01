@@ -33,8 +33,8 @@ Scope boundaries:
 
 **Research cutoff:** 2026-11-29.
 - Graves et al. 2006 (CTC), Conformer (arXiv 2005.08100), TDT (arXiv 2304.06795) and arXiv 2610.17782 were read in full. Other papers were checked by arXiv abstract and metadata on 2026-11-30; the registry records which.
-- Source files were read at pinned commits of pytorch/audio, k2, icefall and NeMo on 2026-11-30.
-- Items not confirmed are marked TODO_VERIFY in text and in the registry (CLM-030).
+- Source files were read at pinned commits of pytorch/audio, k2, icefall and NeMo on 2026-11-30; NeMo's `RNNTJoint` output width was read on 2026-12-01 (CLM-030).
+- No open verification items remain in this revision; every number is either observed at a pinned source, derived and checked by the python block in §06, or marked as an author-reported paper result.
 
 **Module Orientation**
 
@@ -419,7 +419,10 @@ Step by step:
 **Mechanism Explanation:**
 - RNN-T must make one joint call per frame just to say "nothing here". Speech is mostly "nothing here" at the token level: the TDT paper reports an audio-to-text ratio of about 5.5:1 on LibriSpeech test-other at 40 ms frames (**O**, CLM-013).
 - TDT lets one call say "nothing for the next $d$ frames" or "token $v$, then move $d$ frames". A token with $d=0$ lets several tokens be emitted at the same frame.
-- The paper's output layout example: a vocabulary of 1024 that already includes blank plus 5 durations gives 1029 logits, split into the first 1024 (tokens) and the last 5 (durations) and normalized separately (**O**, CLM-013). NeMo reads token scores as `logits[:, :-num_durations]` (**O**, CLM-014). Whether NeMo's 1024-piece tokenizer adds blank on top (1030 logits) is TODO_VERIFY (CLM-030).
+- Output width depends on whether "vocabulary" counts blank, and the paper and NeMo count differently:
+  - The paper's example counts blank inside the vocabulary: 1024 symbols (blank included) + 5 durations = 1029 logits, split into the first 1024 (token head, blank included) and the last 5 (duration head), each normalized separately (**O**, CLM-013).
+  - NeMo counts tokenizer pieces only. `RNNTJoint` sets `num_classes = len(vocabulary)` and builds `_num_classes = num_classes + 1 + num_extra_outputs` ("1 is for blank"); with a 1024-piece tokenizer and `num_extra_outputs` = 5 durations the joint emits 1024 + 1 + 5 = 1030 logits, blank sits at index 1024 (`len(vocabulary)`), and `logits[:, :-num_durations]` is the 1025-wide token head (**O**, CLM-030, CLM-014).
+  - Shape check when loading a NeMo checkpoint with a 1024-piece tokenizer: 1030 for TDT with durations [0..4], 1025 for plain RNN-T. Seeing 1029 means someone applied the paper's counting to NeMo (**O**, CLM-030).
 - At inference, NeMo advances time with `time_indices.add_(durations * active_mask)` (**O**, CLM-014).
 - The paper reports LibriSpeech test-clean WER/decoding time RNNT 2.14/256 s, TDT 0-4 2.17/129 s (1.98X), TDT 0-8 2.11/117 s (2.19X), and on a repeated-digits test 59.95% WER for an LSTM RNN-T versus 5.78% for TDT 0-8 (author-reported) (**O**, CLM-013).
 - Open ASR Leaderboard observes that CTC and TDT decoders give the best inverse real-time factor while Conformer encoders with transformer decoders give the best average WER (author-reported) (**O**, CLM-024). The current open TDT checkpoint family includes Parakeet-TDT-0.6B-v3, a 600M-parameter model for 25 languages (author-reported) (**O**, CLM-025).
@@ -447,7 +450,7 @@ Step by step:
 **Break cases:**
 - Duration set too coarse for fast speech: tokens with long durations skip frames that held the next token.
 - Batched TDT advances by the minimum duration across the batch in the paper's batched inference, so batch speed-up depends on the slowest-advancing utterance (**O**, CLM-013).
-- Loading a TDT checkpoint into an RNN-T decoder (or the reverse): the logit width differs by the number of durations; the error may be a shape mismatch or, worse, a silent slice.
+- Loading a TDT checkpoint into an RNN-T decoder (or the reverse): the logit width differs by the number of durations (1030 vs 1025 in NeMo for a 1024-piece tokenizer); the error may be a shape mismatch or, worse, a silent slice that reads duration logits as tokens.
 
 **Worked Example (synthetic, $T=10$ frames, output "hi"):**
 
@@ -463,7 +466,7 @@ Five joint calls produce "hi"; RNN-T greedy needs $T + U = 12$, so 2.4x fewer ca
 
 Hypothesis for LAB D: the end-to-end speed-up is smaller than the joint-call reduction and shrinks as the encoder's share of compute grows or $T/U$ falls (**H**, CLM-028).
 
-**Knowledge Check:** Why must blank never have duration 0? Why can a token have duration 0? What does the paper's repeated-digits result suggest about the LSTM prediction network?
+**Knowledge Check:** Why must blank never have duration 0? Why can a token have duration 0? What does the paper's repeated-digits result suggest about the LSTM prediction network? A NeMo TDT model with a 512-piece tokenizer and durations [0, 1, 2, 4, 8]: how wide is its joint output and what is the blank index? (Answer: 512 + 1 + 5 = 518, blank 512.)
 
 **Guided Practice:** (a) Compute the joint-call bound for $T=375$ (30 s at 80 ms), $U=90$, $d_{\max}=4$ and for $d_{\max}=8$. (b) In NeMo source at the pinned commit, find where blank duration 0 is replaced by 1 and where time advances, and write the two lines in your trace.
 
@@ -629,11 +632,11 @@ Hypothesis for LAB E: spike start times are biased late against a reference, and
 - label-prior CTC for alignment ([arXiv 2406.02560](https://arxiv.org/abs/2406.02560), ICASSP 2024) (**O**, CLM-023).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured baseline):
-- [Canary-1B-v2 and Parakeet-TDT-0.6B-v3](https://arxiv.org/abs/2509.14128) (2025): 600M-parameter multilingual TDT for 25 languages; CTC-based forced alignment for timestamps beside an AED model (**O**, CLM-025).
-- [Open ASR Leaderboard](https://arxiv.org/abs/2510.06961) (2025): 86 systems, 12 datasets, WER and RTFx (**O**, CLM-024).
-- [Pruned CTC](https://arxiv.org/abs/2609.33645) (2026): exact CTC restricted to target tokens plus blank; 5.1x memory reduction at 17% step overhead with a 180K vocabulary and Zipformer-M (**O**, CLM-026).
-- [Flash RNN-T](https://arxiv.org/abs/2610.23409) (2026): fused, optionally tiled joint and loss (**O**, CLM-027).
-- [CTC forced-aligner timing study](https://arxiv.org/abs/2610.17782) (2026): peaky blanks make aligners start words late; aligner MAE table on TIMIT (**O**, CLM-022).
+- [Canary-1B-v2 & Parakeet-TDT-0.6B-v3: Efficient and High-Performance Models for Multilingual ASR and AST](https://arxiv.org/abs/2509.14128) — Sekoyan et al. (2025): 600M-parameter multilingual TDT for 25 languages; CTC-based forced alignment for timestamps beside an AED model (**O**, CLM-025).
+- [Open ASR Leaderboard: Towards Reproducible and Transparent Multilingual and Long-Form Speech Recognition Evaluation](https://arxiv.org/abs/2510.06961) — Srivastav et al. (2025): 86 systems, 12 datasets, WER and RTFx (**O**, CLM-024).
+- [Pruned CTC for Memory-Efficient Large-Vocabulary ASR Training](https://arxiv.org/abs/2609.33645) — Yang et al. (2026): exact CTC restricted to target tokens plus blank; 5.1x memory reduction at 17% step overhead with a 180K vocabulary and Zipformer-M (**O**, CLM-026).
+- [Flash RNN-T: Memory-Efficient Joint Network and Transducer Loss Computation](https://arxiv.org/abs/2610.23409) — Ashraf (2026): fused, optionally tiled joint and loss (**O**, CLM-027).
+- [Where Words Begin and End](https://arxiv.org/abs/2610.17782) — Zolkepli (2026): peaky blanks make aligners start words late; aligner MAE table on TIMIT (**O**, CLM-022).
 - Not covered and not cited: Zipformer, CR-CTC, InterCTC and Emformer are known related work whose content was not read for this revision.
 
 **LEGACY / INSUFFICIENT:**
@@ -654,10 +657,11 @@ Hypothesis for LAB E: spike start times are biased late against a reference, and
 | k2-fsa/icefall @ `380850824ac01049cedcc6cd667fdbc6fd372496` | `egs/librispeech/ASR/zipformer/model.py`, `train.py` | `AsrModel.forward_transducer`; `--prune-range` | simple → ranges → pruning → pruned loss; defaults 5 / 0.25 / 0.5 (**O**, CLM-011) |
 | NVIDIA/NeMo @ `085f576a789000f2d0e4de5a71677080c46979f4` | `examples/asr/conf/fastconformer/hybrid_transducer_ctc/fastconformer_hybrid_tdt_ctc_bpe.yaml` | encoder, `tdt_durations`, loss | 8x `dw_striding`, durations [0..4], sigma 0.02, omega 0.1, CTC weight 0.3 (**O**, CLM-006) |
 | NVIDIA/NeMo @ same | `nemo/collections/asr/parts/submodules/transducer_decoding/tdt_label_looping.py` | `GreedyBatchedTDTLabelLoopingComputer` (L199) | token/duration split; blank duration 0 → 1; time advance (**O**, CLM-014) |
+| NVIDIA/NeMo @ same | `nemo/collections/asr/modules/rnnt.py`; `nemo/collections/asr/models/rnnt_bpe_models.py` | `RNNTJoint.__init__` (L1471-1473); `cfg.joint.num_classes = len(vocabulary)` (L241) | joint width = vocabulary + 1 blank + `num_extra_outputs` (1030 for 1024 pieces and 5 durations) (**O**, CLM-030) |
 | NVIDIA/NeMo @ same | `nemo/collections/asr/parts/submodules/ctc_greedy_decoding.py` | `GreedyCTCInfer._greedy_decode_logprobs` (L335) | timestamps = non-blank argmax frames (**O**, CLM-021) |
 | NVIDIA/NeMo @ same | `nemo/collections/asr/parts/submodules/ctc_beam_decoding.py` | `BeamCTCInfer`, `BeamCTCInferConfig` | `ngram_lm_alpha` = LM weight, `beam_beta` = word insertion weight (**O**, CLM-019) |
 
-Scope statement: all traces are static readings at the listed commits. torchaudio is in a maintenance phase; re-check symbol presence before depending on it. NeMo's TDT joint output width for a 1024-piece tokenizer is TODO_VERIFY (CLM-030).
+Scope statement: all traces are static readings at the listed commits. torchaudio is in a maintenance phase; re-check symbol presence before depending on it. NeMo's joint-width convention (blank appended after the tokenizer pieces) is a NeMo choice, not the TDT paper's counting; assert the width at load time rather than assuming either.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -701,7 +705,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** joint calls drop close to the mean emitted duration, the end-to-end speed-up is smaller and depends on $T/U$ and encoder share (**H**, CLM-028); ILME beats shallow fusion on domain terms out of domain.
 - **Independent Variables:** decoder head, duration set, batch size, $T/U$ slice, $\lambda$, $\mu$, beam width.
 - **Dependent Variables:** joint calls, decoder time, encoder time, RTFx, WER, domain-term recall.
-- **Break & Falsify:** use a test set of repeated digits; batch utterances of very different lengths; load a TDT checkpoint with the wrong logit width.
+- **Break & Falsify:** use a test set of repeated digits; batch utterances of very different lengths; load a NeMo TDT checkpoint (1030-wide joint for 1024 pieces) into a 1025-wide RNN-T decoding path and record whether it fails loudly or decodes garbage.
 - **Alignment:** Lessons 5.5 and 5.6.
 - **Effort Estimate:** 4h.
 
@@ -791,7 +795,10 @@ assert 125 + 30 == 155
 assert 16 * 250 * 81 * 1024 * 2 == 663_552_000
 
 # Lesson 5.5: TDT trace and joint-call bounds
-assert 1024 + 5 == 1029
+assert 1024 + 5 == 1029                      # TDT paper: 1024 already includes blank
+V_nemo, n_dur = 1024, 5                      # NeMo: tokenizer pieces, blank appended
+assert V_nemo + 1 + n_dur == 1030 and (V_nemo + 1 + n_dur) - n_dur == 1025
+assert 512 + 1 + 5 == 518
 t, calls, out = 0, 0, []
 for tok, d in [("_", 2), ("h", 1), ("i", 0), ("_", 4), ("_", 4)]:
     calls += 1

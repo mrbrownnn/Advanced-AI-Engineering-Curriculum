@@ -1,7 +1,7 @@
 module: "05-ctc-transducer-asr"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "First core-format revision of the CTC/transducer ASR module, split from speech-ai/02-speech-to-text. Papers were read in full (Graves 2006, Conformer 2005.08100, TDT 2304.06795, 2610.17782) or by arXiv abstract and metadata (fetched 2026-11-30) as stated per claim. Source files were read at the pinned commits on 2026-11-29/30. Worked numbers are checked by the README python block."
+change_reason: "First core-format revision of the CTC/transducer ASR module, split from speech-ai/02-speech-to-text. Papers were read in full (Graves 2006, Conformer 2005.08100, TDT 2304.06795, 2610.17782) or by arXiv abstract and metadata (fetched 2026-11-30) as stated per claim. Source files were read at the pinned commits on 2026-11-29/30. 2026-12-01 review: CLM-030 resolved from NeMo RNNTJoint source (1024 + 1 blank + 5 durations = 1030; the paper's 1029 is its own counting), and placeholder paper titles replaced with arXiv-API titles. Worked numbers are checked by the README python block."
 out_of_scope_candidates:
   - "Whisper-style encoder-decoder ASR, 30 s windows, long-form and hallucination: Speech Module 06."
   - "Chunked/streaming inference, lookahead, cache-aware encoders: Speech Module 11."
@@ -338,8 +338,8 @@ claims:
     concepts: [word_timestamps, ctc_spikes, forced_alignment, peaky_ctc]
     confidence: medium
     currentness_status: "FRONTIER (2026 preprint)"
-    evidence: [{ source_type: paper, tier: 2, title: "CTC forced-alignment timing study (arXiv 2610.17782 v2; exact title TODO_VERIFY)", authors: "Husein Zolkepli", year: "2026", url: "https://arxiv.org/abs/2610.17782", section: "Section 2.3; Table 4", accessed_at: "2026-11-30" }]
-    limitations: ["Single-author preprint without venue; one corpus (TIMIT) and one acoustic model family.", "Title paraphrased from the PDF; check exact title before quoting."]
+    evidence: [{ source_type: paper, tier: 2, title: "Where Words Begin and End (arXiv 2610.17782 v2)", authors: "Husein Zolkepli", year: "2026", url: "https://arxiv.org/abs/2610.17782", section: "Section 2.3; Table 4", accessed_at: "2026-11-30" }]
+    limitations: ["Single-author preprint without venue; one corpus (TIMIT) and one acoustic model family."]
     applicability: "Setting expectations for CTC word timestamps."
     curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1"] }
   - id: CLM-023
@@ -360,7 +360,7 @@ claims:
     concepts: [rtfx, decoder_choice, tdt, ctc]
     confidence: medium
     currentness_status: "FRONTIER / CURRENT SNAPSHOT"
-    evidence: [{ source_type: paper, tier: 1, title: "Open ASR Leaderboard (arXiv 2510.06961; full title TODO_VERIFY)", authors: "Vaibhav Srivastav, Steven Zheng, Eric Bezzam, Eustache Le Bihan, et al.", year: "2025", url: "https://arxiv.org/abs/2510.06961", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Open ASR Leaderboard: Towards Reproducible and Transparent Multilingual and Long-Form Speech Recognition Evaluation (arXiv 2510.06961)", authors: "Vaibhav Srivastav, Steven Zheng, Eric Bezzam, Eustache Le Bihan, et al.", year: "2025", url: "https://arxiv.org/abs/2510.06961", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
     limitations: ["Leaderboard rows change over time; RTFx depends on hardware and batch."]
     applicability: "Choosing CTC/TDT versus AED for throughput-bound services."
     curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
@@ -371,7 +371,7 @@ claims:
     concepts: [tdt, fastconformer, forced_alignment]
     confidence: medium
     currentness_status: "FRONTIER / CURRENT DEFAULT CANDIDATE"
-    evidence: [{ source_type: paper, tier: 1, title: "Canary-1B-v2 and Parakeet-TDT-0.6B-v3 report (arXiv 2509.14128; exact title TODO_VERIFY)", authors: "Monica Sekoyan, Nithin Rao Koluguri, Nune Tadevosyan, Piotr Zelasko, et al.", year: "2025", url: "https://arxiv.org/abs/2509.14128", section: "Abstract (mini version submitted to ICASSP 2026 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Canary-1B-v2 & Parakeet-TDT-0.6B-v3: Efficient and High-Performance Models for Multilingual ASR and AST (arXiv 2509.14128)", authors: "Monica Sekoyan, Nithin Rao Koluguri, Nune Tadevosyan, Piotr Zelasko, et al.", year: "2025", url: "https://arxiv.org/abs/2509.14128", section: "Abstract (mini version submitted to ICASSP 2026 per arXiv metadata)", accessed_at: "2026-11-30" }]
     limitations: ["Abstract-level check; no WER numbers imported."]
     applicability: "Current open TDT checkpoints and a production pattern of CTC-based timestamps beside an AED model."
     curriculum_usage: { lessons: ["5.5", "5.7"], labs: ["LAB-D"], assessments: [] }
@@ -382,8 +382,8 @@ claims:
     concepts: [pruned_ctc, ctc, large_vocabulary]
     confidence: medium
     currentness_status: "FRONTIER"
-    evidence: [{ source_type: paper, tier: 1, title: "Pruned CTC (arXiv 2609.33645 v2)", authors: "Yifan Yang, Xiaoyu Yang, Zengrui Jin, Xian Shi, et al.", year: "2026", url: "https://arxiv.org/abs/2609.33645", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
-    limitations: ["Abstract-level check; title shortened; confirm full title before quoting."]
+    evidence: [{ source_type: paper, tier: 1, title: "Pruned CTC for Memory-Efficient Large-Vocabulary ASR Training (arXiv 2609.33645 v2)", authors: "Yifan Yang, Xiaoyu Yang, Zengrui Jin, Xian Shi, et al.", year: "2026", url: "https://arxiv.org/abs/2609.33645", section: "Abstract (no venue in arXiv metadata)", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level check."]
     applicability: "CTC heads on LLM-sized vocabularies."
     curriculum_usage: { lessons: ["5.1"], labs: ["LAB-A"], assessments: [] }
   - id: CLM-027
@@ -393,7 +393,7 @@ claims:
     concepts: [joint_tensor_memory, rnnt, fused_kernels]
     confidence: medium
     currentness_status: "FRONTIER"
-    evidence: [{ source_type: paper, tier: 1, title: "Flash RNN-T (arXiv 2610.23409 v1)", authors: "Mahmoud Ashraf", year: "2026", url: "https://arxiv.org/abs/2610.23409", section: "Abstract (to be submitted to Interspeech 2027 per arXiv metadata)", accessed_at: "2026-11-30" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Flash RNN-T: Memory-Efficient Joint Network and Transducer Loss Computation (arXiv 2610.23409 v1)", authors: "Mahmoud Ashraf", year: "2026", url: "https://arxiv.org/abs/2610.23409", section: "Abstract (to be submitted to Interspeech 2027 per arXiv metadata)", accessed_at: "2026-11-30" }]
     limitations: ["Single-author preprint, abstract-level check; baselines are each implementation's lowest-memory configuration reaching 95% of its peak throughput."]
     applicability: "Transducer training memory/throughput planning."
     curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: [] }
@@ -426,12 +426,43 @@ claims:
     applicability: "Subtitle, redaction, and search-highlight features that use word times."
     curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1"] }
   - id: CLM-030
-    claim: "TODO_VERIFY: whether NeMo's TDT joint output for a 1024-piece tokenizer is 1024 + 1 (blank appended) + 5 = 1030 logits, rather than the TDT paper's 1029 where the 1024 already includes blank, was not confirmed from NeMo's RNNTJoint source (fetch failed 2026-11-30)."
-    provenance: TODO_VERIFY
+    claim: "At NeMo commit 085f576a789000f2d0e4de5a71677080c46979f4, RNNTJoint sets its output width as _num_classes = num_classes + 1 + num_extra_outputs ('1 is for blank'), where BPE transducer models set cfg.joint.num_classes = len(vocabulary) (tokenizer pieces, blank excluded) and TDT configs set num_extra_outputs to the number of durations; a 1024-piece tokenizer with durations [0, 1, 2, 3, 4] therefore gives 1024 + 1 + 5 = 1030 joint logits with blank at index 1024 (len(vocabulary)) and a 1025-wide token head (logits[:, :-num_durations]). The TDT paper's example of 1029 logits counts blank inside its 1024-symbol vocabulary, so the two conventions differ by one."
+    provenance: VERIFIED_FACT
     domain: runtime_implementation
-    concepts: [tdt, blank_index_convention]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Must not be used as a fact; read nemo/collections/asr/modules/rnnt.py at the pinned commit to resolve."]
-    applicability: "Shape checks when loading NeMo TDT checkpoints."
-    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: [] }
+    concepts: [tdt, blank_index_convention, joint_network]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "NeMo RNNTJoint output width"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-12-01"
+        file: "nemo/collections/asr/modules/rnnt.py"
+        symbol: "RNNTJoint.__init__ (L1471-1473: self._num_classes = num_classes + 1 + num_extra_outputs)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/nemo/collections/asr/modules/rnnt.py"
+        accessed_at: "2026-12-01"
+      - source_type: source_code
+        tier: 1
+        title: "NeMo BPE transducer model joint setup"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-12-01"
+        file: "nemo/collections/asr/models/rnnt_bpe_models.py"
+        symbol: "EncDecRNNTBPEModel.__init__ (L241: cfg.joint.num_classes = len(vocabulary))"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/nemo/collections/asr/models/rnnt_bpe_models.py"
+        accessed_at: "2026-12-01"
+      - source_type: source_code
+        tier: 1
+        title: "NeMo FastConformer hybrid TDT-CTC BPE config"
+        repository: "https://github.com/NVIDIA/NeMo"
+        commit: "085f576a789000f2d0e4de5a71677080c46979f4"
+        verification_date: "2026-12-01"
+        file: "examples/asr/conf/fastconformer/hybrid_transducer_ctc/fastconformer_hybrid_tdt_ctc_bpe.yaml"
+        symbol: "model.joint.num_extra_outputs (L176, set to the number of TDT durations)"
+        url: "https://github.com/NVIDIA/NeMo/blob/085f576a789000f2d0e4de5a71677080c46979f4/examples/asr/conf/fastconformer/hybrid_transducer_ctc/fastconformer_hybrid_tdt_ctc_bpe.yaml"
+        accessed_at: "2026-12-01"
+    limitations: ["Static reading at one commit; other NeMo model classes (character vocabularies, hybrid model joints) should be checked by asserting the loaded joint width.", "The 1024 + 1 + 5 example assumes the recipe's 1024-piece tokenizer and five durations."]
+    applicability: "Shape checks when loading or converting NeMo TDT and RNN-T checkpoints, and reconciling paper and NeMo logit layouts."
+    curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }

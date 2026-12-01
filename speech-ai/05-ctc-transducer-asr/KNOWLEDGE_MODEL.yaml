@@ -146,7 +146,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-011"]
     derived_from: ["MECH-04"]
   - id: "IMPL-03"
-    description: "NeMo FastConformer hybrid TDT-CTC config and TDT label-looping greedy decoder (token/duration split, blank duration forced to 1, time advance)."
+    description: "NeMo FastConformer hybrid TDT-CTC config, RNNTJoint output width (vocabulary + 1 blank + durations = 1030 for 1024 pieces, versus the TDT paper's 1029 counting), and TDT label-looping greedy decoder (token/duration split, blank duration forced to 1, time advance)."
     evidence_ids: ["CLM-006", "CLM-014", "CLM-030"]
     derived_from: ["MECH-03", "MECH-05"]
   - id: "IMPL-04"
@@ -200,11 +200,7 @@ research_connections:
     evidence_ids: ["CLM-022", "CLM-023"]
     derived_from: ["MECH-07"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Confirm NeMo TDT joint output width (1029 vs 1030) for a 1024-piece tokenizer from nemo/collections/asr/modules/rnnt.py at the pinned commit."
-    evidence_ids: ["CLM-030"]
-    derived_from: ["IMPL-03"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Compute CTC likelihoods and feasibility, and choose frame rate and token unit together.", mapped_mechanisms: ["MECH-01", "MECH-03", "MATH-01", "MATH-03", "FAIL-01"] }
