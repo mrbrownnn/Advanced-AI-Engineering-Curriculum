@@ -1,0 +1,451 @@
+module: "03-self-supervised-speech-representations"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "First core-format authoring of Speech Module 03 from dossier 03 (paper texts and pinned code read 2026-11-30). Gaps closed from the paper texts already on disk: BEST-RQ distance (Eq. 1), WavLM mixing probabilities and SUPERB Table I overall scores, HuBERT iteration-2 teacher layer (Sec IV-C), Pasad et al. Table 2 WERs. Venues not confirmed by an arXiv comment or DOI and the HuBERT recipe mask_prob value remain TODO_VERIFY."
+out_of_scope_candidates:
+  - "Codec tokens, RVQ and SSL-to-codec distillation (Speech Module 04)"
+  - "CTC loss, alignment and decoding internals (Speech Module 05)"
+  - "Whisper-style supervised encoders (Speech Module 06)"
+  - "Speaker embeddings and diarization pipelines (Speech Module 07)"
+claims:
+  - id: CLM-001
+    claim: "The wav2vec 2.0 feature encoder has seven temporal convolution blocks with 512 channels, strides (5,2,2,2,2,2,2) and kernel widths (10,3,3,3,3,2,2); the paper states this gives an encoder output frequency of 49 Hz, a stride of about 20 ms and a receptive field of 400 input samples (25 ms) at 16 kHz."
+    provenance: VERIFIED_FACT
+    domain: ssl_front_end
+    concepts: [conv_feature_encoder, frame_rate, receptive_field]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations", authors: "Alexei Baevski, Henry Zhou, Abdelrahman Mohamed, Michael Auli", year: "2020", url: "https://arxiv.org/abs/2006.11477", version: "arXiv v3", section: "Sec 4.2 Pre-training", accessed_at: "2026-11-30" }
+    limitations: ["HuBERT, WavLM and XLS-R reuse this front end; other SSL families (BEST-RQ, w2v-BERT) use log-mel plus convolutional subsampling instead."]
+    applicability: "Frame counting, alignment and timestamp conversion for waveform-input SSL encoders."
+    curriculum_usage: { lessons: ["3.2"], labs: ["LAB-A"], assessments: ["Mastery-S03"] }
+  - id: CLM-002
+    claim: "With no padding, each convolution maps length n to floor((n-k)/s)+1; composing the seven layers gives floor((n-400)/320)+1 output frames for n >= 400 samples, so 1 s at 16 kHz gives 49 frames, 10 s gives 499 and 30 s gives 1499, not 50, 500 and 1500."
+    provenance: DERIVED
+    domain: ssl_front_end
+    concepts: [conv_feature_encoder, frame_rate]
+    confidence: high
+    assumptions: ["Kernels (10,3,3,3,3,2,2), strides (5,2,2,2,2,2,2), no padding, 16 kHz input.", "floor(floor(x)/b - c) identities hold for integer c and positive integer b."]
+    derivation: "Apply n -> floor((n-k)/s)+1 per layer: 16000 -> 3199 -> 1599 -> 799 -> 399 -> 199 -> 99 -> 49. The receptive field recursion rf += (k-1)*jump, jump *= s gives rf = 400 and jump = 320, and nested floors collapse to floor((n-rf)/jump)+1; checked in Python for every n from 400 to 47999."
+    limitations: ["Models with an adapter or extra subsampling add further layers (HF add_adapter)."]
+    applicability: "Sizing CTC outputs, attention masks and timestamps."
+    curriculum_usage: { lessons: ["3.2"], labs: ["LAB-A"], assessments: ["Mastery-S03", "Incident-S03.1"] }
+    related_claims: ["CLM-001", "CLM-003"]
+  - id: CLM-003
+    claim: "At huggingface/transformers 04497fc3279bd954a65dce1fa2f43bac4dba2abd, Wav2Vec2Config defaults are conv_kernel=(10,3,3,3,3,2,2), conv_stride=(5,2,2,2,2,2,2), mask_time_prob=0.05, mask_time_length=10, while the class docstring states conv_kernel defaults to (10, 3, 3, 3, 3, 3, 3); _get_feat_extract_output_lengths applies floor((n-k)/s)+1 per layer."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [conv_feature_encoder, config_traps]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Wav2Vec2Config and Wav2Vec2 modeling"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd"
+        verification_date: "2026-11-30"
+        file: "src/transformers/models/wav2vec2/configuration_wav2vec2.py; src/transformers/models/wav2vec2/modeling_wav2vec2.py"
+        symbol: "Wav2Vec2Config (docstring line 48, default line 184); Wav2Vec2PreTrainedModel._get_feat_extract_output_lengths"
+        url: "https://github.com/huggingface/transformers/blob/04497fc3279bd954a65dce1fa2f43bac4dba2abd/src/transformers/models/wav2vec2/configuration_wav2vec2.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading of main at one commit; released checkpoints carry their own config.json."]
+    applicability: "Porting configs and reasoning about frame counts from documentation."
+    curriculum_usage: { lessons: ["3.2", "3.3"], labs: ["LAB-A"], assessments: ["Incident-S03.1"] }
+  - id: CLM-004
+    claim: "wav2vec 2.0 masks latent frames by sampling p = 0.065 of all time steps as span starts and masking the subsequent M = 10 steps (spans may overlap), giving approximately 49% masked frames with mean span length 14.7, or 299 ms; masked frames are replaced by a shared trained vector and quantizer inputs are not masked."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [span_masking]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations", authors: "Alexei Baevski, Henry Zhou, Abdelrahman Mohamed, Michael Auli", year: "2020", url: "https://arxiv.org/abs/2006.11477", section: "Sec 3.1 Masking; Sec 4.2", accessed_at: "2026-11-30" }
+    limitations: ["Fine-tuning uses a separate SpecAugment-style masking (Appendix B), not these values."]
+    applicability: "Calibrating pre-training masking when porting recipes."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+  - id: CLM-005
+    claim: "At facebookresearch/fairseq 3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99, Wav2Vec2Config sets mask_length=10 and mask_prob=0.65 (help text 'probability of replacing a token with mask'), num_negatives=100, latent_vars=320, latent_groups=2, latent_temp=(2, 0.5, 0.999995), logit_temp=0.1; compute_mask_indices draws int(mask_prob * all_sz / mask_length + rand) spans, so mask_prob is p times M, not the paper's p."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [span_masking, config_traps]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "fairseq wav2vec 2.0 config and mask sampling"
+        repository: "https://github.com/facebookresearch/fairseq"
+        commit: "3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99"
+        verification_date: "2026-11-30"
+        file: "fairseq/models/wav2vec/wav2vec2.py; fairseq/data/data_utils.py"
+        symbol: "Wav2Vec2Config; compute_mask_indices"
+        url: "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/fairseq/models/wav2vec/wav2vec2.py"
+        accessed_at: "2026-11-30"
+      - source_type: source_code
+        tier: 1
+        title: "unilm WavLM copy of compute_mask_indices"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd"
+        verification_date: "2026-11-30"
+        file: "wavlm/WavLM.py"
+        symbol: "compute_mask_indices; WavLMConfig.mask_prob"
+        url: "https://github.com/microsoft/unilm/blob/31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd/wavlm/WavLM.py"
+        accessed_at: "2026-11-30"
+    limitations: ["The help string calls mask_prob a per-token probability, which it is not."]
+    applicability: "Translating between paper notation and fairseq/HF/unilm configs."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Incident-S03.1"] }
+    related_claims: ["CLM-004", "CLM-006"]
+  - id: CLM-006
+    claim: "Under independent span starts with probability p per frame and span length M, the expected masked fraction is 1-(1-p)^M: 0.489 for wav2vec 2.0 (p=0.065, M=10), 0.566 for HuBERT (p=0.08, l=10) and 0.049 for the HF fine-tuning default mask_time_prob=0.05 (p=0.005); a fairseq-style mask_prob equals p*M, so 0.65 encodes p=0.065 and HuBERT's p=8% would be 0.8."
+    provenance: DERIVED
+    domain: ssl_objectives
+    concepts: [span_masking, config_traps]
+    confidence: high
+    assumptions: ["Starts are independent Bernoulli(p) per frame; edge effects ignored.", "The HF docstring states mask_time_prob = prob_vector_start * mask_time_length."]
+    derivation: "A frame is unmasked iff none of the M preceding positions (including itself) is a start: probability (1-p)^M. Expected span count per T frames is p*T = (mask_prob/M)*T. A seeded 400 x 1000-frame simulation gives 0.489 masked and mean merged span 14.7 frames, matching the paper."
+    limitations: ["fairseq samples a fixed count per utterance without replacement, so per-utterance variance differs from the Bernoulli model."]
+    applicability: "Sanity-checking any masking config before training."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+    related_claims: ["CLM-004", "CLM-005", "CLM-010"]
+  - id: CLM-007
+    claim: "wav2vec 2.0 trains L = Lm + alpha*Ld with alpha = 0.1: Lm is a contrastive loss over K = 100 distractors sampled from other masked steps of the same utterance using cosine similarity divided by kappa = 0.1; the quantizer is product quantization with G = 2 groups of V = 320 entries (102.4k codewords) chosen by straight-through Gumbel softmax whose temperature anneals from 2 to 0.5 (BASE) or 0.1 (LARGE) by 0.999995 per update; Ld maximizes entropy of the batch-averaged codebook distribution."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [contrastive_objective, gumbel_quantizer, diversity_loss]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations", authors: "Alexei Baevski, Henry Zhou, Abdelrahman Mohamed, Michael Auli", year: "2020", url: "https://arxiv.org/abs/2006.11477", section: "Sec 2, Eq. 1; Sec 3.2, Eq. 2-4; Sec 4.2", accessed_at: "2026-11-30" }
+    limitations: ["102.4k is a theoretical maximum; actual codebook usage is lower."]
+    applicability: "Understanding learned-quantizer contrastive SSL."
+    curriculum_usage: { lessons: ["3.4"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+  - id: CLM-008
+    claim: "At fairseq 3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99, Wav2Vec2Model.compute_preds computes torch.cosine_similarity between context and target vectors, divides by logit_temp, and sets logits of negatives identical to the positive to -inf (neg_is_pos); get_extra_losses implements the diversity term as num_vars - prob_perplexity."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [contrastive_objective, diversity_loss]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "fairseq Wav2Vec2Model"
+        repository: "https://github.com/facebookresearch/fairseq"
+        commit: "3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99"
+        verification_date: "2026-11-30"
+        file: "fairseq/models/wav2vec/wav2vec2.py"
+        symbol: "Wav2Vec2Model.compute_preds; Wav2Vec2Model.get_extra_losses"
+        url: "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/fairseq/models/wav2vec/wav2vec2.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading; criterion weighting lives in the training config, not read here."]
+    applicability: "Tracing the paper's Eq. 3 into code."
+    curriculum_usage: { lessons: ["3.4"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+    related_claims: ["CLM-007"]
+  - id: CLM-009
+    claim: "Arithmetic consequences of the objectives: a K-distractor contrastive loss starts near ln(K+1) = 4.615 for K = 100 at chance; a cross-entropy over C clusters starts near ln C (4.605 for 100, 6.215 for 500); the target alphabet caps label information per frame at 2*log2(320) = 16.64 bits (wav2vec 2.0), log2(500) = 8.97 bits (HuBERT it2) and log2(8192) = 13 bits (BEST-RQ)."
+    provenance: DERIVED
+    domain: ssl_objectives
+    concepts: [contrastive_objective, masked_cluster_prediction, random_projection_quantizer]
+    confidence: high
+    assumptions: ["Uniform predictions at initialization; bit counts are alphabet-size ceilings, not measured entropy."]
+    derivation: "Uniform softmax over n candidates gives loss ln n; a label from an alphabet of size n carries at most log2 n bits; product codebooks multiply sizes."
+    limitations: ["Real targets are far from uniform; ceilings do not measure representation quality."]
+    applicability: "Detecting broken losses and comparing target granularity."
+    curriculum_usage: { lessons: ["3.4", "3.5"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+  - id: CLM-010
+    claim: "HuBERT predicts offline cluster labels at masked frames with L = alpha*Lm + (1-alpha)*Lu; iteration-1 labels are k-means with 100 clusters on 39-dimensional MFCC; BASE iteration 2 uses k-means with 500 clusters on the 6th transformer layer of the iteration-1 model; LARGE and X-LARGE use labels from the 9th layer of the iteration-2 BASE model; mask span l = 10 with p = 8% of frames as starts; the iteration-1 BASE model's best clustering layer is around layer 6 and its last layers degrade dramatically."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [masked_cluster_prediction, iterative_pseudo_labels, layer_probing]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "HuBERT: Self-Supervised Speech Representation Learning by Masked Prediction of Hidden Units", authors: "Wei-Ning Hsu, Benjamin Bolte, Yao-Hung Hubert Tsai, Kushal Lakhotia, Ruslan Salakhutdinov, Abdelrahman Mohamed", year: "2021", url: "https://arxiv.org/abs/2106.07447", section: "Sec II; Sec IV-B (k-means targets); Sec IV-C (pre-training, layer 6 and layer 9); Sec V-C (clustering quality across layers)", accessed_at: "2026-11-30" }
+    limitations: ["Layer choices are for the released BASE/LARGE models; other data needs its own probe."]
+    applicability: "Building or auditing pseudo-label pipelines."
+    curriculum_usage: { lessons: ["3.5", "3.6"], labs: ["LAB-C"], assessments: ["Mastery-S03"] }
+  - id: CLM-011
+    claim: "At fairseq 3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99, HubertModel scores frames against cluster-label embeddings with compute_nce (cosine similarity divided by logit_temp), projects with final_proj (untie_final_proj option), and maps feature frames to label frames with feat2tar_ratio = label_rate * feature_ds_rate / sample_rate; HubertConfig mask_prob defaults to 0.65."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [masked_cluster_prediction, config_traps]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "fairseq HubertModel"
+        repository: "https://github.com/facebookresearch/fairseq"
+        commit: "3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99"
+        verification_date: "2026-11-30"
+        file: "fairseq/models/hubert/hubert.py"
+        symbol: "HubertConfig; HubertModel.compute_nce; HubertModel.get_targets"
+        url: "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/fairseq/models/hubert/hubert.py"
+        accessed_at: "2026-11-30"
+    limitations: ["The pre-training recipe YAML, which may override mask_prob, was not read (see CLM-029)."]
+    applicability: "Tracing HuBERT targets into code."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+    related_claims: ["CLM-010", "CLM-029"]
+  - id: CLM-012
+    claim: "WavLM pre-trains with masked speech denoising and prediction: some inputs are simulated noisy or overlapped and the model predicts pseudo-labels of the original speech at masked positions; denoising is applied to 20% of utterances with mixing-noise probability pn = 0 (Base) or 10% (Base+, Large), otherwise a secondary utterance; speech mixing energy ratio is U(-5,5) dB and noise U(-5,20) dB; mixed length is below 50% of the utterance; Base+ and Large train on 94k h (60k Libri-Light, 10k GigaSpeech, 24k VoxPopuli) with labels from the 9th layer of the iteration-2 HuBERT Base; the authors' SUPERB Table I gives overall scores 74.6 (WavLM Large), 73.4 (WavLM Base+), 72.2 (HuBERT Large), 70.4 (wav2vec 2.0 Large), where the overall score is computed by the authors (QbE x100, error rates replaced by 1-error, averaged)."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [masked_denoising, superb_protocol]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "WavLM: Large-Scale Self-Supervised Pre-Training for Full Stack Speech Processing", authors: "Sanyuan Chen et al.", year: "2021", url: "https://arxiv.org/abs/2110.13900", version: "arXiv v5", section: "Sec III (Algorithm 1), Sec IV-A pre-training setup, Sec IV-B and Table I", accessed_at: "2026-11-30" }
+    limitations: ["Overall score is the authors' own aggregate, not an official leaderboard number.", "Author-reported results on SUPERB tasks only."]
+    applicability: "Choosing a general-purpose upstream and understanding robustness training."
+    curriculum_usage: { lessons: ["3.5", "3.6"], labs: ["LAB-C"], assessments: ["Mastery-S03"] }
+  - id: CLM-013
+    claim: "WavLM's gated relative position bias is implemented at transformers 04497fc3279bd954a65dce1fa2f43bac4dba2abd as gru_rel_pos_linear = nn.Linear(head_dim, 8), gate_a, gate_b = sigmoid(proj).chunk(2), gate_output = gate_a * (gate_b * gru_rel_pos_const - 1.0) + 2.0, multiplied into position_bias; unilm 31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd has the same form with grep_a and WavLMConfig num_buckets=320, max_distance=1280, normalize=False default."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [masked_denoising]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers WavLM attention"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd"
+        verification_date: "2026-11-30"
+        file: "src/transformers/models/wavlm/modeling_wavlm.py"
+        symbol: "WavLMAttention (gru_rel_pos_linear, lines 147 and 180-181)"
+        url: "https://github.com/huggingface/transformers/blob/04497fc3279bd954a65dce1fa2f43bac4dba2abd/src/transformers/models/wavlm/modeling_wavlm.py"
+        accessed_at: "2026-11-30"
+      - source_type: source_code
+        tier: 1
+        title: "unilm WavLM modules"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd"
+        verification_date: "2026-11-30"
+        file: "wavlm/modules.py; wavlm/WavLM.py"
+        symbol: "MultiheadAttention (gate_a_1, lines 532-533); WavLMConfig"
+        url: "https://github.com/microsoft/unilm/blob/31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd/wavlm/modules.py"
+        accessed_at: "2026-11-30"
+    limitations: ["normalize is checkpoint-dependent: the default False is overridden by checkpoint configs."]
+    applicability: "Source trace of WavLM-specific attention and input normalization."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-014
+    claim: "BEST-RQ labels frames with a frozen random-projection quantizer y = argmin_i ||norm_l2(c_i) - norm_l2(A x)|| with Xavier-initialized A and standard-normal codebook (vocab 8192, dimension 16), on 80-dim log-mel input stacked 4 frames; input is normalized to zero mean and unit variance, which the paper says is critical to prevent collapse onto a small subset of codes; the l2 normalizations give more uniform codebook use; masks sample per frame with a fixed probability and fixed length and are filled with N(0, 0.1) noise; pre-training uses mask length 400 ms with probability 0.01."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [random_projection_quantizer, target_collapse]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Self-supervised Learning with Random-projection Quantizer for Speech Recognition", authors: "Chung-Cheng Chiu, James Qin, Yu Zhang, Jiahui Yu, Yonghui Wu", year: "2022", version: "arXiv v2; ICML 2022 per arXiv comment", url: "https://arxiv.org/abs/2202.01855", section: "Sec 3, Eq. 1; Sec 4; Sec 7 codebook utilization", accessed_at: "2026-11-30" }
+    limitations: ["The paper notes seed-dependent codebook utilization affects reproducibility."]
+    applicability: "Simple, encoder-independent targets for Conformer pre-training."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+  - id: CLM-015
+    claim: "data2vec regresses (L2 when loss_beta=0) the average of the top K = 8 teacher block outputs at masked steps, where the teacher is an EMA of the student with tau annealed linearly from 0.999 to 0.9999 over 30,000 updates; for speech each target layer gets parameter-free instance normalization, which the paper says helps prevent collapse to a constant representation; fairseq Data2VecAudioConfig at 3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99 has average_top_k_layers=8, ema_decay=0.999, ema_end_decay=0.9999, loss_beta=0."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [ema_teacher_regression, target_collapse]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "data2vec: A General Framework for Self-supervised Learning in Speech, Vision and Language", authors: "Alexei Baevski, Wei-Ning Hsu, Qiantong Xu, Arun Babu, Jiatao Gu, Michael Auli", year: "2022", url: "https://arxiv.org/abs/2202.03555", version: "arXiv v3", section: "Sec 3 (targets, normalization), Sec 4 speech setup", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "fairseq data2vec audio"
+        repository: "https://github.com/facebookresearch/fairseq"
+        commit: "3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99"
+        verification_date: "2026-11-30"
+        file: "examples/data2vec/models/data2vec_audio.py"
+        symbol: "Data2VecAudioConfig; make_ema_teacher; instance_norm_target_layer"
+        url: "https://github.com/facebookresearch/fairseq/blob/3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99/examples/data2vec/models/data2vec_audio.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Venue not confirmed in this pass (CLM-029)."]
+    applicability: "Continuous-target SSL without a codebook."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-B"], assessments: ["Mastery-S03"] }
+  - id: CLM-016
+    claim: "w2v-BERT combines a contrastive module that discretizes speech with a masked-language-model module that predicts those tokens, reporting 5% to 10% relative WER reduction against conformer-based wav2vec 2.0 and HuBERT on LibriSpeech with Libri-Light 60k pre-training; XL (0.6B) has 12 contrastive plus 12 masked Conformer layers, XXL (1.0B) 12 plus 30, codebook size 1024."
+    provenance: VERIFIED_FACT
+    domain: ssl_objectives
+    concepts: [contrastive_objective, masked_cluster_prediction]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "W2v-BERT: Combining Contrastive Learning and Masked Language Modeling for Self-Supervised Speech Pre-Training", authors: "Yu-An Chung, Yu Zhang, Wei Han, Chung-Cheng Chiu, James Qin, Ruoming Pang, Yonghui Wu", year: "2021", url: "https://arxiv.org/abs/2108.06209", version: "arXiv v2", section: "Abstract; model-configuration table", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported relative WER; venue TODO_VERIFY."]
+    applicability: "End-to-end learned targets without offline clustering."
+    curriculum_usage: { lessons: ["3.4"], labs: [], assessments: ["Mastery-S03"] }
+  - id: CLM-017
+    claim: "SUPERB evaluates a frozen shared upstream with task-specialized lightweight heads, and its framework collects hidden states from all layers of the pretrained model and combines them with a learnable weighted sum."
+    provenance: VERIFIED_FACT
+    domain: evaluation
+    concepts: [superb_protocol, layer_probing]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "SUPERB: Speech processing Universal PERformance Benchmark", authors: "Shu-wen Yang et al.", year: "2021", url: "https://arxiv.org/abs/2105.01051", version: "arXiv v4; Interspeech 2021 per arXiv comment", section: "Abstract; Sec 3-4", accessed_at: "2026-11-30" }
+    limitations: ["Frozen-upstream results do not predict full fine-tuning rankings."]
+    applicability: "Comparing upstream models under one protocol."
+    curriculum_usage: { lessons: ["3.6"], labs: ["LAB-C"], assessments: ["Mastery-S03"] }
+  - id: CLM-018
+    claim: "Pasad et al. find wav2vec 2.0 layers follow an autoencoder-like trend, word content is less well represented in the final few layers, and the last layers change most in fine-tuning; re-initializing the top layers before fine-tuning a BASE model (SpeechBrain) changes test-clean/test-other WER from 49.0/56.7 to 44.1/51.8 at 10 min (keeping 9 layers), 20.3/29.8 to 19.8/29.3 at 1 h and 11.3/20.6 to 10.9/19.4 at 10 h (keeping 11 layers)."
+    provenance: VERIFIED_FACT
+    domain: layer_analysis
+    concepts: [layer_probing, top_layer_reinit]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Layer-wise Analysis of a Self-supervised Speech Representation Model", authors: "Ankita Pasad, Ju-Chieh Chou, Karen Livescu", year: "2021", url: "https://arxiv.org/abs/2107.04734", version: "arXiv v3; ASRU 2021 per arXiv comment", section: "Sec 5, Fig. 10, Sec 6, Table 2", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported, one model size, best n chosen on dev-clean, no LM detail recorded here."]
+    applicability: "Fine-tuning initialization decisions in low-label regimes."
+    curriculum_usage: { lessons: ["3.6", "3.7"], labs: ["LAB-D"], assessments: ["Mastery-S03"] }
+  - id: CLM-019
+    claim: "wav2vec 2.0 fine-tunes with a randomly initialized output layer and CTC loss, trains only the output classifier for the first 10k updates, never trains the feature encoder during fine-tuning, and applies SpecAugment-like masking; with 10 min of labels (48 recordings averaging 12.5 s) and LV-60k pre-training it reports 4.8/8.2 WER on test-clean/other and 1.8/3.3 with all 960 h; transformers exposes freeze_feature_encoder, which calls feature_extractor._freeze_parameters()."
+    provenance: VERIFIED_FACT
+    domain: fine_tuning
+    concepts: [ctc_fine_tuning, frozen_feature_encoder]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations", authors: "Alexei Baevski, Henry Zhou, Abdelrahman Mohamed, Michael Auli", year: "2020", url: "https://arxiv.org/abs/2006.11477", section: "Abstract; Sec 3.3; Sec 4.3; Sec 5.1", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Wav2Vec2ForCTC"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd"
+        verification_date: "2026-11-30"
+        file: "src/transformers/models/wav2vec2/modeling_wav2vec2.py"
+        symbol: "Wav2Vec2ForCTC.freeze_feature_encoder"
+        url: "https://github.com/huggingface/transformers/blob/04497fc3279bd954a65dce1fa2f43bac4dba2abd/src/transformers/models/wav2vec2/modeling_wav2vec2.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Author-reported WER with language-model decoding; CTC mechanics belong to Speech Module 05."]
+    applicability: "Low-label ASR fine-tuning recipes."
+    curriculum_usage: { lessons: ["3.1", "3.7"], labs: ["LAB-D"], assessments: ["Mastery-S03"] }
+  - id: CLM-020
+    claim: "At transformers 04497fc3279bd954a65dce1fa2f43bac4dba2abd, Wav2Vec2FeatureExtractor defaults to do_normalize=True with per-utterance (x - mean)/sqrt(var + 1e-7) and return_attention_mask=False; its docstring says group-norm checkpoints (e.g. wav2vec2-base) were not trained with attention_mask and should be zero-padded without one, while layer-norm checkpoints (lv60) should receive attention_mask."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [input_normalization, padding_parity]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Wav2Vec2FeatureExtractor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd"
+        verification_date: "2026-11-30"
+        file: "src/transformers/models/wav2vec2/feature_extraction_wav2vec2.py"
+        symbol: "Wav2Vec2FeatureExtractor; Wav2Vec2FeatureExtractor.zero_mean_unit_var_norm"
+        url: "https://github.com/huggingface/transformers/blob/04497fc3279bd954a65dce1fa2f43bac4dba2abd/src/transformers/models/wav2vec2/feature_extraction_wav2vec2.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Related report: huggingface/transformers issue #21534 (closed), cited as context, not as tier-1 evidence."]
+    applicability: "Batched inference and fine-tuning parity."
+    curriculum_usage: { lessons: ["3.2"], labs: ["LAB-E"], assessments: ["Incident-S03.1"] }
+  - id: CLM-021
+    claim: "Zero-padding a batch for a group-norm wav2vec 2.0 checkpoint changes per-utterance outputs relative to unbatched inference because the first conv block normalizes each channel over the padded time axis; the effect grows with the padding fraction."
+    provenance: HYPOTHESIS
+    domain: runtime_behavior
+    concepts: [padding_parity]
+    confidence: medium
+    hypothesis:
+      prediction: "Max absolute difference of last-layer features between batched (padded) and single inference grows with padding ratio for a group-norm checkpoint and stays near float tolerance for a layer-norm checkpoint given attention_mask."
+      measurement_target: "Per-utterance feature differences and greedy CTC WER difference across padding ratios 0, 0.5, 0.67, 0.9 on a fixed clip set."
+      falsifying_observation: "Group-norm differences stay within float tolerance at all padding ratios, or WER is unchanged within paired bootstrap CI."
+    limitations: ["Motivated by transformers issue #21534 and the feature-extractor docstring (CLM-020); not measured in this module."]
+    applicability: "Incident diagnosis of batch-dependent ASR output."
+    curriculum_usage: { lessons: ["3.2"], labs: ["LAB-E"], assessments: ["Incident-S03.1"] }
+    related_claims: ["CLM-020"]
+  - id: CLM-022
+    claim: "Fine-tuning with mask_time_prob > 0 from a checkpoint that lacks masked_spec_embed fills masked frames with a vector that was not pretrained, which degrades early fine-tuning relative to a checkpoint that provides the tensor."
+    provenance: HYPOTHESIS
+    domain: runtime_behavior
+    concepts: [ctc_fine_tuning, config_traps]
+    confidence: low
+    hypothesis:
+      prediction: "With identical seeds and data, loading-warnings list masked_spec_embed as newly initialized, and dev WER after a fixed small update budget is worse than with mask_time_prob=0 or a checkpoint that contains the tensor."
+      measurement_target: "Load warnings, masked_spec_embed statistics, dev WER at 1k/5k updates."
+      falsifying_observation: "No missing-key warning for masked_spec_embed, or no WER difference within paired CI."
+    limitations: ["Motivated by transformers issue #49385 (dossier); modeling_wav2vec2.py creates masked_spec_embed with uniform_ init in __init__ at the pinned commit."]
+    applicability: "Fine-tuning audits."
+    curriculum_usage: { lessons: ["3.7"], labs: ["LAB-D"], assessments: ["Incident-S03.1"] }
+  - id: CLM-023
+    claim: "Multilingual SSL scaled from XLS-R (wav2vec 2.0 on 436K hours in 128 languages, up to 2B parameters) to MMS (pre-trained wav2vec 2.0 models covering 1,406 languages, one ASR model for 1,107 languages, LID for 4,017) and XEUS (abstract: over 1 million hours across 4057 languages, masked prediction plus a dereverberation objective)."
+    provenance: VERIFIED_FACT
+    domain: multilingual_ssl
+    concepts: [multilingual_ssl]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "XLS-R: Self-supervised Cross-lingual Speech Representation Learning at Scale", authors: "Arun Babu et al.", year: "2021", url: "https://arxiv.org/abs/2111.09296", section: "Abstract; Fig. 1", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Scaling Speech Technology to 1,000+ Languages", authors: "Vineel Pratap et al.", year: "2023", url: "https://arxiv.org/abs/2305.13516", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Towards Robust Speech Representation Learning for Thousands of Languages", authors: "William Chen et al.", year: "2024", url: "https://arxiv.org/abs/2407.00837", version: "arXiv v2", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["XEUS read at abstract level only; all venues TODO_VERIFY (CLM-029)."]
+    applicability: "Choosing an upstream for low-resource languages."
+    curriculum_usage: { lessons: ["3.7"], labs: [], assessments: ["Mastery-S03"] }
+  - id: CLM-024
+    claim: "Abstract-level 2025-2026 findings on layer choice and benchmarks: for audio deepfake detection lower SSL layers give the most discriminative features (2502.03559); Spoof-SUPERB evaluates 20 SSL models, finds XLS-R, UniSpeech-SAT and WavLM Large strongest, and reports generative approaches degrade sharply under acoustic degradations (2603.01482, ASRU 2025 per DOI); SSL evaluation for diarization and separation remains limited by benchmark diversity (2512.15224)."
+    provenance: VERIFIED_FACT
+    domain: layer_analysis
+    concepts: [layer_probing, superb_protocol]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Comprehensive Layer-wise Analysis of SSL Models for Audio Deepfake Detection", authors: "El Kheir et al.", year: "2025", url: "https://arxiv.org/abs/2502.03559", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "A SUPERB-Style Benchmark of Self-Supervised Speech Models for Audio Deepfake Detection", authors: "Ali et al.", year: "2026", url: "https://arxiv.org/abs/2603.01482", version: "DOI 10.1109/ASRU65441.2025.11434712", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "On the Use of Self-Supervised Representation Learning for Speaker Diarization and Separation", authors: "Baroudi et al.", year: "2025", url: "https://arxiv.org/abs/2512.15224", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; no numbers imported."]
+    applicability: "Task-dependent layer selection."
+    curriculum_usage: { lessons: ["3.6"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-025
+    claim: "Abstract-level 2025-2026 findings on what SSL features carry and how they transfer: speaker identity remains in WavLM features and can be linearly separated (Eta-WavLM, 2505.19273); for French child phoneme recognition WavLM base+ was best and unfreezing transformer blocks greatly improved results (2503.04710, Interspeech 2024 per DOI); continuous SSL features generally outperform discrete tokens across six SLU tasks in SpeechLLMs (2508.17863); a single frame superposes previous, current and next phone information in position-dependent orthogonal subspaces (2603.12642)."
+    provenance: VERIFIED_FACT
+    domain: transfer
+    concepts: [speaker_leakage, multilingual_ssl, discrete_units]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Eta-WavLM: Efficient Speaker Identity Removal in Self-Supervised Speech Representations Using a Simple Linear Equation", authors: "Ruggiero et al.", year: "2025", url: "https://arxiv.org/abs/2505.19273", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Self-Supervised Models for Phoneme Recognition: Applications in Children's Speech for Reading Learning", authors: "Medin et al.", year: "2025", url: "https://arxiv.org/abs/2503.04710", version: "DOI 10.21437/Interspeech.2024-1095", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Speech Discrete Tokens or Continuous Features? A Comparative Analysis for Spoken Language Understanding in SpeechLLMs", authors: "Wang et al.", year: "2025", url: "https://arxiv.org/abs/2508.17863", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Self-Supervised Speech Models Encode Phonetic Context via Position-dependent Orthogonal Subspaces", authors: "Choi et al.", year: "2026", url: "https://arxiv.org/abs/2603.12642", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; no numbers imported; venues of 2505.19273, 2508.17863, 2603.12642 TODO_VERIFY."]
+    applicability: "Privacy, domain transfer and SpeechLLM input design."
+    curriculum_usage: { lessons: ["3.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-026
+    claim: "The SSL speech review by Mohamed et al. groups methods into generative, contrastive and predictive approaches, plus multimodal data (abstract; IEEE JSTSP DOI 10.1109/JSTSP.2022.3207050)."
+    provenance: VERIFIED_FACT
+    domain: taxonomy
+    concepts: [ssl_objective_families]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Self-Supervised Speech Representation Learning: A Review", authors: "Abdelrahman Mohamed et al.", year: "2022", url: "https://arxiv.org/abs/2205.10643", version: "arXiv v3; DOI 10.1109/JSTSP.2022.3207050", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Body not read."]
+    applicability: "Taxonomy for Lesson 3.1."
+    curriculum_usage: { lessons: ["3.1"], labs: [], assessments: [] }
+  - id: CLM-027
+    claim: "Pre-training data and label arithmetic: 94k h of 16 kHz int16 PCM is 10.83 TB; 10 min of labels is 48 recordings at 12.5 s; WavLM Base+ mixing gives P(overlap speech) = 0.2 x 0.9 = 0.18 and P(noise) = 0.02 per utterance; the WavLM Large minus HuBERT Large overall SUPERB gap is 74.6 - 72.2 = 2.4 points; Pasad Table 2 improvements are 4.9/4.9 absolute WER at 10 min versus 0.4-1.2 at 10 h."
+    provenance: DERIVED
+    domain: ssl_scale
+    concepts: [ssl_objective_families, masked_denoising, top_layer_reinit]
+    confidence: high
+    assumptions: ["Values from CLM-012, CLM-018, CLM-019; decimal TB."]
+    derivation: "94000*3600*16000*2 = 1.0829e13 B; 600/12.5 = 48; 0.2*(1-0.1) and 0.2*0.1; table subtraction."
+    limitations: ["Storage excludes compression and augmentation copies."]
+    applicability: "Budgeting and sanity checks."
+    curriculum_usage: { lessons: ["3.1", "3.5", "3.6", "3.7"], labs: ["LAB-D"], assessments: ["Mastery-S03"] }
+  - id: CLM-028
+    claim: "On a target task, a learnable softmax-weighted sum over all hidden states of a frozen SSL model matches or beats the single last layer, and the learned weight mass concentrates on middle layers for phonetic content tasks and on lower layers for spoof detection."
+    provenance: HYPOTHESIS
+    domain: layer_analysis
+    concepts: [layer_probing, superb_protocol]
+    confidence: medium
+    hypothesis:
+      prediction: "Weighted-sum probe score >= last-layer probe score on phone recognition and spoof EER; argmax weight in layers 4-9 of 12 for phone recognition and layers 0-4 for spoof detection."
+      measurement_target: "Per-layer linear-probe PER/EER, learned softmax weights, three seeds, paired CI."
+      falsifying_observation: "Last layer alone is within CI of or better than the weighted sum on both tasks, or weight mass is concentrated in the top 2 layers."
+    limitations: ["Motivated by CLM-010, CLM-017, CLM-018, CLM-024; depends on model and task."]
+    applicability: "Feature extraction choices."
+    curriculum_usage: { lessons: ["3.6"], labs: ["LAB-C"], assessments: ["Mastery-S03"] }
+  - id: CLM-029
+    claim: "TODO_VERIFY: (a) venues of wav2vec 2.0 (dossier memory: NeurIPS 2020), HuBERT (TASLP 2021), WavLM (JSTSP 2022; arXiv comment says only 'submitted'), w2v-BERT (ASRU 2021), data2vec (ICML 2022), XLS-R (Interspeech 2022), MMS (JMLR 2024), XEUS (EMNLP 2024) and the 2025-2026 papers without DOI; (b) the mask_prob value in fairseq's HuBERT pre-training recipe YAML (paper p = 8% implies 0.8 in fairseq convention, code default is 0.65)."
+    provenance: TODO_VERIFY
+    domain: bibliography
+    concepts: [config_traps]
+    confidence: low
+    limitations: ["No required outcome depends on these items."]
+    applicability: "Follow-up research pass."
+    curriculum_usage: { lessons: ["3.3"], labs: [], assessments: [] }
+  - id: CLM-030
+    claim: "Arithmetic for the remaining worked examples: the HF docstring kernels (10,3,3,3,3,3,3) give a 640-sample (40 ms) receptive field, 0 frames for a 400-sample input and floor((n-640)/320)+1 frames, differing from the code default for 35,760 of the 47,600 integer lengths 400..47,999; data2vec tau(15000) = 0.99945 with EMA horizon 1/(1-tau) from 1,000 to 10,000 updates; BEST-RQ stacks 4 x 80 = 320 inputs at 25 Hz label rate (10 ms x 4)."
+    provenance: DERIVED
+    domain: ssl_front_end
+    concepts: [conv_feature_encoder, ema_teacher_regression, random_projection_quantizer]
+    confidence: high
+    assumptions: ["Same recursion as CLM-002; linear anneal per CLM-015; 10 ms log-mel hop per CLM-014."]
+    derivation: "Receptive field recursion with last two kernels 3: 160 + 2*80 = 320, + 2*160 = 640. Count of differing lengths computed exhaustively in Python. tau = 0.999 + 0.0009*15000/30000."
+    limitations: ["The 25 Hz label rate is derived from stride and stacking, not quoted."]
+    applicability: "Config audits and teacher schedule sanity checks."
+    curriculum_usage: { lessons: ["3.2", "3.5"], labs: ["LAB-A"], assessments: ["Incident-S03.1"] }
