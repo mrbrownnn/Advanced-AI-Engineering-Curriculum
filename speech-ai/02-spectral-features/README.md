@@ -26,7 +26,8 @@ This module teaches one knowledge type: **the spectral feature contract**, from 
 
 **Research cutoff:** 2026-11-29. Code was read statically at the commits in §05 (nothing executed: no torch, NumPy, or librosa was installed on the verification machine). Every worked number in this module is reproduced with the Python standard library in the §06 check.
 - Closed since the previous satellite revision: which Whisper checkpoints use 128 mel bins (**O**, CLM-005), and what `torch.stft` does by default (**O**, CLM-006, read from the pinned PyTorch source).
-- Still `TODO_VERIFY`: conference venues for several arXiv papers, the bodies of two 2025–2026 papers, the original PCEN constants, and the primary sources for the MFCC and Slaney mel definitions (CLM-023, CLM-027).
+- Closed in the 2026-12-02 verification pass: the original PCEN constants, read from Wang et al. (ICASSP 2017) (**O**, CLM-023); publication venues and bibliographic details, including Davis and Mermelstein (1980) and Slaney's Auditory Toolbox report (**O**, CLM-027); the torchaudio and librosa hop defaults (**O**, CLM-007, CLM-013); the source of HF's "~8x slower" comment (**O**, CLM-016); and the bodies of two 2025–2026 papers (**O**, CLM-031).
+- Nothing in this module remains `TODO_VERIFY`. The MFCC DCT is presented as librosa's implementation at its pinned commit, not as Davis and Mermelstein's exact transform, because that paper's body was not read.
 - No paper was found that quantifies cross-library mel-extraction differences. This module does not cite one; it teaches you to measure the difference yourself.
 
 **Module Orientation**
@@ -315,7 +316,7 @@ Given the same `n_mels`, why do HTK, Kaldi, and Slaney filter banks put their fi
 
 **Concepts & Definitions:**
 
-- **Mel scale:** a warping of frequency that spaces filters densely at low frequencies and sparsely at high ones. The perceptual origin is usually attributed to Stevens and Volkmann and the MFCC pipeline to Davis and Mermelstein (1980); neither primary source was fetched for this module (`TODO_VERIFY`, CLM-027). The formulas below are taken from the pinned implementations instead.
+- **Mel scale:** a warping of frequency that spaces filters densely at low frequencies and sparsely at high ones. The perceptual origin is commonly credited to Stevens and Volkmann's pitch-scaling experiments (not read for this module; nothing below depends on it). The MFCC pipeline is credited to Davis and Mermelstein (IEEE Trans. ASSP 28(4), 1980), and librosa's default scale replicates Slaney's Auditory Toolbox (Interval Research technical report, version 2, 1998) (**O**, CLM-027). Neither primary text was read, so the formulas below are taken from the pinned implementations.
 - **HTK mel** (librosa `htk=True`): $m=2595\log_{10}(1+f/700)$ (**O**, CLM-011).
 - **Kaldi mel:** $m=1127\ln(1+f/700)$, the same curve written with a natural log (**O**, CLM-011).
 - **Slaney mel** (librosa default, `htk=False`): linear below 1 kHz, logarithmic above, with `f_sp = 200.0 / 3`, `min_log_hz = 1000.0`, and `logstep = np.log(6.4) / 27.0` (**O**, CLM-011).
@@ -447,22 +448,25 @@ where:
 
 *Decibels versus logs.* $10\log_{10}E=4.343\ln E$ (**D**, CLM-015). Kaldi log-fbank and librosa dB features differ by a factor of 4.343 plus different floors; they are not the same feature with a different label.
 
-*PCEN.* As restated in a 2025 paper (Eq. 1–2, crediting the original PCEN study), with mel energy $E[n,i]$ for frame $n$ and channel $i$ (**O**, CLM-022):
+*PCEN.* As defined in the original paper (Wang et al., ICASSP 2017, arXiv 1607.05666, Eq. 1–2), with mel energy $E(t,f)$ for frame $t$ and channel $f$ (**O**, CLM-023):
 
 $$
-M[n,i]=s_i\,E[n,i]+(1-s_i)\,M[n-1,i],\qquad
-\mathrm{PCEN}[n,i]=\left(\frac{E[n,i]}{(M[n,i]+\epsilon)^{\alpha_i}}+\delta_i\right)^{\gamma_i}-\delta_i^{\gamma_i}
+M(t,f)=(1-s)\,M(t-1,f)+s\,E(t,f),\qquad
+\mathrm{PCEN}(t,f)=\left(\frac{E(t,f)}{(\epsilon+M(t,f))^{\alpha}}+\delta\right)^{r}-\delta^{r}
 $$
 
 where:
 
-- $M$ is a first-order IIR smoothing of the energy (a running loudness estimate) with smoothing coefficient $s_i$;
-- $\alpha_i$ controls how strongly the running loudness divides the energy (gain control), $\delta_i$ and $\gamma_i$ the offset and root compression, $\epsilon$ a small constant;
-- that paper initializes $s_0=0.04$, $\alpha_0=0.96$, $\delta_0=2$, $\gamma_0=0.5$ "following the original PCEN study" (**O**, CLM-022).
+- $M$ is a first-order IIR smoothing of the energy (a running loudness estimate) with smoothing coefficient $s$;
+- $\alpha\in[0,1]$ sets how strongly the running loudness divides the energy (automatic gain control), $\delta$ and $r$ are the offset and root compression, $\epsilon$ prevents division by zero;
+- the fixed version uses $s=0.025$, $\alpha=0.98$, $\delta=2$, $r=0.5$, $\epsilon=10^{-6}$ (Sec. 2 and 4.2), on 40 mel channels with 25 ms windows and 10 ms frames, where $s=0.025$ "translates to a 40-frame time constant" (**O**, CLM-023);
+- the trainable version (Sec. 4.3) learns $\alpha$, $\delta$, $r$ per channel and mixes several smoothers ($s\in\{0.015,0.02,0.04,0.08\}$) (**O**, CLM-023).
 
-librosa's `pcen` at the pinned commit defaults to `gain=0.98, bias=2, power=0.5, time_constant=0.400, eps=1e-6` and derives the smoothing coefficient as `b = (sqrt(1 + 4 * T**2) - 1) / (2 * T**2)` with `T = time_constant * sr / hop_length`; its docstring says the defaults match the original publication for audio scaled to $[-2^{31},2^{31})$ (**O**, CLM-022). The two sources disagree on the gain exponent (0.96 versus 0.98); the original paper was not fetched (`TODO_VERIFY`, CLM-023).
+librosa's `pcen` at the pinned commit defaults to `gain=0.98, bias=2, power=0.5, time_constant=0.400, eps=1e-6`, matching the original, and derives the smoothing coefficient as `b = (sqrt(1 + 4 * T**2) - 1) / (2 * T**2)` with `T = time_constant * sr / hop_length`; its docstring says the defaults match the original publication for a 40-band mel input with audio scaled to $[-2^{31},2^{31})$ (**O**, CLM-022).
+- At $f_s=16{,}000$ and hop 160, $T=40$ frames and $b=0.0247\approx s=0.025$. At librosa's own defaults ($f_s=22{,}050$, hop 512), $T=17.2$ and $b=0.0564$: the time constant in seconds is preserved, the per-frame $s$ is not (**D**, CLM-015).
+- A 2025 adaptive-PCEN paper restates the same equations with per-channel parameters and initializes $s_0=0.04$, $\alpha_0=0.96$, $\delta_0=2$, $\gamma_0=0.5$, saying it does so "following the original PCEN study" (**O**, CLM-022). The original's fixed values are $s=0.025$ and $\alpha=0.98$, so that attribution is inaccurate for $s$ and $\alpha$: treat 0.04 / 0.96 as that paper's own initialization.
 
-*Why PCEN is gain-robust.* In steady state $M\approx E$, so (for $E\gg\epsilon$) $E/M^{\alpha}\approx E^{1-\alpha}$. Scaling energy by $c$ scales this term by $c^{1-\alpha}$: for $c=100$ (+20 dB) and $\alpha=0.98$, only $\times1.0965$, before the root compression shrinks it further (**D**, CLM-015). The log-mel offset for the same change is a full $+2$ in $\log_{10}$ units.
+*Why PCEN is gain-robust.* In steady state $M\approx E$, so (for $E\gg\epsilon$) $E/M^{\alpha}\approx E^{1-\alpha}$. Scaling energy by $c$ scales this term by $c^{1-\alpha}$: for $c=100$ (+20 dB) and the original $\alpha=0.98$, only $\times1.0965$ (with the 2025 paper's initial 0.96, $\times1.2023$), before the root compression shrinks it further (**D**, CLM-015). The log-mel offset for the same change is a full $+2$ in $\log_{10}$ units.
 
 **Break cases:**
 - natural log in one path and $\log_{10}$ in another (a factor of 2.303 everywhere);
@@ -519,7 +523,7 @@ where:
 
 - $x_n$ is the log mel value of bin $n$ in one frame ($M$ bins);
 - $c_k$ is cepstral coefficient $k$; $\beta_k$ makes the transform orthonormal, so $\sum_k c_k^2=\sum_n x_n^2$;
-- the formula is the standard orthonormal DCT-II, taken here as the definition behind librosa's `norm="ortho"` option rather than from a primary MFCC paper (Davis and Mermelstein 1980 was not fetched, `TODO_VERIFY`, CLM-027).
+- the formula is the orthonormal DCT-II that librosa's `mfcc` applies with its pinned defaults `dct_type=2, norm="ortho"` (**O**, CLM-017). It is presented as that implementation's transform, not as the exact cosine transform of Davis and Mermelstein (1980), whose body was not read (CLM-027); other toolkits may use a different DCT scaling.
 
 *Step-by-step.*
 
@@ -597,7 +601,7 @@ Parity is two implementations of one contract checked to a tolerance, stage by s
 
 | Field | Whisper reference | HF `WhisperFeatureExtractor` | torchaudio `MelSpectrogram` | Kaldi `fbank` (torchaudio port) | librosa `melspectrogram`/`mfcc` |
 |---|---|---|---|---|---|
-| n_fft / hop | 400 / 160 | 400 / 160 | 400 / `n_fft//2` unless set | 25 ms / 10 ms, FFT 512 | 2048 / 512 unless set |
+| n_fft / hop | 400 / 160 | 400 / 160 | 400 / **200** (`win_length // 2`) unless set | 25 ms / 10 ms, FFT 512 | 2048 / 512 (`win_length // 4`) unless set |
 | Window | Hann periodic | Hann | Hann | Povey | Hann |
 | Padding | center, reflect | center, reflect | center, reflect | `snip_edges=True` | center, **constant (zeros)** |
 | Pre-emphasis / DC / dither | none / no / none | none / no / `dither=0.0` | none | 0.97 / yes / 0.0 (C++ Kaldi: 1.0) | none |
@@ -607,7 +611,7 @@ Parity is two implementations of one contract checked to a tolerance, stage by s
 | Range/scale | max−8, $(x+4)/4$ | same | none | none | none |
 | Last frame | dropped | dropped | kept | n/a | kept |
 
-Sources: (**O**, CLM-002, CLM-003, CLM-004, CLM-008, CLM-012, CLM-013, CLM-016, CLM-017). The torchaudio hop default and librosa `n_fft`/hop defaults are from the libraries' public signatures as recorded in the dossier; re-check them in your pinned environment (`TODO_VERIFY`, CLM-027).
+Sources: (**O**, CLM-002, CLM-003, CLM-004, CLM-007, CLM-008, CLM-012, CLM-013, CLM-016, CLM-017). The hop defaults are read from the pinned sources: torchaudio `MelSpectrogram` sets `hop_length = win_length // 2` when it is `None`, so 200 samples (12.5 ms at 16 kHz, 50% overlap) at the default `n_fft=400`; librosa's `melspectrogram` defaults to `n_fft=2048, hop_length=512` (its `stft` uses `win_length // 4`) at `sr=22050` (**O**, CLM-007, CLM-013). Neither library defaults to Whisper's 160: the hop must be set explicitly in any Whisper-parity frontend.
 
 *Which checkpoint needs which `n_mels`.* The Hugging Face `config.json` `num_mel_bins` (read 2026-11-30) is 80 for `whisper-tiny` and `whisper-large-v2`, and 128 for `whisper-large-v3` and `whisper-large-v3-turbo` (**O**, CLM-005). Voxtral (2025), which reuses a Whisper large-v3 encoder, describes "128 Mel-bins and 160 hop-length" (**O**, CLM-026). HF's extractor defaults to 80, so loading the extractor from the checkpoint repository (not constructing it with defaults) is part of the contract.
 
@@ -617,7 +621,9 @@ Sources: (**O**, CLM-002, CLM-003, CLM-004, CLM-008, CLM-012, CLM-013, CLM-016, 
 
 *Kaldi compatibility.* The torchaudio paper presents Kaldi compliance as a design goal of `compliance.kaldi` (metadata-level reading, §05), yet an open torchaudio issue (#400, "Fbank features are different from Kaldi Fbank") reports differences. Kaldi's C++ default dither is 1.0 on int16-scaled samples, while the torchaudio port defaults to 0.0 (**O**, CLM-008): random dither makes bit-exactness impossible unless it is disabled or seeded. On float audio in $[-1,1]$, a dither of 1.0 "int16 units" corresponds to $1/32768=3.05\times10^{-5}$ (**D**, CLM-015).
 
-*Performance.* HF's torch path notes in a code comment that the non-contiguous slice `stft[..., :-1]` triggered a slow matrix multiply on some CPU backends; parity work must also check that the reimplementation is not slower than the budget (**O**, CLM-016; the size of the slowdown is `TODO_VERIFY`, CLM-027).
+*Performance.* HF's torch path notes in a code comment that the non-contiguous slice `stft[..., :-1]` hits a slow strided matrix multiply "on some CPU backends" ("observed ~8x slower"), and calls `.contiguous()` first (**O**, CLM-016).
+- The figure traces to transformers PR #47351, whose author benchmarked one setup (an AMD MI355X ROCm vLLM image): about 43 ms versus 3 ms for the filter-bank matmul on one 30 s window, mean of 20 iterations. The quoted figures give a ratio nearer 14× than 8×, so treat the size as a single-platform, author-reported measurement of one step, not a general CPU figure (**O**, CLM-016).
+- Parity work must also check that a reimplementation fits the latency budget on your own hardware.
 
 **Quantitative Model / Derivation:**
 
@@ -644,7 +650,8 @@ where:
 *Input.* A team serves `large-v3` with torchaudio `MelSpectrogram(n_mels=128)` plus a hand-written log/clamp/scale, and compares against `whisper.log_mel_spectrogram(audio, n_mels=128)` on a 7.3 s clip.
 
 *Steps.*
-- Shapes: torchaudio returns 731 frames; the reference returns 730 after `[:-1]`. Fix: drop the last frame.
+- Shapes: torchaudio returns $1+\lfloor116{,}800/200\rfloor=585$ frames, because its default hop is `win_length // 2` = 200, not 160 (**O**, CLM-013). Fix: pass `hop_length=160`.
+- Shapes again: torchaudio now returns 731 frames; the reference returns 730 after `[:-1]`. Fix: drop the last frame.
 - Padded signal: both reflect, $N/2=200$ per side: stage diff 0.
 - Power spectrum: both Hann periodic, power 2: stage diff at float precision.
 - Filter matrix: torchaudio HTK/None versus Slaney/Slaney: large diff. Stop here; everything downstream inherits it.
@@ -748,15 +755,20 @@ where:
 
 ## 05 Literature & Production Source Map
 
-Venues below marked `TODO_VERIFY` were not confirmed from a primary venue page in this revision (CLM-027); arXiv identifiers, titles, first authors, and v1 dates were verified.
+Venues and bibliographic details were confirmed on 2026-12-02 from proceedings pages, Crossref, or the arXiv journal reference (**O**, CLM-027); arXiv identifiers, titles, first authors, and v1 dates were verified earlier.
 
 **REFERENCE / BASELINE**
 
-- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (arXiv Dec 2022; venue `TODO_VERIFY`). Reading pointer: §2.2, preprocessing (CLM-001). The paper says 80 channels; `large-v3` later uses 128 (CLM-005).
-- [SpecAugment](https://arxiv.org/abs/1904.08779) — Park et al. (arXiv Apr 2019; venue `TODO_VERIFY`). Reading pointers: §2 (mask definitions) and Table 1 (LB/LD/SM/SS) (CLM-020).
-- [Conformer](https://arxiv.org/abs/2005.08100) — Gulati et al. (arXiv May 2020; venue `TODO_VERIFY`). §3.1, 80-channel filterbanks at 25/10 ms (CLM-024).
-- [TorchAudio: Building Blocks for Audio and Speech Processing](https://arxiv.org/abs/2110.15018) — Yang et al. (arXiv Oct 2021). Kaldi-compliance functions as a design goal; metadata-level reading only.
-- MFCC origin (Davis and Mermelstein, 1980) and the Slaney Auditory Toolbox mel scale: no primary source fetched; formulas in this module cite the pinned librosa and Kaldi implementations instead (`TODO_VERIFY`, CLM-027).
+- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Alec Radford et al. (ICML 2023, PMLR 202:28492–28518; arXiv Dec 2022). Reading pointer: §2.2, preprocessing (CLM-001). The paper says 80 channels; `large-v3` later uses 128 (CLM-005).
+- [SpecAugment](https://arxiv.org/abs/1904.08779) — Daniel S. Park et al. (Interspeech 2019, pp. 2613–2617; arXiv Apr 2019). Reading pointers: §2 (mask definitions) and Table 1 (LB/LD/SM/SS) (CLM-020).
+- [Conformer](https://arxiv.org/abs/2005.08100) — Anmol Gulati et al. (Interspeech 2020, pp. 5036–5040; arXiv May 2020). §3.1, 80-channel filterbanks at 25/10 ms (CLM-024).
+- [Fast Conformer with Linearly Scalable Attention for Efficient Speech Recognition](https://arxiv.org/abs/2305.05084) — Dima Rekesh et al. (IEEE ASRU 2023; arXiv May 2023). 8× downsampling (CLM-024).
+- [Zipformer: A faster and better encoder for automatic speech recognition](https://arxiv.org/abs/2310.11230) — Zengwei Yao et al. (ICLR 2024; arXiv Oct 2023). §3, Conv-Embed 100 Hz → 50 Hz (CLM-024).
+- [Moonshine: Speech Recognition for Live Transcription and Voice Commands](https://arxiv.org/abs/2410.15608) — Nat Jeffries et al. (arXiv Oct 2024). §3, 320× versus 384× input compression (CLM-024).
+- [TorchAudio: Building Blocks for Audio and Speech Processing](https://arxiv.org/abs/2110.15018) — Yao-Yuan Yang et al. (ICASSP 2022, pp. 6982–6986; arXiv Oct 2021). Kaldi-compliance functions as a design goal; metadata-level reading only.
+- [Trainable Frontend For Robust and Far-Field Keyword Spotting](https://arxiv.org/abs/1607.05666) — Yuxuan Wang et al. (ICASSP 2017, pp. 5670–5674). The original PCEN paper: Eq. 1–2, Sec. 4.2 fixed constants, Sec. 4.3 trainable version (CLM-023).
+- Steven B. Davis and Paul Mermelstein, "Comparison of parametric representations for monosyllabic word recognition in continuously spoken sentences," *IEEE Trans. Acoustics, Speech, and Signal Processing* 28(4):357–366, Aug. 1980, DOI 10.1109/TASSP.1980.1163420. The MFCC origin; bibliographic record only, body not read, so no formula in this module is attributed to it (CLM-027).
+- Malcolm Slaney, *Auditory Toolbox: A MATLAB Toolbox for Auditory Modeling Work*, Technical Report, version 2, Interval Research Corporation, 1998. Cited by librosa's `mel_frequencies` docstring as the behavior its default (Slaney) mel scale replicates; the report itself was not read, and the formulas here are librosa's (CLM-011, CLM-027).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-003, CLM-005, CLM-016; not an industry adoption survey): log-mel features reproduced from the checkpoint's own reference code, with `n_mels` read from the checkpoint config (80 for Whisper tiny/large-v2, 128 for large-v3/turbo), a written contract manifest, and a stage-wise parity test at a declared tolerance before release.
 
@@ -764,14 +776,14 @@ Venues below marked `TODO_VERIFY` were not confirmed from a primary venue page i
 
 **FRONTIER / NEWER WORK** (2025–2026; author-reported, not reproduced here):
 
-- [Voxtral](https://arxiv.org/abs/2507.13264) — Liu et al. (Jul 2025, tech report). §2.1: Whisper large-v3 encoder with 128 mel bins, hop 160 (CLM-026).
-- [Regularizing Learnable Feature Extraction for Automatic Speech Recognition](https://arxiv.org/abs/2506.09804) — Vieting et al. (Jun 2025; venue reported as Interspeech 2025, `TODO_VERIFY`) (CLM-025).
-- [Unified Learnable 2D Convolutional Feature Extraction for ASR](https://arxiv.org/abs/2509.10031) — Vieting et al. (Sep 2025) (CLM-025).
-- [Adaptive Per-Channel Energy Normalization Front-end for Robust Audio Signal Processing](https://arxiv.org/abs/2510.18206) — Meng et al. (Oct 2025). §2: PCEN restatement, SimpPCEN, neural adaptive controller (CLM-022).
-- [Phonetic Error Analysis of Raw Waveform Acoustic Models](https://arxiv.org/abs/2606.07030) — Loweimi et al. (Jun 2026) (CLM-025).
-- [LLM can Read Spectrogram: Encoder-free Speech-Language Modeling](https://arxiv.org/abs/2606.10231) — Fan et al. (Jun 2026). §III-B (CLM-026).
-- [Should Audio Front-ends be Adaptive? Comparing Learnable and Adaptive Front-ends](https://arxiv.org/abs/2502.03260) — Zhang et al. (Feb 2025). Body not read; no claim taken (`TODO_VERIFY`, CLM-027).
-- [MELD: Mel-Spectrogram-Based Speech Language Modeling with Discrete Latent Variables](https://arxiv.org/abs/2605.29859) — Yeh et al. (May 2026). Body not read; pointer only for mel as a generation target (`TODO_VERIFY`, CLM-027).
+- [Voxtral](https://arxiv.org/abs/2507.13264) — Alexander H. Liu et al. (Jul 2025, tech report). §2.1: Whisper large-v3 encoder with 128 mel bins, hop 160 (CLM-026).
+- [Regularizing Learnable Feature Extraction for Automatic Speech Recognition](https://arxiv.org/abs/2506.09804) — Peter Vieting, Maximilian Kannen, Benedikt Hilmes, Ralf Schlüter, Hermann Ney (Interspeech 2025, pp. 4943–4947; arXiv Jun 2025) (CLM-025).
+- [Unified Learnable 2D Convolutional Feature Extraction for ASR](https://arxiv.org/abs/2509.10031) — Peter Vieting, Benedikt Hilmes, Ralf Schlüter, Hermann Ney (ITG Conference on Speech Communication 2025; arXiv Sep 2025). A different, four-author list from 2506.09804 (CLM-025).
+- [Adaptive Per-Channel Energy Normalization Front-end for Robust Audio Signal Processing](https://arxiv.org/abs/2510.18206) — Hanyu Meng et al. (ICASSP 2026; arXiv Oct 2025). §2: PCEN restatement, SimpPCEN, neural adaptive controller; its initial $s_0=0.04$, $\alpha_0=0.96$ are its own, not the original's (CLM-022, CLM-023).
+- [Phonetic Error Analysis of Raw Waveform Acoustic Models](https://arxiv.org/abs/2606.07030) — Erfan Loweimi et al. (Interspeech 2026; arXiv Jun 2026) (CLM-025).
+- [LLM can Read Spectrogram: Encoder-free Speech-Language Modeling](https://arxiv.org/abs/2606.10231) — Ruchao Fan et al. (IEEE SLT 2026; arXiv Jun 2026). §III-B (CLM-026).
+- [Should Audio Front-ends be Adaptive? Comparing Learnable and Adaptive Front-ends](https://arxiv.org/abs/2502.03260) — Qiquan Zhang et al. (accepted to IEEE/ACM TASLP; arXiv Feb 2025). Compares an adaptive Gabor front-end (Ada-FE, Q-factors set per frame by a neural feedback controller) against the learnable front-ends LEAF and TD-fbanks on eight audio and speech benchmarks; Ada-FE beats LEAF on every dataset in its Table III (author-reported). The baselines are learnable front-ends, not mel filter banks, so it is evidence about adaptive versus learnable front-ends and says nothing about mel versus learnable (**O**, CLM-031).
+- [MELD: Mel-Spectrogram-Based Speech Language Modeling with Discrete Latent Variables](https://arxiv.org/abs/2605.29859) — Sung-Lin Yeh et al. (EMNLP 2026 main; arXiv May 2026). A pointer for mel as a *generation target*: a discrete latent variable model over mel frames trained jointly with an autoregressive Transformer, evaluated on zero-shot TTS and ASR against codec-token baselines, with a HiFi-GAN vocoder; its own limitations note different vocoders across baselines (author-reported, **O**, CLM-031). Mel inversion itself belongs to Speech Module 09.
 - What changes for this module: none of these displaces log-mel as the CURRENT DEFAULT for pretrained ASR; they make the frontend a tunable, regularized component in new training runs, and keep log-mel as the interface for speech-LLMs.
 
 **LEGACY / INSUFFICIENT:** "80-bin log-mel, 25/10 ms" as the whole contract; comparing features across libraries by shape only; HTK/no-norm filters for Slaney-trained checkpoints; per-chunk normalization statistics in streaming without an offline comparison; SpecAugment policies copied across hops or bin counts; MFCC values compared across implementations without stating log flavor and DCT norm.
@@ -780,10 +792,10 @@ Venues below marked `TODO_VERIFY` were not confirmed from a primary venue page i
 
 - `openai/whisper@86098128c0b4f24f0e2aa2994de830614b474227`, `whisper/audio.py`: constants L14–22, `mel_filters` L92–107, `log_mel_spectrogram` L110–156; `whisper/model.py` L186 `conv1` (CLM-002, CLM-003, CLM-004). Read 2026-11-30.
 - `pytorch/pytorch@26b9b973b2a2dcde7c56036e7d8143eb0f0d8e9d` (main, committed 2026-11-30), `torch/functional.py::stft`: L513–514 `center: bool = True`, `pad_mode: str = "reflect"`; L646 frame-count docstring; L677–678 `pad = int(n_fft // 2)` and `F.pad(..., [pad, pad], pad_mode)`. `torch/_torch_docs.py` L13159 `hann_window(window_length, periodic=True, ...)` (CLM-006). Read 2026-11-30.
-- `huggingface/transformers@04497fc3279bd954a65dce1fa2f43bac4dba2abd`, `src/transformers/models/whisper/feature_extraction_whisper.py::WhisperFeatureExtractor` (L95–103 filters, L122–130 NumPy path, L150–165 torch path) and `audio_utils.py::spectrogram` L946 (`center=True`, `pad_mode="reflect"`) (CLM-016).
-- `pytorch/audio@efaadd2ab0a31d871c9bb6b05262e302d07d4fe8`: `transforms/_transforms.py` `MelSpectrogram.__init__` L565–584, `AmplitudeToDB` L324–346, `MFCC` L634–697; `functional/functional.py::_hz_to_mel` L425–454; `compliance/kaldi.py` `spectrogram` L233–245, `fbank` L514+ (CLM-008, CLM-013).
+- `huggingface/transformers@04497fc3279bd954a65dce1fa2f43bac4dba2abd`, `src/transformers/models/whisper/feature_extraction_whisper.py::WhisperFeatureExtractor` (L95–103 filters, L122–130 NumPy path, L150–165 torch path) and `audio_utils.py::spectrogram` L946 (`center=True`, `pad_mode="reflect"`) (CLM-016). The "~8x slower" comment at L150–154 comes from PR #47351 (merged 2026-07-22), benchmarked on one ROCm setup (CLM-016).
+- `pytorch/audio@efaadd2ab0a31d871c9bb6b05262e302d07d4fe8`: `transforms/_transforms.py` `MelSpectrogram.__init__` L565–584 and L596–597 (`win_length // 2` hop default), `AmplitudeToDB` L324–346, `MFCC` L634–697; `functional/functional.py::_hz_to_mel` L425–454; `compliance/kaldi.py` `spectrogram` L233–245, `fbank` L514+ (CLM-008, CLM-013).
 - `kaldi-asr/kaldi@e02e35f0254bb033fab73d1df99fc34123e31d56`: `src/feat/mel-computations.h` L57, L82/86; `src/feat/feature-window.cc` L101–106 (`Preemphasize`), L124–125 (Povey) (CLM-011, CLM-019).
-- `librosa/librosa@6327f7fe4c7ee0c81e887ed7f92845ddd1c86369`: `core/spectrum.py::stft` L67–73 (`center=True`, `pad_mode="constant"`) and the `start_k`/`tail_k` padding logic L278–289; `core/spectrum.py::power_to_db` L1699–1704; `core/spectrum.py::pcen` L2354–2365 and docstring; `core/convert.py::hz_to_mel` L998–1011; `filters.py::mel` L109 and `enorm` L225; `feature/spectral.py::mfcc` L1910–1921 (CLM-007, CLM-011, CLM-012, CLM-017, CLM-022). Read 2026-11-30.
+- `librosa/librosa@6327f7fe4c7ee0c81e887ed7f92845ddd1c86369`: `core/spectrum.py::stft` L67–73 (`center=True`, `pad_mode="constant"`), L242–243 (`hop_length = int(win_length // 4)`), and the `start_k`/`tail_k` padding logic L278–289; `feature/spectral.py::melspectrogram` L2114–2127 (`sr=22050, n_fft=2048, hop_length=512`); `core/convert.py::mel_frequencies` docstring L1406–1423 (Slaney Auditory Toolbox citation); `core/spectrum.py::power_to_db` L1699–1704; `core/spectrum.py::pcen` L2354–2365 and docstring; `core/convert.py::hz_to_mel` L998–1011; `filters.py::mel` L109 and `enorm` L225; `feature/spectral.py::mfcc` L1910–1921 (CLM-007, CLM-011, CLM-012, CLM-017, CLM-022). Read 2026-11-30; hop-default and docstring lines re-read 2026-12-02.
 - Scope: these are reference and library implementations at pinned commits; other runtimes reimplement the frontend and need their own parity test.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -866,6 +878,7 @@ assert edge == [0, 1, 729, 730]
 assert math.ceil((400 // 2) / 160) == 2 and 200 / 160 == 1.25
 assert centered(480_000, 160) == 3_001 and 3_001 - 1 == 3_000 and 3_000 // 2 == 1_500
 assert centered(16_000, 160) == 101 and snip(16_000, 400, 160) == 98
+assert 400 // 2 == 200 and centered(L, 200) == 585 and 2048 // 4 == 512  # torchaudio / librosa default hops
 assert [t for t in range(101) if t * 160 < 200 or t * 160 + 200 > 16_000] == [0, 1, 99, 100]
 
 # Lesson 2.3: mel scales and filter banks
@@ -904,7 +917,10 @@ l10 = -2.0 / math.log(10)
 assert round(l10, 4) == -0.8686 and round(10 * l10, 3) == -8.686 and round((l10 + 4) / 4, 4) == 0.7829
 T = 0.4 * 16_000 / 160
 assert T == 40 and round((math.sqrt(1 + 4 * T**2) - 1) / (2 * T**2), 5) == 0.02469
-assert round(100 ** (1 - 0.98), 4) == 1.0965
+assert round(100 ** (1 - 0.98), 4) == 1.0965 and round(100 ** (1 - 0.96), 4) == 1.2023
+T22 = 0.4 * 22_050 / 512  # librosa's own sr/hop defaults
+assert round(T22, 1) == 17.2 and round((math.sqrt(1 + 4 * T22**2) - 1) / (2 * T22**2), 4) == 0.0564
+assert round(1 / 0.025) == 40  # s=0.025 <-> the paper's 40-frame time constant (1/s)
 assert math.isclose(1 / 32768, 3.0517578125e-05)
 
 # Lesson 2.5: DCT-II (ortho), lifter, dB vs ln
@@ -941,7 +957,7 @@ print("all arithmetic checks passed")
 ### Incident 02.1 — Accuracy Drops After a "Faster Frontend" Migration
 
 **Incident Symptoms:**
-A team replaces the Python Whisper frontend with a torchaudio-based extractor to cut CPU cost, and upgrades its checkpoint from `large-v2` to `large-v3` in the same release. Shapes match after they set `n_mels=128`. WER on the weekly sample rises from 8% to 11%, concentrated in short clips and in the first and last words of utterances. A streaming deployment of the same release shows worse results on long calls with music on hold. No errors are logged.
+A team replaces the Python Whisper frontend with a torchaudio-based extractor to cut CPU cost, and upgrades its checkpoint from `large-v2` to `large-v3` in the same release. Shapes match after they set `n_mels=128` and `hop_length=160` (torchaudio's default hop is 200 samples). WER on the weekly sample rises from 8% to 11%, concentrated in short clips and in the first and last words of utterances. A streaming deployment of the same release shows worse results on long calls with music on hold. No errors are logged.
 
 **Diagnostic Protocol (Task):**
 1. **Form Competing Hypotheses:** mel scale/norm mismatch (HTK/None versus Slaney/Slaney); padding mode or missing `[:-1]` trim; window variant; log base or floor rule; per-chunk `max - 8` in streaming; checkpoint change itself; traffic shift.

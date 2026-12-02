@@ -86,8 +86,8 @@ mechanisms:
     evidence_ids: ["CLM-004", "CLM-011", "CLM-012", "CLM-013"]
     derived_from: ["MECH-01"]
   - id: "MECH-04"
-    description: "Log compression with absolute and relative floors and affine scaling (Whisper log10, clamp 1e-10, max-8, (x+4)/4) or PCEN produces model input; relative floors and MVN depend on statistics of the processed span."
-    evidence_ids: ["CLM-001", "CLM-003", "CLM-016", "CLM-022"]
+    description: "Log compression with absolute and relative floors and affine scaling (Whisper log10, clamp 1e-10, max-8, (x+4)/4) or PCEN (original fixed s 0.025, alpha 0.98, delta 2, r 0.5, eps 1e-6, matched by librosa defaults) produces model input; relative floors and MVN depend on statistics of the processed span."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-016", "CLM-022", "CLM-023"]
     derived_from: ["MECH-03"]
   - id: "MECH-05"
     description: "MFCCs apply an orthonormal DCT-II to log mel energies and keep n_mfcc coefficients, optionally liftered; log flavor, count, c0 policy, and DCT norm are contract fields."
@@ -109,11 +109,11 @@ mathematical_models:
     derived_from: ["MECH-02"]
   - id: "MATH-03"
     description: "Mel scales (2595 log10(1+f/700) = 1127 ln(1+f/700); Slaney piecewise with f_sp=200/3, logstep ln(6.4)/27) and filter-bank properties (centers below 1 kHz, edge spacing, minimum peak weight, enorm)."
-    evidence_ids: ["CLM-011", "CLM-014"]
+    evidence_ids: ["CLM-011", "CLM-014", "CLM-027"]
     derived_from: ["MECH-03"]
   - id: "MATH-04"
-    description: "Log/floor arithmetic: gain adds 2log10(g) before scaling; dB = 4.343 ln; error budget 0.4343 rho / 4; PCEN gain term scales by c^(1-alpha)."
-    evidence_ids: ["CLM-015", "CLM-022"]
+    description: "Log/floor arithmetic: gain adds 2log10(g) before scaling; dB = 4.343 ln; error budget 0.4343 rho / 4; PCEN gain term scales by c^(1-alpha); librosa's per-frame smoothing b depends on sr/hop."
+    evidence_ids: ["CLM-015", "CLM-022", "CLM-023"]
     derived_from: ["MECH-04"]
   - id: "MATH-05"
     description: "Orthonormal DCT-II, energy preservation, offset only in c0, lifter weights."
@@ -130,7 +130,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-006"]
     derived_from: ["MECH-02", "MECH-03", "MECH-04"]
   - id: "IMPL-02"
-    description: "Library defaults that differ: HF reimplements Whisper with explicit Slaney settings; torchaudio MelSpectrogram defaults to HTK, norm None, 128 bins; librosa pads with zeros and uses dB for MFCC; Kaldi compliance uses Povey, pre-emphasis, snip_edges, 512 FFT, ln."
+    description: "Library defaults that differ: HF reimplements Whisper with explicit Slaney settings; torchaudio MelSpectrogram defaults to HTK, norm None, 128 bins; torchaudio's hop defaults to win_length // 2 (200) and librosa melspectrogram's to 512, never Whisper's 160; librosa pads with zeros and uses dB for MFCC; Kaldi compliance uses Povey, pre-emphasis, snip_edges, 512 FFT, ln."
     evidence_ids: ["CLM-007", "CLM-008", "CLM-012", "CLM-013", "CLM-016", "CLM-017", "CLM-019"]
     derived_from: ["MECH-02", "MECH-03", "MECH-04", "MECH-05"]
 
@@ -168,15 +168,9 @@ production_connections:
 
 research_connections:
   - id: "RESEARCH-01"
-    description: "Learnable and adaptive frontends (regularized 2-D conv, PCEN variants, raw waveform) are competitive only with regularization or transfer in author-reported results; log-mel remains the interface for speech-LLMs."
-    evidence_ids: ["CLM-022", "CLM-025", "CLM-026"]
+    description: "Learnable and adaptive frontends (regularized 2-D conv, PCEN variants, raw waveform, adaptive Gabor) are competitive only with regularization or transfer in author-reported results, and adaptive-versus-learnable comparisons do not settle mel versus learnable; log-mel remains the interface for speech-LLMs and a generation target (MELD)."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-025", "CLM-026", "CLM-027", "CLM-031"]
     derived_from: ["MECH-04", "MECH-06"]
-
-todo_verify:
-  - id: "TODO-01"
-    description: "Read the original PCEN paper, venue pages, two unread 2025-2026 papers, and MFCC/Slaney primary sources; confirm torchaudio and librosa hop defaults."
-    evidence_ids: ["CLM-023", "CLM-027"]
-    derived_from: ["RESEARCH-01", "MATH-03"]
 
 candidate_capabilities:
   - { capability: "Predict frame counts, edge frames, resolution, and grid offsets for any framing contract.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "FAIL-01"] }
