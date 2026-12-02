@@ -19,7 +19,7 @@ This module covers the text front-end (normalization, G2P, phonemizer contracts)
 - Codec-token language-model TTS (VALL-E, CosyVoice), zero-shot cloning policy, consent, and watermarking belong to Speech Module 10. F5-TTS is taught here because it generates mel frames with flow matching, not codec tokens.
 - Streaming/chunked TTS and time-to-first-audio belong to Speech Module 11; MOS, UTMOS, speaker similarity, and round-trip WER definitions belong to Speech Module 12.
 
-**Research cutoff:** 2026-11-29. Pinned code was read with `gh api` on 2026-11-29 (dossier) and the files used in the code traces were re-read at the same commits on 2026-11-30. Paper sections were read from full text where the registry says so; 2025–2026 items are abstract-level. Items not re-opened are marked `TODO_VERIFY`.
+**Research cutoff:** 2026-11-29. Pinned code was read with `gh api` on 2026-11-29 (dossier) and the files used in the code traces were re-read at the same commits on 2026-11-30. Paper sections were read from full text where the registry says so; 2025–2026 items are abstract-level. A verification pass on 2026-12-01 re-read the issue-tracker reports, venues, the Tacotron 2 and PolyNorm tables, VITS `train.py`, Matcha `generate_path`, and the F5-TTS batch-inference function at the same commits. Only the search-seen 2025–2026 papers in §05 remain `TODO_VERIFY`.
 
 **Module Orientation**
 
@@ -134,7 +134,11 @@ The front-end is a deterministic function of the input text and the library vers
 Three properties make the front-end a contract rather than a utility:
 1. **Training/inference parity.** The symbol inventory, stress marks, punctuation, and blank policy at inference must equal those used to build the training filelist. Upgrading eSpeak can change phoneme strings for the same word.
 2. **Lossy pre-steps.** `convert_to_ascii` transliterates non-ASCII characters before phonemization, so accented names and non-Latin scripts are altered before G2P sees them (**O**, CLM-024).
-3. **Coverage.** Rule-based TN is predictable but incomplete; LLM-based TN (PolyNorm, 2025) reports lower error than rule-based systems across eight languages (**O**, CLM-023), but a generative normalizer can also produce fluent wrong text; the specific magnitudes are `TODO_VERIFY` (CLM-029).
+3. **Coverage.** Rule-based TN is predictable but incomplete. PolyNorm (2025) measures round-trip WER on its own eight-language benchmark (author-reported, **O**, CLM-023):
+   - its rule-based production baseline, which "predates our benchmark and was not tuned to it", scores 9.72–17.49%;
+   - few-shot GPT-4o scores 4.17–7.88%, lower than the baseline in all eight languages;
+   - GPT-4o-mini is lower in seven, but not in Lithuanian (10.54% vs 10.04%). "LLM beats rules" therefore depends on which LLM.
+   - A neural normalizer's errors are also of a different kind. Sproat and Jaitly's RNN normalization challenge reports that such errors "would convey completely the wrong message if such a system were deployed in a speech application", and filters them with a simple FST-based grammar (**O**, CLM-032, abstract-level).
 
 **Quantitative Model / Derivation:**
 
@@ -203,6 +207,7 @@ When the model itself decides when to stop, what controls output length, and wha
 - **Location-sensitive attention:** attention energies use the cumulative attention weights from previous decoder steps as an extra input, encouraging the alignment to move forward consistently (**O**, CLM-001).
 - **Stop token (gate):** a scalar predicted with each frame; generation completes at the first frame whose stop probability exceeds a threshold (**O**, CLM-001). At the pinned NVIDIA commit, `gate_threshold=0.5` and `max_decoder_steps=1000` (**O**, CLM-002).
 - **Prenet dropout at inference:** the pinned `Prenet.forward` calls `F.dropout(..., p=0.5, training=True)`, so dropout stays on at inference and output is stochastic by design (**O**, CLM-002).
+- **Reported quality (paper Table 1, author-reported):** MOS 4.526 ± 0.066 for Tacotron 2 vs 4.582 ± 0.053 for ground-truth recordings, 4.341 ± 0.051 for WaveNet on linguistic features, 4.166 ± 0.091 concatenative, 4.001 ± 0.087 for Tacotron with Griffin-Lim, 3.492 ± 0.096 parametric; the authors describe it as "comparable to that of the ground truth audio" (**O**, CLM-001). These numbers belong to the paper's internal dataset, 24 kHz WaveNet, and raters, not to the NVIDIA checkpoint.
 - **Paper vs repository framing:** the paper uses 50 ms frames with a 12.5 ms hop (Hann window) and a 24 kHz WaveNet; the NVIDIA repository uses 22,050 Hz, hop 256, window 1024, 80 mels, 0–8000 Hz (**O**, CLM-001, CLM-002). They are two different configurations.
 
 **Mechanism Explanation:**
@@ -381,11 +386,13 @@ How can a model obtain duration targets from its own likelihood, and what constr
 - **Monotonic alignment search (MAS):** introduced in Glow-TTS, it finds the hard, monotonic, non-skipping alignment between text and speech frames that maximizes the data likelihood, so no external aligner is needed (**O**, CLM-007).
 - **Monotonic, non-skipping:** frame $j$ is assigned to exactly one symbol; symbol indices never decrease along frames; every symbol gets at least one frame; the first frame maps to the first symbol and the last to the last.
 - VITS reuses MAS with the likelihood given by its flow-transformed latent and the prior from the text encoder (**O**, CLM-008). Matcha-TTS also trains durations with MAS (`monotonic_align.maximum_path` in `matcha_tts.py`) (**O**, CLM-012).
-- **Duration from alignment:** $d_i = $ number of frames assigned to symbol $i$; a separate predictor is trained on $\log d_i$.
+- **Duration from alignment:** $d_i = $ number of frames assigned to symbol $i$; a separate predictor learns $d_i$ (a regression on $\log d_i$, or, for VITS's default stochastic predictor, a likelihood over $d_i$).
 
 **Mechanism Explanation:**
 
-During training, the text encoder outputs a Gaussian $(\mu_i,\sigma_i)$ per symbol. For every pair (symbol $i$, frame $j$) the log-likelihood of frame representation $z_j$ under symbol $i$'s Gaussian is computed (`neg_cent` in VITS `SynthesizerTrn.forward`, the four-term expansion of a diagonal Gaussian log-density). MAS then runs a dynamic program over this matrix, the result is detached (no gradient through the search), and the durations it implies become regression targets: VITS uses `logw_ = torch.log(w + 1e-6) * x_mask`; Matcha uses `torch.log(1e-8 + torch.sum(attn, -1))` (**O**, CLM-009, CLM-012).
+During training, the text encoder outputs a Gaussian $(\mu_i,\sigma_i)$ per symbol. For every pair (symbol $i$, frame $j$) the log-likelihood of frame representation $z_j$ under symbol $i$'s Gaussian is computed (`neg_cent` in VITS `SynthesizerTrn.forward`, the four-term expansion of a diagonal Gaussian log-density). MAS then runs a dynamic program over this matrix, the result is detached (no gradient through the search), and the durations it implies become training targets (**O**, CLM-009, CLM-012):
+- VITS with its default `use_sdp=True` (not overridden in `ljs_base.json`) trains the stochastic duration predictor by its flow negative log-likelihood of the MAS durations `w`. Only the deterministic predictor (`use_sdp=False`) regresses `logw_ = torch.log(w + 1e-6) * x_mask` with a squared error.
+- Matcha regresses `torch.log(1e-8 + torch.sum(attn, -1))`.
 
 At inference there is no speech, so MAS cannot run; the trained duration predictor supplies $d_i$ and `generate_path` builds the hard alignment from cumulative durations.
 
@@ -452,7 +459,7 @@ What does VITS gain by training text-to-waveform end to end, and which inference
 - **Windowed generator training:** the decoder is trained on random latent slices rather than full utterances (**O**, CLM-008). At the pinned commit `segment_size` is 8192 samples (**O**, CLM-009).
 - **Stochastic duration predictor (SDP):** a flow-based duration model that samples durations, so the same text can be spoken with different rhythm (**O**, CLM-008).
 - **Inference knobs** in `SynthesizerTrn.infer`: `noise_scale` (latent sampling temperature), `noise_scale_w` (SDP noise), `length_scale` (duration multiplier); all default to 1 (**O**, CLM-009).
-- **Loss weights** in `ljs_base.json`: `c_mel` 45, `c_kl` 1.0 (**O**, CLM-009). The full composition of the generator loss in `train.py` was not re-read: `TODO_VERIFY` (CLM-029).
+- **Loss weights** in `ljs_base.json`: `c_mel` 45, `c_kl` 1.0 (**O**, CLM-009). In `train.py` the generator step sums five terms, `loss_gen_all = loss_gen + loss_fm + loss_mel + loss_dur + loss_kl`. The terms are the adversarial loss, feature matching, the mel L1 loss times `c_mel`, the duration loss (`sum(l_length)`), and the KL term times `c_kl`. The discriminator is trained separately on `loss_disc_all` (**O**, CLM-009). The duration predictor and the waveform decoder therefore receive gradient from one summed objective, and the 45x mel weight dominates the reconstruction signal.
 - The vocoder boundary: VITS has no separate vocoder, so there is no mel hand-off contract to break; Speech Module 09 covers the HiFi-GAN generator itself (**O**, CLM-030).
 
 **Mechanism Explanation:**
@@ -488,7 +495,7 @@ $$
 
 where:
 
-- $\ell_k$ is the predicted log-duration (VITS regresses $\log w$ directly, not $\log(w+1)$);
+- $\ell_k$ is the predicted log-duration that `infer` exponentiates (the SDP samples it in reverse with `noise_scale_w`; the deterministic predictor outputs it directly; either way it is $\log w$, not FastSpeech 2's $\log(w+1)$);
 - $s$ is `length_scale`; $n_k$ is the frame count for symbol $k$ (blanks included);
 - $u_m$ are the decoder's upsampling rates (`[8,8,2,2]`), whose product is the hop $h$;
 - $S$ is `segment_size` in samples and $F_{\text{seg}}$ the number of latent frames in one training window.
@@ -514,7 +521,13 @@ where:
 
 *Result.* Same predictions, three different lengths, and no phoneme drops to zero in either MAS-trained model (**D**, CLM-010).
 
-*Interpretation and limits.* Ceil biases durations up by up to one frame each; with blanks the symbol count is $2L+1$, so that bias is up to $2L+1$ frames per utterance at $s=1$ (about half that on average), which a model trained this way has learned to absorb. Matcha's non-integer `w_ceil` also feeds `generate_path`; how fractional cumulative durations are discretized there was not traced (`TODO_VERIFY`, CLM-029).
+*Interpretation and limits.* Ceil biases durations up by up to one frame each; with blanks the symbol count is $2L+1$, so that bias is up to $2L+1$ frames per utterance at $s=1$ (about half that on average), which a model trained this way has learned to absorb.
+
+Matcha's non-integer `w_ceil` is passed straight into `generate_path`, which builds the path from `sequence_mask(cumsum(w_ceil), t_y)`, where `sequence_mask` is `arange(max_length) < length` (**O**, CLM-012):
+- Each fractional cumulative boundary $c_k$ admits $\lceil c_k\rceil$ frames, so symbol $k$ gets $\lceil c_k\rceil - \lceil c_{k-1}\rceil$ frames. Rounding is cumulative, so the error never exceeds one frame and does not accumulate.
+- The path is then multiplied by the mask from the truncated `y_lengths`, which cuts frames past $\lfloor\sum\rfloor$.
+- For the example at $s=1.2$: cumulative $[12, 16.8, 19.2, 44.4]$ → $\lceil\cdot\rceil = [12,17,20,45]$ → per symbol $[12,5,3,25]$. The mask at 44 frames trims the last symbol to 24, giving $[12,5,3,24]$, 44 frames (**D**, CLM-010).
+- At $s=1$ every `w_ceil` is an integer and none of this matters.
 
 **Knowledge Check:** Why does VITS not need a mel-spectrogram contract with a vocoder, and what does it lose in exchange? Which knob changes rhythm but not timbre?
 
@@ -659,7 +672,7 @@ Code facts at the pin (**O**, CLM-015, CLM-016):
 - Guidance: if `cfg_strength < 1e-5` one plain call; otherwise one transformer call with `cfg_infer=True`, `torch.chunk(pred_cfg, 2, dim=0)`, and `return pred + (pred - null_pred) * cfg_strength`.
 - Schedule: `if t_start == 0 and use_epss: t = get_epss_timesteps(steps, ...)` else `linspace(t_start, 1, steps + 1)`; then, if set, `t = t + sway_sampling_coef * (torch.cos(torch.pi / 2 * t) - 1 + t)`. `get_epss_timesteps` has entries only for 5, 6, 7, 10, 12, 16 steps (multiples of $1/32$) and falls back to `linspace` otherwise, so the default 32 steps is uniform before the sway warp.
 - Length floor: `duration = max(max(text_len, prompt_len) + 1, duration)`, so generation is never shorter than the text or the prompt plus one frame; output keeps prompt frames via `torch.where(cond_mask, cond, out)`.
-- Length rule in the batch-inference function of `utils_infer.py`: `duration = ref_audio_len + int(ref_audio_len / ref_text_len * gen_text_len / local_speed)` with lengths from `len(x.encode("utf-8"))`, and `if len(gen_text.encode("utf-8")) < 10: local_speed = speed * 0.3`.
+- Length rule in `infer_batch_process` of `utils_infer.py` (inner function `_infer_basic`; `infer_process` is the wrapper that calls it): `duration = ref_audio_len + int(ref_audio_len / ref_text_len * gen_text_len / local_speed)` with lengths from `len(x.encode("utf-8"))`, and `if len(gen_text.encode("utf-8")) < 10: local_speed = speed * 0.3`.
 
 **Quantitative Model / Derivation:**
 
@@ -686,10 +699,10 @@ where:
 4. **Length.** The prompt's bytes-per-frame rate is transferred to the generated text. Byte length is a proxy for spoken length only if both texts have similar bytes per second of speech; one CJK character is 3 bytes, one ASCII letter is 1.
 
 **Break cases:**
-- short replies under 10 bytes forced to 0.3x speed (stretched "Yes.");
+- short replies under 10 bytes slowed by a further factor of 0.3 (`local_speed = speed * 0.3` at the pin, so 0.3 at the default `speed=1`), which stretches "Yes.";
 - English prompt with Chinese target text, or the reverse, mis-sizing duration by the bytes-per-second ratio;
 - prompt text that does not match the prompt audio (wrong transcript) skews $F_r/B_r$;
-- prompt content leaking into the output in infilling models (reported in the repository's issue tracker; issue references `TODO_VERIFY`, CLM-028);
+- prompt content leaking into the output in infilling models (SWivid/F5-TTS issue #85, "Sometimes generates output with a phrase from reference audio", closed; **O**, CLM-028);
 - 2-step decoding with guidance on the first step eroding speaker similarity (below).
 
 **Worked Example (F5 length rule and NFE, synthetic inputs, pinned rule):**
@@ -699,7 +712,7 @@ where:
 - $F_r = \lfloor 5\times24{,}000/256\rfloor = \lfloor 468.75\rfloor = 468$ frames.
 - Generated text 80 bytes, speed 1: $N_{\text{tot}} = 468 + \lfloor 468/40\times80\rfloor = 468+936 = 1404$ frames $= 14.98$ s (prompt 5 s + about 10 s new).
 - Speed 0.5: generated part $\lfloor 468/40\times80/0.5\rfloor = 1872$ frames (20 s).
-- "Yes." (4 bytes, below 10): $\rho = 0.3$, generated part $\lfloor 11.7\times4/0.3\rfloor = 156$ frames $= 1.66$ s, versus $\lfloor 11.7\times 4\rfloor = 46$ frames $= 0.49$ s without the override.
+- "Yes." (4 bytes, below 10) at `speed=1`: $\rho = 1\times0.3 = 0.3$, generated part $\lfloor 11.7\times4/0.3\rfloor = 156$ frames $= 1.66$ s, versus $\lfloor 11.7\times 4\rfloor = 46$ frames $= 0.49$ s without the override.
 - NFE: default 32 steps × 2 = 64 predictions; EPSS 7 steps × 2 = 14; Matcha MAT-4 = 4.
 
 *Result.* The duration is fixed before the first network call, by a byte ratio; a short reply is generated 3.4x longer than the proportional rule would give (**D**, CLM-017). Guidance doubles per-step work.
@@ -727,22 +740,22 @@ where:
 
 ## 05 Literature & Production Source Map
 
-**Evidence status:** paper items below were read in full text (ar5iv HTML, sections named) or at abstract level, as the registry records per claim. Venues are omitted where they were not checked (`TODO_VERIFY`, CLM-029).
+**Evidence status:** paper items below were read in full text (ar5iv HTML, sections named) or at abstract level, as the registry records per claim. Venues were checked on 2026-12-01 from the arXiv Comments field or the ACL Anthology (CLM-031); items with no venue listed are given with their arXiv date.
 
 **REFERENCE / BASELINE**
 
-- [Tacotron 2: Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions](https://arxiv.org/abs/1712.05884) — Shen et al. (arXiv Dec 2017). Reading pointer: §2.2 spectrogram prediction network (framing, location-sensitive attention, stop token). MOS table values were not parsed and are not taught (CLM-001, CLM-029).
-- [FastSpeech 2](https://arxiv.org/abs/2006.04558) — Ren et al. (arXiv Jun 2020). Reading pointers: abstract (3x training speed-up), §3 MFA durations, energy definition, pitch in the CWT domain (CLM-004). Predecessor: [FastSpeech](https://arxiv.org/abs/1905.09263) — Ren et al. (2019), length regulator with teacher durations.
+- [Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions](https://arxiv.org/abs/1712.05884) (Tacotron 2) — Shen et al., ICASSP 2018 (arXiv Dec 2017). Reading pointers: §2.2 spectrogram prediction network (framing, location-sensitive attention, stop token); Table 1 MOS, author-reported (CLM-001).
+- [FastSpeech 2](https://arxiv.org/abs/2006.04558) — Ren et al., ICLR 2021 (arXiv Jun 2020). Reading pointers: abstract (3x training speed-up), §3 MFA durations, energy definition, pitch in the CWT domain (CLM-004). Predecessor: [FastSpeech](https://arxiv.org/abs/1905.09263) — Ren et al. (2019), length regulator with teacher durations.
 - [Glow-TTS](https://arxiv.org/abs/2005.11129) — Kim et al. (arXiv May 2020). Reading pointer: monotonic alignment search (CLM-007).
-- [VITS](https://arxiv.org/abs/2106.06103) — Kim et al. (arXiv Jun 2021). Reading pointers: §2.1.2 windowed generator training, §2.2.1 MAS, §2.5.5 stochastic duration predictor (CLM-008).
+- [VITS](https://arxiv.org/abs/2106.06103) — Kim et al., ICML 2021 (arXiv Jun 2021). Reading pointers: §2.1.2 windowed generator training, §2.2.1 MAS, §2.5.5 stochastic duration predictor (CLM-008).
 - [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) — Lipman et al. (arXiv Oct 2022). Reading pointer: §4.1 Example II, conditional OT path (CLM-011).
 - [HiFi-GAN](https://arxiv.org/abs/2010.05646) — Kong et al. (arXiv Oct 2020). Only as the downstream vocoder contract here; taught in Speech Module 09 (CLM-030).
 
 **FLOW-MATCHING TTS**
 
-- [Matcha-TTS](https://arxiv.org/abs/2309.03199) — Mehta et al. (arXiv Sep 2023). Reading pointer: Table 1 (LJ Speech; RTF includes vocoding) (CLM-013).
+- [Matcha-TTS](https://arxiv.org/abs/2309.03199) — Mehta et al., ICASSP 2024 (arXiv Sep 2023). Reading pointer: Table 1 (LJ Speech; RTF includes vocoding) (CLM-013).
 - [Voicebox](https://arxiv.org/abs/2306.15687) — Le et al. (arXiv Jun 2023) and [E2 TTS](https://arxiv.org/abs/2406.18009) — Eskimez et al. (arXiv Jun 2024): masked-infilling flow matching; filler-token text padding (CLM-018).
-- [F5-TTS](https://arxiv.org/abs/2410.06885) — Chen et al. (arXiv Oct 2024). Reading pointers: §3.1 (filler tokens, duration from character ratio), Sway Sampling Eq. 7, data and feature setup; abstract RTF 0.15 (CLM-014).
+- [F5-TTS](https://arxiv.org/abs/2410.06885) — Chen et al., ACL 2025 long papers (arXiv Oct 2024). Reading pointers: §3.1 (filler tokens, duration from character ratio), Sway Sampling Eq. 7, data and feature setup; abstract RTF 0.15 (CLM-014).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-005, CLM-012, CLM-015, CLM-016, CLM-017; not an adoption survey): a logged, versioned front-end whose symbols match training; a non-autoregressive acoustic model with an inspectable length decision (explicit durations or a logged total-length rule); a flow-matching decoder whose step count, guidance, and schedule are chosen from measured latency, round-trip WER, and speaker similarity together; a length sanity check (frames per symbol) on every request.
 
@@ -754,7 +767,8 @@ where:
 - [ZipVoice](https://arxiv.org/abs/2506.13053) — Zhu et al. (Jun 2025). Flow distillation removes CFG cost; reported 3 times smaller and up to 30 times faster than a DiT baseline (CLM-020).
 - [IntMeanFlow](https://arxiv.org/abs/2510.07979) — Wang et al. (Oct 2025). 1-NFE token-to-spectrogram, 3-NFE text-to-spectrogram via integral velocity distillation (CLM-021).
 - [Guidance at Pure Noise Erodes Speaker Similarity in Few-Step Token-Conditioned Flow-Matching TTS](https://arxiv.org/abs/2611.11179) — Lee et al. (Nov 2026). 2-step decoding: WER unchanged, similarity down 1–6 points; first-step-unguided sampling recovers 84–91% (CLM-022). Changes Lesson 8.7: evaluate step cuts on similarity, not WER alone.
-- [PolyNorm](https://arxiv.org/abs/2511.03080) — Wong et al. (Nov 2025). Few-shot LLM text normalization across eight languages with WER reductions over rule-based baselines; magnitudes not read (CLM-023, CLM-029).
+- [PolyNorm](https://arxiv.org/abs/2511.03080) — Wong et al., EMNLP 2025 Industry Track (arXiv Nov 2025). Few-shot LLM text normalization across eight languages. Table 2: GPT-4o 4.17–7.88% WER vs a rule-based production baseline at 9.72–17.49%; GPT-4o-mini does not beat the baseline on Lithuanian (CLM-023). Changes Lesson 8.1: an LLM normalizer is a measured option, but the gain depends on the model.
+- [RNN Approaches to Text Normalization: A Challenge](https://arxiv.org/abs/1611.00068) — Sproat and Jaitly (arXiv Nov 2016). Abstract-level: RNN normalization errors can convey completely the wrong message; an FST-based filter mitigates them (CLM-032).
 - Search-seen but not opened, so not cited for any claim: Shallow Flow Matching (2505.12226), F5R-TTS (2504.02407), DriftTTS, a G2P benchmark for user-generated text. `TODO_VERIFY` (CLM-029).
 
 **LEGACY / INSUFFICIENT:** attention-only AR decoding with no length sanity check; raising `max_decoder_steps` as a fix; comparing models by step count rather than NFE × per-call cost; judging few-step settings on WER alone; treating a paper's framing as the repository's; front-end changes without re-validating against the checkpoint's symbol inventory.
@@ -763,9 +777,9 @@ where:
 
 - `NVIDIA/tacotron2@185cd24e046cc1304b4f8e564734d2498c6e2e6f`: `hparams.py` (22050 Hz, hop 256, `max_decoder_steps=1000`, `gate_threshold=0.5`); `model.py` `Decoder.inference` (gate break, cap warning), `Prenet.forward` (dropout `training=True`), `attention_weights_cum` (CLM-002).
 - `ming024/FastSpeech2@d4e79eb52e8b01d24703b2dfc0385544092958f3`: `model/modules.py` `VarianceAdaptor.forward`, `LengthRegulator.expand`; `model/loss.py` $\log(d+1)$ target (CLM-005).
-- `jaywalnut310/vits@2e561ba58618d021b5b8323d3765880f7e0ecfdb`: `models.py` `SynthesizerTrn.forward/infer`; `commons.py` `intersperse`; `configs/ljs_base.json`; `text/cleaners.py` `english_cleaners2` (CLM-009, CLM-024).
-- `shivammehta25/Matcha-TTS@bd4d90d93214b37f7a159cf205ae85762c2c10aa`: `matcha/models/components/flow_matching.py` `CFM.forward/solve_euler/compute_loss`; `matcha/models/matcha_tts.py` `synthesise` and MAS training (CLM-012).
-- `SWivid/F5-TTS@e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac`: `src/f5_tts/model/cfm.py` `CFM.sample/forward`; `src/f5_tts/model/utils.py` `get_epss_timesteps`; `src/f5_tts/infer/utils_infer.py` module defaults and the batch-inference length rule (function name not re-recorded: `TODO_VERIFY`, CLM-029); `src/f5_tts/configs/F5TTS_v1_Base.yaml` (CLM-015, CLM-016).
+- `jaywalnut310/vits@2e561ba58618d021b5b8323d3765880f7e0ecfdb`: `models.py` `SynthesizerTrn.forward/infer`; `train.py` generator/discriminator losses; `commons.py` `intersperse`; `configs/ljs_base.json`; `text/cleaners.py` `english_cleaners2` (CLM-009, CLM-024).
+- `shivammehta25/Matcha-TTS@bd4d90d93214b37f7a159cf205ae85762c2c10aa`: `matcha/models/components/flow_matching.py` `BASECFM.forward/solve_euler/compute_loss` (inherited by `CFM`); `matcha/models/matcha_tts.py` `synthesise` and MAS training; `matcha/utils/model.py` `generate_path`, `sequence_mask` (CLM-012).
+- `SWivid/F5-TTS@e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac`: `src/f5_tts/model/cfm.py` `CFM.sample/forward`; `src/f5_tts/model/utils.py` `get_epss_timesteps`; `src/f5_tts/infer/utils_infer.py` module defaults and the length rule in `infer_batch_process` → `_infer_basic` (CLM-016); `src/f5_tts/configs/F5TTS_v1_Base.yaml` (CLM-015, CLM-016).
 - Scope: these are reference implementations at one commit, not definitions of the methods. Forks and later releases may change defaults.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -881,6 +895,13 @@ assert vits(1.0) == [10, 4, 2, 21] and sum(vits(1.0)) == 37
 assert vits(1.2) == [12, 4, 2, 25] and sum(vits(1.2)) == 43
 assert vits(0.8) == [8, 3, 2, 17] and sum(vits(0.8)) == 30
 assert int(sum(math.ceil(x) * 1.2 for x in w)) == 44
+def matcha_path(w_ceil):  # Matcha generate_path: arange(t) < cumsum, then y_mask from truncated total
+    T = int(sum(w_ceil)); cum = [sum(w_ceil[:k + 1]) for k in range(len(w_ceil))]
+    covered = [sum(1 for f in range(T) if f < c) for c in cum]
+    return [b - a for a, b in zip([0] + covered[:-1], covered)]
+wc = [math.ceil(x) * 1.2 for x in w]
+assert [math.ceil(round(c, 9)) for c in [12, 16.8, 19.2, 44.4]] == [12, 17, 20, 45]
+assert matcha_path(wc) == [12, 5, 3, 24] and sum(matcha_path(wc)) == 44
 assert 8 * 8 * 2 * 2 == 256 and 8192 // 256 == 32
 assert math.isclose(8192 / 22050, 0.3715, abs_tol=1e-4)
 
@@ -923,14 +944,19 @@ print("all module 08 arithmetic checks passed")
 A voice product migrates its default voice from a Tacotron 2 + vocoder stack to an F5-TTS deployment, keeping the old stack as a fallback for long articles. After release: one-word confirmations ("Yes.", "OK") take 1.5–2 s and sound drawn out; Chinese answers under the English brand-voice prompt sound rushed; some long article paragraphs end mid-sentence; round-trip WER on the standard English test set is unchanged, so the release dashboard is green.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** the F5 length rule's short-text override (`local_speed = speed * 0.3` under 10 bytes); byte-ratio mis-sizing across scripts; a wrong prompt transcript; the fallback stack's `max_decoder_steps` cap (11.61 s); a front-end change; vocoder mismatch; sampler settings changed in the migration (NFE, CFG, sway).
+1. **Form Competing Hypotheses:** the F5 length rule's short-text slowdown (`local_speed = speed * 0.3` under 10 bytes); byte-ratio mis-sizing across scripts; a wrong prompt transcript; the fallback stack's `max_decoder_steps` cap (11.61 s); a front-end change; vocoder mismatch; sampler settings changed in the migration (NFE, CFG, sway).
 2. **Identify Missing Evidence:** per-request `duration`, $F_r$, $B_r$, $B_g$, `local_speed`; which stack served each request; output frames vs cap; normalized text and phoneme strings; NFE, `cfg_strength`, schedule; per-language and per-length slices of WER and syllables per second.
 3. **Design Discriminating Measurements:** replay the failing requests with `fix_duration` set from a reference speaking rate; replay bilingual answers with a same-language prompt; replay long paragraphs split into sentences on the fallback stack; hold sampler settings fixed while varying only the length input.
 4. **Rank Explanations:** short-reply stretching that disappears with `fix_duration` implicates the length rule, not the network; rushed Chinese that disappears with a Chinese prompt implicates the byte ratio; outputs of exactly 1000 frames implicate the cap. Aggregate WER cannot discriminate any of them.
 5. **Intervene:** replace the byte-ratio rule with a language-aware rate estimate or a small duration predictor; remove or bound the short-text override; route by script to matching prompts; split long text before the AR fallback and alarm on cap hits.
 6. **Remeasure:** per-slice speaking rate, trailing silence, cap-hit rate, round-trip WER, and speaker similarity, before and after, with paired sentences.
 
-Issue-tracker reports matching these symptoms exist for the pinned repositories (tacotron2 cap warnings, F5-TTS short-text speed, prompt leakage); their numbers and titles are `TODO_VERIFY` (CLM-028). The mechanisms above are verified in code (CLM-002, CLM-016).
+Public issue reports match these symptoms (read 2026-12-01; **O**, CLM-028). The mechanisms themselves are verified in code (CLM-002, CLM-016).
+- NVIDIA/tacotron2 #418 (open): "Reached max decoder steps" during inference although the alignments look good.
+- NVIDIA/tacotron2 #575 (open): the same warning and a noisy tail after a user swapped a speech encoder into Tacotron 2. This is a modified model, not plain text input.
+- SWivid/F5-TTS #1331 (closed): "speed argument is silently overridden to 0.3 for any gen_text under 10 bytes". The issue cites v1.1.22 (`84e5a41`). At the pinned `e37d184` the code multiplies instead (`local_speed = speed * 0.3`), so a caller's `speed` still has an effect but short text is always slowed further.
+- SWivid/F5-TTS #85 (closed): output sometimes contains a phrase from the reference audio.
+- Front-end failures appear in other trackers: jaywalnut310/vits #85 (open) on mispronounced words, Matcha-TTS #162 (open) on replacing eSpeak processing, and Matcha-TTS #175 (open) on an eSpeak wrapper that creates a temp folder per call until file descriptors run out.
 
 ### LAYER 3: MASTERY / ASSESSMENT LAYER
 

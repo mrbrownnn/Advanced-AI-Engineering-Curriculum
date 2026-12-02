@@ -94,7 +94,7 @@ mechanisms:
     evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-012"]
     derived_from: ["MECH-03"]
   - id: "MECH-05"
-    description: "VITS couples a conditional VAE, a flow prior, a stochastic duration predictor and a HiFi-GAN-style decoder trained adversarially on short windows; inference knobs control length (length_scale, noise_scale_w) and latent variation (noise_scale)."
+    description: "VITS couples a conditional VAE, a flow prior, a stochastic duration predictor and a HiFi-GAN-style decoder trained adversarially on short windows; training sums loss_gen + loss_fm + loss_mel (x c_mel 45) + loss_dur + loss_kl (x c_kl 1.0) in one generator objective, with the default stochastic duration predictor trained by negative log-likelihood of the MAS durations; inference knobs control length (length_scale, noise_scale_w) and latent variation (noise_scale)."
     evidence_ids: ["CLM-008", "CLM-009", "CLM-030"]
     derived_from: ["MECH-04"]
   - id: "MECH-06"
@@ -120,7 +120,7 @@ mathematical_models:
     evidence_ids: ["CLM-005", "CLM-006"]
     derived_from: ["MECH-03"]
   - id: "MATH-04"
-    description: "MAS recurrence Q[i,j] = max(Q[i-1,j-1], Q[i,j-1]) + log N(z_j; mu_i, sigma_i) with backtracking; VITS n_k = ceil(exp(l_k) s) versus Matcha ceil(exp(l_k)) s; hop = product of upsampling rates; 8192-sample windows are 32 frames."
+    description: "MAS recurrence Q[i,j] = max(Q[i-1,j-1], Q[i,j-1]) + log N(z_j; mu_i, sigma_i) with backtracking; VITS n_k = ceil(exp(l_k) s) versus Matcha ceil(exp(l_k)) s, whose fractional values generate_path discretizes cumulatively (symbol k gets ceil(c_k) - ceil(c_{k-1}) frames for cumulative sum c) before the truncated total y_lengths masks the tail; hop = product of upsampling rates; 8192-sample windows are 32 frames."
     evidence_ids: ["CLM-007", "CLM-009", "CLM-010", "CLM-012"]
     derived_from: ["MECH-04", "MECH-05"]
   - id: "MATH-05"
@@ -153,11 +153,11 @@ implementation_mechanisms:
 failure_modes:
   - id: "FAIL-01"
     description: "Front-end errors (normalization, G2P, transliteration, eSpeak version drift, punctuation policy) are deterministic and cannot be repaired by the acoustic model."
-    evidence_ids: ["CLM-024", "CLM-027"]
+    evidence_ids: ["CLM-024", "CLM-027", "CLM-032"]
     derived_from: ["MECH-01"]
   - id: "FAIL-02"
     description: "Attention AR decoders skip, repeat, or never stop; outputs are truncated at the cap (11.61 s in the pinned repository) or babble to it; inference dropout breaks reproducibility."
-    evidence_ids: ["CLM-002", "CLM-003", "CLM-026"]
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-026", "CLM-028"]
     derived_from: ["MECH-02", "MATH-02"]
   - id: "FAIL-03"
     description: "Duration rounding drops phonemes and makes speed control nonlinear; a control flag may be silently ignored (phoneme-level energy)."
@@ -168,7 +168,7 @@ failure_modes:
     evidence_ids: ["CLM-013", "CLM-022", "CLM-025"]
     derived_from: ["MECH-06", "MATH-05"]
   - id: "FAIL-05"
-    description: "A total-length rule outside the network mis-sizes short replies (0.3x speed under 10 bytes) and cross-script prompt/target pairs (byte ratios), and depends on a correct prompt transcript."
+    description: "A total-length rule outside the network mis-sizes short replies (local_speed = speed x 0.3 under 10 bytes at the pin) and cross-script prompt/target pairs (byte ratios), and depends on a correct prompt transcript."
     evidence_ids: ["CLM-016", "CLM-017", "CLM-028"]
     derived_from: ["MECH-07", "MATH-06"]
 
@@ -188,19 +188,19 @@ research_connections:
     evidence_ids: ["CLM-019", "CLM-020", "CLM-021", "CLM-022"]
     derived_from: ["MECH-07"]
   - id: "RESEARCH-02"
-    description: "LLM-based text normalization (PolyNorm) as an alternative to rule-based front-ends; magnitudes unverified."
-    evidence_ids: ["CLM-023", "CLM-029"]
+    description: "LLM-based text normalization (PolyNorm, EMNLP 2025 Industry) as an alternative to rule-based front-ends: author-reported GPT-4o WER 4.17-7.88% vs a 9.72-17.49% rule-based production baseline on eight languages, while GPT-4o-mini does not beat the baseline on Lithuanian; neural normalizer errors can convey completely the wrong message (Sproat and Jaitly)."
+    evidence_ids: ["CLM-023", "CLM-031", "CLM-032"]
     derived_from: ["MECH-01"]
 
 todo_verify:
   - id: "TODO-01"
-    description: "Reopen issue-tracker references, venues, PolyNorm magnitudes, VITS loss composition, Matcha fractional-duration path, F5 batch-inference function name, and search-seen frontier papers."
-    evidence_ids: ["CLM-028", "CLM-029"]
-    derived_from: ["RESEARCH-02", "FAIL-05"]
+    description: "Open the search-seen 2025-2026 papers (Shallow Flow Matching 2505.12226, F5R-TTS 2504.02407, DriftTTS, a user-generated-text G2P benchmark) before citing any of them; nothing in the module depends on them."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["RESEARCH-01", "RESEARCH-02"]
 
 candidate_capabilities:
   - { capability: "Audit a TTS front-end against a checkpoint's symbol contract and separate deterministic from acoustic errors.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-03", "FAIL-01"] }
   - { capability: "Predict and detect length failures of attention decoders from the stop rule and cap.", mapped_mechanisms: ["MECH-02", "MATH-02", "IMPL-01", "FAIL-02"] }
   - { capability: "Compute exact frame counts and control behavior for duration and MAS-trained models from code.", mapped_mechanisms: ["MECH-03", "MECH-04", "MECH-05", "MATH-03", "MATH-04", "IMPL-02", "IMPL-03", "FAIL-03"] }
   - { capability: "Derive flow-matching training and sampling, account NFE under guidance, and select few-step settings on WER and similarity.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-05", "MATH-06", "IMPL-04", "FAIL-04", "PROD-02", "RESEARCH-01"] }
-  - { capability: "Diagnose total-length-rule regressions and instrument length decisions in production.", mapped_mechanisms: ["FAIL-05", "PROD-01", "TODO-01"] }
+  - { capability: "Diagnose total-length-rule regressions and instrument length decisions in production.", mapped_mechanisms: ["IMPL-04", "FAIL-05", "PROD-01"] }
