@@ -1,7 +1,7 @@
 module: 13-voice-agent-systems
 registry_version: 1.0.0
 research_cutoff: '2026-11-29'
-change_reason: New module split from speech-ai/06-voice-agent-systems (audited 2026-11-28); dossier sources re-checked 2026-11-30 including Moshi HTML sections, FDB-v3 metric definitions, Stivers abstract via Crossref, and pinned pipecat/livekit/silero/moshi source. Arithmetic checked in Python.
+change_reason: New module split from speech-ai/06-voice-agent-systems (audited 2026-11-28); dossier sources re-checked 2026-11-30 including Moshi HTML sections, FDB-v3 metric definitions, Stivers abstract via Crossref, and pinned pipecat/livekit/silero/moshi source. Arithmetic checked in Python. 2026-12-01 review resolved Stivers PMC full text (CLM-006), OpenAI Realtime and Gemini Live turn-detection docs (CLM-031, CLM-032), and Moshi RingKVCache sliding window (CLM-033) from CLM-030.
 claims:
 - id: CLM-001
   claim: Moshi models the user's and its own audio as parallel streams with no explicit speaker-turn boundaries, predicts time-aligned text tokens of its own speech as a prefix to its audio tokens (Inner Monologue), and while silent decodes its audio stream to near silence with PAD tokens in its text stream; at inference the user's stream is taken from real audio rather than sampled.
@@ -134,7 +134,8 @@ claims:
     section: Sec 1 Introduction
     accessed_at: '2026-11-30'
   limitations:
-  - 'Secondary citation: neither Stivers et al. full text nor Cetin and Shriberg was read; quote as ''as cited in Moshi''.'
+  - 'Secondary citation: Cetin and Shriberg was not read; quote as ''as cited in Moshi''.'
+  - Stivers et al. report a full-dataset mean response offset of +208 ms (CLM-006), not 230 ms; where Moshi's 230 ms comes from was not traced, so attribute it to Moshi's citation only.
   applicability: Human reference values for turn gaps and overlap.
   curriculum_usage:
     lessons:
@@ -144,7 +145,7 @@ claims:
     assessments:
     - Mastery-13
 - id: CLM-006
-  claim: Stivers et al. (2009) report, across 10 languages, a general avoidance of overlapping talk and a minimization of silence between turns, with differences across languages in the average gap between turns within a range of 250 ms from the cross-language mean.
+  claim: Stivers et al. (2009) report, across 10 languages, a general avoidance of overlapping talk and a minimization of silence between turns, with differences across languages in the average gap between turns within a range of 250 ms from the cross-language mean; the full-dataset mean response offset is +208 ms, the median +100 ms and the mode 0 ms, with Japanese fastest (+7 ms) and Danish slowest (+469 ms).
   provenance: VERIFIED_FACT
   domain: turn_taking
   concepts:
@@ -160,9 +161,18 @@ claims:
     url: https://doi.org/10.1073/pnas.0903616106
     section: Abstract (PNAS 106(26):10587-10592)
     accessed_at: '2026-11-30'
+  - source_type: paper
+    tier: 1
+    title: Universals and cultural variation in turn-taking in conversation (PMC full text)
+    authors: Tanya Stivers, N. J. Enfield, Penelope Brown, et al.
+    year: '2009'
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC2705608/
+    section: Results, Distribution of Turn Transitions
+    accessed_at: '2026-12-01'
   limitations:
-  - Abstract only (read via Crossref metadata 2026-11-30); 250 ms is the spread of language averages, not the average gap itself.
-  applicability: Reconciling 230 ms (as cited by Moshi) with the abstract's 250 ms.
+  - 250 ms is the approximate spread of language means around the cross-language mean, not the average gap itself; Danish (+469 ms) lies 261 ms above the +208 ms mean.
+  - Full text read through a summarizing fetch; per-language means other than Japanese and Danish (Fig. 2 / supplementary table) were not read (CLM-030).
+  applicability: Human reference for turn gaps; reconciling Stivers' +208 ms mean with 230 ms as cited by Moshi and with the abstract's 250 ms spread.
   curriculum_usage:
     lessons:
     - '13.1'
@@ -271,7 +281,7 @@ claims:
     accessed_at: '2026-11-30'
   limitations:
   - Static inspection only; nothing executed.
-  - Window behavior beyond context=3000 was not traced.
+  - Window behavior beyond context=3000 is traced in CLM-033.
   applicability: Source trace of a full-duplex speech LM.
   curriculum_usage:
     lessons:
@@ -840,7 +850,7 @@ claims:
   - Config values from CLM-010.
   derivation: 1000/12.5=80; 12.5*8=100; 100*11=1100; 17*12.5=212.5; 3000/12.5=240; 80+80=160; 80+160=240.
   limitations:
-  - The 160 ms sum combines two paper statements (CLM-004); the context span is from config, behavior at the window edge untraced.
+  - The 160 ms sum combines two paper statements (CLM-004); the context span is from config, and behavior at the window edge is a sliding window (CLM-033).
   applicability: Token and latency budgets for full-duplex models.
   curriculum_usage:
     lessons:
@@ -895,7 +905,7 @@ claims:
     assessments:
     - Incident-13.1
 - id: CLM-030
-  claim: 'TODO_VERIFY: not read from primary sources in this revision: the Stivers et al. (2009) full text (cross-language mean and per-language gaps); hosted realtime API turn-detection parameters and defaults (OpenAI Realtime, Gemini Live); and how Moshi''s inference handles conversations longer than the 3000-step context (the paper''s conclusion mentions 5 minutes).'
+  claim: 'TODO_VERIFY: not read from primary sources in this revision: the Stivers et al. (2009) per-language mean gaps other than Japanese and Danish (Fig. 2 / supplementary table); numeric defaults for OpenAI Realtime server_vad threshold, prefix_padding_ms and silence_duration_ms, and any idle timeout (the VAD guide shows example values only; the API reference was not checked).'
   provenance: TODO_VERIFY
   domain: research_backlog
   concepts:
@@ -909,6 +919,98 @@ claims:
   curriculum_usage:
     lessons:
     - '13.1'
-    - '13.6'
+    - '13.2'
     labs: []
     assessments: []
+- id: CLM-031
+  claim: The OpenAI Realtime VAD guide documents turn_detection type server_vad with threshold (0 to 1), prefix_padding_ms (audio kept before detected speech), silence_duration_ms (silence that ends speech), create_response and interrupt_response, and type semantic_vad with an eagerness setting (low, medium, high, auto) whose default is auto, equivalent to medium; the server_vad values shown on the page (0.5, 300 ms, 500 ms) are an example configuration, not documented defaults.
+  provenance: VERIFIED_FACT
+  domain: end_of_turn
+  concepts:
+  - endpointing
+  - learned_eot
+  - hosted_realtime_api
+  confidence: medium
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: official_docs
+    tier: 2
+    title: OpenAI API docs, Realtime voice activity detection guide
+    url: https://developers.openai.com/api/docs/guides/realtime-vad
+    accessed_at: '2026-12-01'
+  limitations:
+  - Read through a summarizing fetch; paraphrase as 'the docs state', do not quote.
+  - Hosted service; parameters and defaults can change without a version pin. The API reference (session.update) was not checked for numeric defaults (CLM-030).
+  applicability: Configuring and measuring hosted end-of-turn detection.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    labs:
+    - LAB-B
+    assessments: []
+- id: CLM-032
+  claim: The Gemini Live API reference states that automatic activity detection is enabled unless disabled, that startOfSpeechSensitivity and endOfSpeechSensitivity default to START_SENSITIVITY_HIGH and END_SENSITIVITY_HIGH, that start of activity interrupts the model by default, and that prefixPaddingMs and silenceDurationMs exist without documented default values.
+  provenance: VERIFIED_FACT
+  domain: end_of_turn
+  concepts:
+  - endpointing
+  - barge_in
+  - hosted_realtime_api
+  confidence: medium
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: official_docs
+    tier: 2
+    title: Gemini API reference, Live API (automaticActivityDetection)
+    url: https://aistudio.google.com/api-reference/live
+    accessed_at: '2026-12-01'
+  limitations:
+  - Read through a summarizing fetch; paraphrase as 'the docs state', do not quote.
+  - Hosted service; defaults and model-dependent behavior can change without a version pin.
+  applicability: Configuring and measuring hosted end-of-turn detection and interruption.
+  curriculum_usage:
+    lessons:
+    - '13.2'
+    labs:
+    - LAB-B
+    assessments: []
+- id: CLM-033
+  claim: At kyutai-labs/moshi e6a55d2722a65870ef52a6c9f6ecfc0e90f38362, StreamingMultiheadAttention._init_streaming_state builds a RingKVCache with capacity = self.context, RingKVCache.complete writes at index modulo capacity, and the attention mask also requires delta < context, so the temporal transformer attends over a sliding window of the last 3000 steps (240 s); server.py handle_chat resets streaming state only at connection start. The paper's Table 1 lists the context as 3000 steps, e.g. 4 min.
+  provenance: VERIFIED_FACT
+  domain: runtime_implementation
+  concepts:
+  - full_duplex
+  confidence: medium
+  currentness_status: CURRENT SNAPSHOT
+  evidence:
+  - source_type: source_code
+    tier: 1
+    title: Moshi streaming attention KV cache
+    repository: https://github.com/kyutai-labs/moshi
+    commit: e6a55d2722a65870ef52a6c9f6ecfc0e90f38362
+    verification_date: '2026-12-01'
+    file: moshi/moshi/modules/transformer.py; moshi/moshi/server.py
+    symbol: StreamingMultiheadAttention._init_streaming_state; RingKVCache.complete; handle_chat
+    entry_point: LMGen.step
+    execution_path: LMGen.step -> temporal transformer -> StreamingMultiheadAttention -> RingKVCache.complete (write at index % capacity)
+    url: https://github.com/kyutai-labs/moshi/blob/e6a55d2722a65870ef52a6c9f6ecfc0e90f38362/moshi/moshi/modules/transformer.py
+    accessed_at: '2026-12-01'
+  - source_type: paper
+    tier: 1
+    title: 'Moshi: a speech-text foundation model for real-time dialogue'
+    authors: Alexandre Défossez, Laurent Mazaré, Manu Orsini, Amélie Royer, Patrick Pérez, Hervé Jégou, Edouard Grave, Neil Zeghidour
+    year: '2024'
+    url: https://arxiv.org/abs/2410.00037
+    section: Table 1 (context row)
+    accessed_at: '2026-12-01'
+  limitations:
+  - Static reading of code excerpts; nothing executed, so the quality effect of the window edge is not measured.
+  - The paper's other statements about minutes-long context (pretraining sequence length, conclusion) were not reconciled with the 240 s inference window here.
+  applicability: Session-length policy and long-call testing for full-duplex deployments.
+  curriculum_usage:
+    lessons:
+    - '13.6'
+    labs:
+    - LAB-E
+    assessments:
+    - Production-Source-Trace

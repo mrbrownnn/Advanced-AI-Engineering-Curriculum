@@ -71,12 +71,12 @@ concept_dependencies:
 
 mechanisms:
   - id: "MECH-01"
-    description: "A cascaded voice turn is a serial critical path after end of speech: end-of-turn decision, ASR finalization, LLM first token, first speakable chunk, TTS first audio, network, and playout; tool calls insert a call/execute/second-pass round trip."
-    evidence_ids: ["CLM-015", "CLM-022"]
+    description: "A cascaded voice turn is a serial critical path after end of speech: end-of-turn decision, ASR finalization, LLM first token, first speakable chunk, TTS first audio, network, and playout; tool calls insert a call/execute/second-pass round trip; the human reference is a skewed gap distribution (Stivers: mean +208 ms, median +100 ms, mode 0 ms; 230 ms as cited by Moshi)."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-015", "CLM-022"]
     derived_from: []
   - id: "MECH-02"
-    description: "Endpointing stacks VAD window probabilities, debounce/hysteresis state machines, and a silence or learned end-of-turn decision; each layer adds wait and reshapes the measured pause distribution."
-    evidence_ids: ["CLM-011", "CLM-012", "CLM-014", "CLM-017", "CLM-018"]
+    description: "Endpointing stacks VAD window probabilities, debounce/hysteresis state machines, and a silence or learned end-of-turn decision; each layer adds wait and reshapes the measured pause distribution; hosted realtime APIs expose the same layers as parameters without documented numeric silence defaults."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-014", "CLM-017", "CLM-018", "CLM-031", "CLM-032"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
     description: "Speculative response start runs the LLM on an eager end-of-turn guess and a gate holds its output until the turn is confirmed (release) or withdrawn (discard); side-effecting tools cannot be held and must wait for a confirmed turn."
@@ -121,7 +121,7 @@ mathematical_models:
     evidence_ids: ["CLM-025"]
     derived_from: ["MECH-04"]
   - id: "MATH-06"
-    description: "Acoustic delay Eq. 4; frame period 1000/r, tokens r*Q, bitrate r*Q*log2(N_A); 80 ms + tau_a*80 ms theoretical latency; 3000-step context = 240 s."
+    description: "Acoustic delay Eq. 4; frame period 1000/r, tokens r*Q, bitrate r*Q*log2(N_A); 80 ms + tau_a*80 ms theoretical latency; 3000-step context = 240 s sliding window."
     evidence_ids: ["CLM-003", "CLM-004", "CLM-027"]
     derived_from: ["MECH-06"]
   - id: "MATH-07"
@@ -143,8 +143,8 @@ implementation_mechanisms:
     evidence_ids: ["CLM-014"]
     derived_from: ["MECH-02", "MECH-03", "MECH-04"]
   - id: "IMPL-04"
-    description: "Moshi at the pinned commit: 24 kHz / 12.5 Hz constants, 16 audio codebooks across two streams with per-codebook delays, depth transformer for 8 codebooks, LMGen.step returning None while delayed tokens are pending."
-    evidence_ids: ["CLM-010"]
+    description: "Moshi at the pinned commit: 24 kHz / 12.5 Hz constants, 16 audio codebooks across two streams with per-codebook delays, depth transformer for 8 codebooks, LMGen.step returning None while delayed tokens are pending; RingKVCache with capacity = context makes temporal attention a 3000-step sliding window with no mid-session reset."
+    evidence_ids: ["CLM-010", "CLM-033"]
     derived_from: ["MECH-06"]
 
 failure_modes:
@@ -199,9 +199,9 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "Read the Stivers et al. full text, hosted realtime API turn-detection docs, and Moshi long-context inference before relying on them."
-    evidence_ids: ["CLM-005", "CLM-006", "CLM-030"]
-    derived_from: ["MECH-01", "MECH-06"]
+    description: "Read the Stivers et al. per-language means beyond Japanese and Danish, and any numeric OpenAI Realtime server_vad defaults, before relying on them."
+    evidence_ids: ["CLM-006", "CLM-030", "CLM-031"]
+    derived_from: ["MECH-01", "MECH-02"]
 
 candidate_capabilities:
   - { capability: "Attribute voice-turn latency to the critical path and separate first-response from task-completion latency.", mapped_mechanisms: ["MECH-01", "MATH-01", "PROD-01", "FAIL-06"] }

@@ -28,8 +28,8 @@ This module covers one knowledge type: **the control loop of a conversational vo
 
 **Research cutoff:** 2026-11-29 for papers; pinned repositories were read 2026-11-30.
 - Rebuilt on 2026-11-30 from the audited satellite README (speech-ai/06-voice-agent-systems, 2026-11-28) and a verified source dossier.
-- Re-read for this revision: Moshi arXiv HTML (Sec 3.3.1, 3.4.2, 3.4.4, 4.4, 5.3, 6); Full-Duplex-Bench-v3 HTML (Sec 3–6, Limitations); the end-of-turn ablation (Sharon et al., 2026) Table 2; the Stivers et al. (2009) abstract via Crossref; and pinned source in `silero-vad`, `moshi`, `pipecat`, and `livekit/agents`.
-- Items not confirmed are marked TODO_VERIFY in text and registry (Stivers full text; hosted realtime API parameters).
+- Re-read for this revision: Moshi arXiv HTML (Sec 3.3.1, 3.4.2, 3.4.4, 4.4, 5.3, 6); Full-Duplex-Bench-v3 HTML (Sec 3–6, Limitations); the end-of-turn ablation (Sharon et al., 2026) Table 2; the Stivers et al. (2009) abstract via Crossref and its PMC full text (2026-12-01); the OpenAI Realtime VAD guide and Gemini Live API reference (2026-12-01); and pinned source in `silero-vad`, `moshi` (incl. `modules/transformer.py`), `pipecat`, and `livekit/agents`.
+- Items not confirmed are marked TODO_VERIFY in text and registry (Stivers per-language values beyond the extremes; OpenAI `server_vad` numeric defaults).
 
 **Module Orientation**
 
@@ -159,9 +159,10 @@ where:
 
 The endpointer usually dominates because it must wait for silence to be confident the user is done. Model latency is the next lever: a smaller TTFT and a shorter first chunk both remove time. Tool calls add a round trip inside the turn (Lesson 13.5).
 
-What is "fast enough"? The Moshi paper states a 230 ms average gap in natural conversation measured over 10 languages, citing Stivers et al. (2009) (**O**, CLM-005). The Stivers abstract itself says something different and compatible: all 10 languages avoid overlap and minimize silence, and the languages' *average gaps* differ "within a range of 250 ms from the cross-language mean" (**O**, CLM-006).
-- So 230 ms is a cross-language *average gap* (as cited by Moshi), and 250 ms is the *spread of language averages around that mean*. They are not competing values for the same quantity; the old satellite README juxtaposed them without saying so.
-- TODO_VERIFY: the cross-language mean and per-language values were not read from the Stivers full text (CLM-030). Quote 230 ms only as "as cited in Moshi."
+What is "fast enough"? The Moshi paper states a 230 ms average gap in natural conversation measured over 10 languages, citing Stivers et al. (2009) (**O**, CLM-005). Stivers et al. themselves report a mean response offset of +208 ms over the full dataset, a median of +100 ms and a mode of 0 ms; the language means lie roughly within 250 ms either side of the cross-language mean (the abstract's wording), from Japanese (+7 ms, fastest, 201 ms below) to Danish (+469 ms, slowest, 261 ms above) (**O**, CLM-006).
+- So the primary-source cross-language mean gap is +208 ms; 230 ms is the figure Moshi gives when citing the same paper, and we quote it only as "as cited in Moshi." The 250 ms is the *spread of language means around the cross-language mean*, not a gap value; the old satellite README juxtaposed them without saying so.
+- The distribution is skewed: the mode (0 ms) and median (+100 ms) sit well below the mean, so "the human gap" depends on which statistic you quote. Compare your own turn-latency percentiles with the human distribution, not with a single number.
+- TODO_VERIFY (CLM-030): the per-language means other than the extremes (Stivers Fig. 2 / supplementary table) were not read.
 
 **Worked Example (hand budget, illustrative numbers):**
 *Input.* Silence-timeout endpointer of 500 ms; ASR finalization 100 ms; LLM TTFT 350 ms; first speakable chunk of 8 tokens at 40 tokens/s; TTS TTFA 150 ms; final uplink plus first downlink $2\times40$ ms; client playout buffer 60 ms.
@@ -176,7 +177,7 @@ What is "fast enough"? The Moshi paper states a 230 ms average gap in natural co
 
 *Result.* Two control changes remove 350 ms without touching any model. A faster LLM would have to cut TTFT by the same 350 ms to match.
 
-*Interpretation and limits.* Even 1,090 ms is about $1090/230 = 4.7$ times the 230 ms reference. Treat the human figure as a reference point, not a product target; a shorter endpoint raises cut-off risk (Lesson 13.2). For scale, Full-Duplex-Bench-v3 reports a Whisper→GPT-4o→TTS cascade at 10.12 s mean task-completion latency, of which 8.78 s is first-word latency, on tool-use turns with zero-latency mock APIs (**O**, CLM-016) — author-reported, cloud-measured, and a different latency definition from $L_{\text{turn}}$.
+*Interpretation and limits.* Even 1,090 ms is about $1090/208 = 5.2$ times Stivers' +208 ms mean (and $1090/230 = 4.7$ times the 230 ms figure as cited in Moshi), and about 11 times the +100 ms median. Treat the human figure as a reference point, not a product target; a shorter endpoint raises cut-off risk (Lesson 13.2). For scale, Full-Duplex-Bench-v3 reports a Whisper→GPT-4o→TTS cascade at 10.12 s mean task-completion latency, of which 8.78 s is first-word latency, on tool-use turns with zero-latency mock APIs (**O**, CLM-016) — author-reported, cloud-measured, and a different latency definition from $L_{\text{turn}}$.
 
 **Knowledge Check:** The cascade above runs 8 tokens of a sentence before TTS starts. Which term changes if TTS starts on the first clause, and why does that not change $t_{\text{ttft}}$?
 
@@ -291,6 +292,11 @@ where:
 - LiveKit dynamic endpointing from $d_0=0.5$ s with three 1.2 s pauses: $0.57$, $0.633$, $0.6897$ s. A 4.0 s pause exceeds $d_{\max}=3.0$ s and is ignored (**D**, CLM-023).
 
 *Interpretation and limits.* The effective end-of-turn wait is the VAD stop debounce plus the endpointer delay plus any ASR finalization; a "0.5 s" setting is never the whole $t_{\text{eot}}$. Defaults are framework choices at one commit, not recommendations.
+
+*Hosted realtime APIs expose the same layers as parameters, with fewer documented numbers* (docs read 2026-12-01 through a summarizing fetch; wording paraphrased, not quoted):
+- OpenAI Realtime: the VAD guide documents `server_vad` with `threshold` (0 to 1), `prefix_padding_ms` (audio kept before detected speech) and `silence_duration_ms` (silence that ends speech), plus `create_response` and `interrupt_response`. The values on that page (0.5, 300 ms, 500 ms) appear in an example configuration; the docs state no defaults for them. `semantic_vad` replaces the silence timeout with a learned end-of-turn judgment controlled by `eagerness` (low / medium / high / auto); the docs state that `auto` is the default and equals `medium` (**O**, CLM-031).
+- Gemini Live: the API reference states that automatic activity detection is on unless disabled, that start- and end-of-speech sensitivity both default to HIGH, and that start of activity interrupts the model by default; `prefixPaddingMs` and `silenceDurationMs` exist but no default values are documented (**O**, CLM-032).
+- Consequence: you cannot compute $t_{\text{eot}}$ for a hosted endpoint from its docs. Set the parameters explicitly, then measure end-of-speech to first audio played on your own clock, exactly as for a self-hosted stack.
 
 **Knowledge Check:** Why does Silero's 100 ms `min_silence_duration_ms` not decide end of turn, and what would happen to your measured pause distribution if you raised it to 300 ms?
 
@@ -624,7 +630,10 @@ At step $s$ the model therefore holds the semantic token of frame $s$ and the ac
 
 *Result.* A low frame rate makes two-stream modeling affordable and sets an 80 ms reaction granularity.
 
-*Interpretation and limits.* The 240 s figure is a derivation from the config (**D**, CLM-027); behavior beyond the window was not traced. The paper's conclusion mentions conversations "across 5 minutes"; how that is handled is TODO_VERIFY against the inference code (CLM-030).
+*Interpretation and limits.* The 240 s figure is a derivation from the config (**D**, CLM-027), consistent with the paper's Table 1, which lists the context as 3000 steps, e.g. 4 min. What happens past it is set by the inference code at the pinned commit (**O**, CLM-033):
+- `moshi/moshi/modules/transformer.py`: `StreamingMultiheadAttention._init_streaming_state` allocates a `RingKVCache` with `capacity = self.context`; `RingKVCache.complete` writes at `index % capacity`, overwriting the oldest keys and values, and the attention mask also requires `delta < self.context`. The temporal transformer is therefore a sliding window over the last 3000 steps (240 s).
+- `moshi/moshi/server.py` (`handle_chat`): streaming state is reset only at connection start; there is no mid-session reset, summary, or error.
+- Consequence: after about 4 minutes the model silently stops attending to the start of the conversation (names, booking details given early). A cascade carries that state in text history; a full-duplex deployment needs its own session-length policy, and a long-call test belongs in LAB-E.
 
 **Knowledge Check:** A regulated support line must log a text record of everything the agent said and block certain phrases before they are spoken. Which design satisfies this more simply, and what would Moshi's Inner Monologue text stream give you toward it?
 
@@ -698,7 +707,7 @@ A cascade can put a guardrail on the ASR transcript and on the LLM output text b
 **REFERENCE / BASELINE**
 
 - [Moshi: a speech-text foundation model for real-time dialogue](https://arxiv.org/abs/2410.00037) — Défossez et al. (2024). Reading pointers: Sec 3.3.1 (Mimi frame rate, Q, bitrate), Sec 3.4.2 Eq. 4 (acoustic delay), Sec 3.4.3–3.4.4 (multi-stream, Inner Monologue, inference), Sec 4.4 (fine-tuning augmentation incl. echo), Sec 5.3 (delay ablation: 80 / 160 / 240 ms), Sec 6 (safety).
-- [Universals and cultural variation in turn-taking in conversation](https://doi.org/10.1073/pnas.0903616106) — Stivers et al. (PNAS 106(26), 2009). Abstract only (CLM-006); full text TODO_VERIFY (CLM-030).
+- [Universals and cultural variation in turn-taking in conversation](https://doi.org/10.1073/pnas.0903616106) — Stivers et al. (PNAS 106(26), 2009). Read the Results, "Distribution of Turn Transitions" ([PMC full text](https://pmc.ncbi.nlm.nih.gov/articles/PMC2705608/)): mean +208 ms, median +100 ms, mode 0 ms, Japanese +7 ms to Danish +469 ms (CLM-006); other per-language means TODO_VERIFY (CLM-030).
 - [Voice Activity Projection](https://arxiv.org/abs/2205.09812) — Ekstedt and Skantze (2022). Self-supervised turn-shift and backchannel prediction; abstract-level.
 - [Silero VAD](https://github.com/snakers4/silero-vad) — window size, threshold hysteresis, minimum durations (source trace below).
 
@@ -708,6 +717,7 @@ A cascade can put a guardrail on the ASR transcript and on the LLM output text b
 
 - Full-duplex speech LMs (Moshi and successors) when latency and overlap matter more than a text checkpoint, tool use, and component swaps (CLM-001–CLM-004, CLM-019).
 - Framework defaults: pipecat VAD 0.7 / 0.2 s / 0.2 s; LiveKit fixed endpointing 0.5 / 3.0 s, interruption 0.5 s with resume after 2.0 s (CLM-012, CLM-014). Defaults, not tuned values.
+- Hosted turn detection: OpenAI Realtime `server_vad` / `semantic_vad` (eagerness default `auto` = `medium`) and Gemini Live automatic activity detection (on by default, HIGH start/end sensitivity); no documented numeric silence defaults, so set and measure (CLM-031, CLM-032).
 - User mute during tool calls vs barge-in with cancel (CLM-013; **H**, CLM-029).
 
 **FRONTIER / NEWER WORK** (2025–2026; author-reported, scoped to the authors' data and systems):
@@ -718,16 +728,16 @@ A cascade can put a guardrail on the ASR transcript and on the LLM output text b
 - Full-duplex control around cascades: [FireRedChat](https://arxiv.org/abs/2509.06502) (Chen et al., 2025), personalized VAD against false barge-in (CLM-018).
 - Audio-channel security: [Now You Hear Me](https://arxiv.org/abs/2601.23255) (Yu et al., 2026); [audio injection study](https://arxiv.org/abs/2505.19598) (Hou et al., 2025); [Aegis](https://arxiv.org/abs/2602.07379) (Li et al., 2026) (CLM-021).
 - Other full-duplex / omni models, title-level only: [SyncLLM](https://arxiv.org/abs/2409.15594), [LSLM](https://arxiv.org/abs/2408.02622), [Freeze-Omni](https://arxiv.org/abs/2411.00774), [LLaMA-Omni](https://arxiv.org/abs/2409.06666), [Mini-Omni](https://arxiv.org/abs/2408.16725), [Mini-Omni2](https://arxiv.org/abs/2410.11190), [Qwen2.5-Omni](https://arxiv.org/abs/2503.20215), [dGSLM](https://arxiv.org/abs/2203.16502) (CLM-020).
-- TODO_VERIFY (CLM-030): three items were not read from primary sources in this revision: the Stivers et al. full text (cross-language mean gap); hosted realtime APIs (OpenAI Realtime, Gemini Live), whose server-side turn-detection parameters and defaults are unknown here, so treat them as a black box and measure; and how Moshi's inference code handles conversations longer than its 3000-step context.
+- TODO_VERIFY (CLM-030): two items remain unread: the Stivers et al. per-language means other than Japanese and Danish (Fig. 2 / supplementary table); and numeric defaults for OpenAI Realtime `server_vad` (`threshold`, `prefix_padding_ms`, `silence_duration_ms`) and any idle timeout, which the VAD guide does not state (the API reference was not checked). Nothing in this module depends on them; set those parameters explicitly and measure.
 
 **LEGACY / INSUFFICIENT:** a single fixed silence timeout chosen by feel; per-stage averages reported as turn latency; history that stores generated rather than heard text; barge-in that stops playback but not generation; side-effecting tools on eager end of turn; red-teaming voice agents only with text.
 
-**PRODUCTION SOURCE TRACE** (static reading 2026-11-30; nothing executed)
+**PRODUCTION SOURCE TRACE** (static reading 2026-11-30, Moshi attention cache 2026-12-01; nothing executed)
 
 - `snakers4/silero-vad@446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4`, `src/silero_vad/utils_vad.py` (CLM-011): `get_speech_timestamps` defaults `threshold=0.5`, `min_speech_duration_ms=250`, `min_silence_duration_ms=100`, `speech_pad_ms=30`, `neg_threshold=max(threshold-0.15, 0.01)`; the body sets `window_size_samples = 512 if sampling_rate == 16000 else 256`, overriding the parameter. `VADIterator.__init__` has no `min_speech_duration_ms`.
 - `pipecat-ai/pipecat@19956554996ff26b3aeeb50213f24bdd399e66fd` (CLM-012, CLM-013): `src/pipecat/audio/vad/vad_analyzer.py` (`VADParams`, `VADAnalyzer._run_analyzer`), `src/pipecat/audio/vad/silero.py` (`SileroVADAnalyzer.num_frames_required`), `src/pipecat/turns/user_start/min_words_user_turn_start_strategy.py`, `src/pipecat/turns/speculation_gate.py` (`SpeculationGate`), `src/pipecat/turns/eager_end_of_turn_mixin.py`, `src/pipecat/services/llm_service.py` (`run_function_calls`), `src/pipecat/turns/user_mute/function_call_user_mute_strategy.py`.
 - `livekit/agents@27770c39de73ea609797de6daad5f22b8cb66684` (CLM-014): `livekit-agents/livekit/agents/voice/turn.py` (`_ENDPOINTING_DEFAULTS`, `_STREAMING_ENDPOINTING_DEFAULTS`, `_INTERRUPTION_DEFAULTS`, `PreemptiveGenerationOptions`), `voice/endpointing.py` (`DynamicEndpointing.on_end_of_speech`), `utils/exp_filter.py` (`ExpFilter.apply`).
-- `kyutai-labs/moshi@e6a55d2722a65870ef52a6c9f6ecfc0e90f38362` (CLM-010): `moshi/moshi/models/loaders.py`, `moshi/moshi/models/lm.py` (`LMGen.step`).
+- `kyutai-labs/moshi@e6a55d2722a65870ef52a6c9f6ecfc0e90f38362` (CLM-010, CLM-033): `moshi/moshi/models/loaders.py`, `moshi/moshi/models/lm.py` (`LMGen.step`), `moshi/moshi/modules/transformer.py` (`StreamingMultiheadAttention._init_streaming_state`, `RingKVCache`; read 2026-12-01), `moshi/moshi/server.py` (`handle_chat`).
 - Scope: these are reference implementations at one commit each; defaults change between releases.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -787,7 +797,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** the full-duplex model has lower first-response latency but more correction failures and no text checkpoint; injections at the start of the utterance succeed most often.
 - **Independent Variables:** architecture, network path, injection position, guardrail layer (transcript vs output text).
 - **Dependent Variables:** first-response latency on one clock, overlap behavior (responsive vs floor-holding), correction Pass@1, attack successes with upper bounds.
-- **Break & Falsify:** simultaneous speech, background speech from another person, narrative-style injections, an echo of the agent's own voice.
+- **Break & Falsify:** simultaneous speech, background speech from another person, narrative-style injections, an echo of the agent's own voice; a call longer than 240 s that asks about a detail given in the first minute (predict from CLM-033: the full-duplex model loses it, the cascade keeps it in text history).
 - **Alignment:** Lessons 13.6 and 13.7.
 - **Effort Estimate:** 3.5h.
 
@@ -798,6 +808,7 @@ budget = [500, 100, 350, 8 / 40 * 1000, 150, 2 * 40, 60]
 assert math.isclose(sum(budget), 1_440) and round(500 / 1440, 3) == 0.347
 improved = [250, 100, 350, 4 / 40 * 1000, 150, 80, 60]
 assert math.isclose(sum(improved), 1_090) and round(1090 / 230, 1) == 4.7
+assert round(1090 / 208, 1) == 5.2 and round(1090 / 100, 1) == 10.9 and (208 - 7, 469 - 208) == (201, 261)
 queued = [250, 100, 700, 100, 150, 80, 60]
 assert sum(queued) == 1_440 and round(700 / 1440, 3) == 0.486
 pauses = [120, 180, 250, 300, 340, 420, 480, 610, 750, 900]
