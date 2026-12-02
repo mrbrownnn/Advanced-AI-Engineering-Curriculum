@@ -28,7 +28,7 @@ This module covers one knowledge type: how a Whisper-style AED turns one 30 s wi
 - Code read statically (nothing executed) at pinned commits: `openai/whisper` `86098128c0b4f24f0e2aa2994de830614b474227`, `huggingface/transformers` `518453161921c2e908a64913949dbaaafba64e3e`, `SYSTRAN/faster-whisper` `6cb639e70786aea42b9233006ae60eaf07190bdb`, `m-bain/whisperx` `8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365`. The local copies were hash-checked against the GitHub contents API on 2026-11-30.
 - Whisper paper text read: §2.1–2.3, §3.6 with Table 5, §4.5 with Table 7, §6.
 - Frontier papers in §05 were read at abstract level; their numbers are author-reported.
-- Open items are listed under CLM-030 (TODO_VERIFY).
+- Verification pass 2026-12-02: official `.pt` checkpoint dims (CLM-030), issue-tracker state (CLM-031), and paper venues re-checked; no open verification items remain.
 
 **Module Orientation**
 
@@ -129,6 +129,7 @@ What does the model actually see for a 5 s clip and for a 60 min file, and what 
 - **Alignment freedom:** nothing forces the decoder to move left to right through the audio. Kim et al. report that pure attention models are "too flexible" to find proper alignments in noise and on long inputs, and add a CTC loss as a left-to-right constraint (**O**, CLM-005).
 - **Whisper front end:** 16 kHz audio, 80-channel log-mel, 25 ms windows, 10 ms stride. Two width-3 convolutions follow, the second with stride 2. Then a Transformer encoder and decoder of equal width and depth (**O**, CLM-001).
   - large-v3 uses 128 mel bins, and its official config also reports `max_source_positions=1500` (**O**, CLM-008).
+  - The dims stored in the official `.pt` files agree: `n_mels` is 80 for tiny and 128 for large-v3 and large-v3-turbo, and `n_audio_ctx` is 1,500 for all three (**O**, CLM-030).
 - **Fixed window:** the reference code pads or trims every window to exactly 30 s (`pad_or_trim`, `N_SAMPLES=480000`) (**O**, CLM-002).
 - **Encoder position:** one output step of the conv stem; 20 ms of audio.
 
@@ -208,7 +209,7 @@ where:
 **Guided Practice:** (a) Compute the padding fraction and real-position count for a 12.6 s clip. (b) Load two checkpoints (one 80-bin, one 128-bin), print `model.dims`, and confirm the feature extractor bin count matches each.
 
 **Feedback Contract:**
-- *Expected Evidence*: (a) $12.6/0.02 = 630$ real positions; padding $1 - 630/1{,}500 = 0.58$. (b) A table of `n_mels`, `n_audio_ctx`, `n_text_ctx`, `n_vocab` per checkpoint, with the feature shape used for each.
+- *Expected Evidence*: (a) $12.6/0.02 = 630$ real positions; padding $1 - 630/1{,}500 = 0.58$. (b) A table of `n_mels`, `n_audio_ctx`, `n_text_ctx`, `n_vocab` per checkpoint, with the feature shape used for each: tiny gives (80, 1500, 448, 51865) and large-v3 or large-v3-turbo gives (128, 1500, 448, 51866) (CLM-030).
 - *Common Failure*: Reusing cached 80-bin features for a 128-bin checkpoint, or assuming short clips are cheap.
 - *Diagnostic Hint*: Print the mel tensor shape just before the encoder: it must be `(n_mels, 3000)`.
 - *Concept to Revisit*: Fixed window; encoder position.
@@ -251,7 +252,7 @@ sequenceDiagram
         F->>D: "masked logits (timestamps, suppressed ids)"
     end
 ```
-- Legend: EOT: end of text; n_ctx: decoder context length (448 in the official configs).
+- Legend: EOT: end of text; n_ctx: decoder context length (`n_text_ctx`, 448 in the official configs and `.pt` checkpoints).
 
 **Quantitative Model / Derivation:**
 
@@ -274,9 +275,9 @@ where:
 4. `timestamp_begin` $= 50{,}364$; `<|30.00|>` $= 50{,}364 + 1{,}500 = 51{,}864$.
 5. $S = 2 + 99 + 6 + 1{,}501 = 1{,}608$ and the vocabulary is $50{,}257 + 1{,}608 = 51{,}865$.
 
-With $L = 100$ every id after the language block moves up by one: `timestamp_begin` $= 50{,}365$ and the vocabulary is $51{,}866$ (**D**, CLM-007). The official configs agree: large-v2 has `vocab_size` 51,865 and large-v3 has 51,866 (**O**, CLM-008).
+With $L = 100$ every id after the language block moves up by one: `timestamp_begin` $= 50{,}365$ and the vocabulary is $51{,}866$ (**D**, CLM-007). The official configs agree: large-v2 has `vocab_size` 51,865 and large-v3 has 51,866 (**O**, CLM-008). So do the `.pt` dims: `n_vocab` is 51,865 for tiny and 51,866 for large-v3 and large-v3-turbo (**O**, CLM-030).
 
-*Context budget.* With `n_text_ctx` $= 448$ (official configs, **O**, CLM-008):
+*Context budget.* With `n_text_ctx` $= 448$ (Hugging Face configs and openai `.pt` dims, **O**, CLM-008, CLM-030):
 - the prompt keeps at most $448/2 - 1 = 223$ previous tokens;
 - `sample_len` is $448/2 = 224$;
 - a full prompt makes the prefix $1 + 223 + 3 = 227$ tokens, and the loop stops when tokens exceed 448, i.e. after $448 - 227 + 1 = 222$ sampled tokens (**D**, CLM-007).
@@ -591,7 +592,7 @@ The four decisions, with $\nu$ the no-speech probability:
 4. drop the prompt for the next window if the kept temperature $> 0.5$.
 
 *Step-by-step on the guard interaction.* Condition 2 requires $\bar\ell < -1$, which makes "$\bar\ell > -1$" false, so condition 3 also holds. Whenever the silence guard cancels a retry, the main loop skips the window and discards its text (**D**, CLM-021).
-- Open PR openai/whisper#2795 describes this guard as the cause of endless repetition loops. In the reference loop at the pinned commit, the repetitive text is discarded instead, and the visible cost is a whole 30 s window of deleted audio, including any real speech in it (**D**, CLM-021).
+- PR openai/whisper#2795, open and unmerged as of 2026-12-02, describes this guard as the cause of endless repetition loops (**O**, CLM-031). In the reference loop at the pinned commit, the repetitive text is discarded instead, and the visible cost is a whole 30 s window of deleted audio, including any real speech in it (**D**, CLM-021).
 - The trace is static. LAB B must confirm it with logged per-window signals, and other runtimes may not pair the two conditions.
 
 **Break cases:**
@@ -619,7 +620,7 @@ The four decisions, with $\nu$ the no-speech probability:
 
 *Result.* The guards catch long loops (B, C) and silent garbage (A, by deletion) but pass a confident short hallucination (D).
 
-*Interpretation and limits.* Thresholds are not portable between runtimes. `transformers` computes compression ratio on token-id bytes (2 bytes per id for a 51,865 vocabulary), defaults every guard to `None`, and its docstring calls 1.35 a common threshold. faster-whisper keeps 2.4/−1.0/0.6, but its `BatchedInferencePipeline` defaults to `vad_filter=True` and `without_timestamps=True`, while `WhisperModel.transcribe` defaults to `False` for both (**O**, CLM-022). Whether these defaults explain reported quality drops in batched mode is open (CLM-030, TODO_VERIFY).
+*Interpretation and limits.* Thresholds are not portable between runtimes. `transformers` computes compression ratio on token-id bytes (2 bytes per id for a 51,865- or 51,866-token vocabulary), defaults every guard to `None`, and its docstring calls 1.35 a common threshold. faster-whisper keeps 2.4/−1.0/0.6, but its `BatchedInferencePipeline` defaults to `vad_filter=True` and `without_timestamps=True`, while `WhisperModel.transcribe` defaults to `False` for both (**O**, CLM-022). Users report quality drops in batched mode in faster-whisper issue #1179, which was closed in 2026-10 without a fix PR. Its root cause is still unresolved and disputed. Maintainers point to VAD segmentation and general Whisper behavior. One contributor says the missing text lies inside VAD segments. One user reports WER of about 22 batched versus about 18 sequential on 150 Spanish clips; that number is user-reported and has not been replicated (**O**, CLM-031). Whether these defaults explain the drop is a hypothesis for LAB C (**H**, CLM-029).
 
 **Knowledge Check:** Why can lowering `no_speech_threshold` to 0.4 increase deleted speech without reducing confident short hallucinations?
 
@@ -713,7 +714,7 @@ where:
 
 **REFERENCE / BASELINE**
 
-- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (arXiv 2022-12). Reading pointers: §2.1 data and no-speech segments, §2.2 model and Table 1, §2.3 multitask format, §3.6 and Table 5 language ID, §4.5 and Table 7 long-form heuristics, §6 limitations (CLM-001, CLM-004, CLM-011, CLM-016). Venue not re-checked (CLM-030).
+- [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (arXiv 2022-12). Reading pointers: §2.1 data and no-speech segments, §2.2 model and Table 1, §2.3 multitask format, §3.6 and Table 5 language ID, §4.5 and Table 7 long-form heuristics, §6 limitations (CLM-001, CLM-004, CLM-011, CLM-016). Published at ICML 2023 (PMLR 202).
 - [Listen, Attend and Spell](https://arxiv.org/abs/1508.01211) — Chan et al. (2015) and [Joint CTC-Attention](https://arxiv.org/abs/1609.06773) — Kim et al. (2016): the AED idea and its alignment weakness (CLM-005).
 - [Attention Is All You Need](https://arxiv.org/abs/1706.03762) — Vaswani et al. (2017): the encoder-decoder Transformer with cross-attention that Whisper uses.
 
@@ -724,24 +725,24 @@ where:
 - gate releases on HR, DR, silent-region insertions, and WER together.
 
 **WORKLOAD-DEPENDENT**
-- Sequential seek versus segment-then-batch ([WhisperX](https://arxiv.org/abs/2303.00747), Bain et al., 2023; CLM-019).
+- Sequential seek versus segment-then-batch ([WhisperX](https://arxiv.org/abs/2303.00747), Bain et al., Interspeech 2023; CLM-019).
 - `condition_on_previous_text`: consistency of names and style versus propagation of errors.
-- Word timing method: cross-attention DTW (CLM-014), forced alignment with a CTC model (WhisperX), or the head-filtered character method of [Whisper Has an Internal Word Aligner](https://arxiv.org/abs/2509.09987) (Yeh et al., 2025) and [CrisperWhisper](https://arxiv.org/abs/2408.16589) (Wagner et al., 2024) (CLM-015).
+- Word timing method: cross-attention DTW (CLM-014), forced alignment with a CTC model (WhisperX), or the head-filtered character method of [Whisper Has an Internal Word Aligner](https://arxiv.org/abs/2509.09987) (Yeh et al., ASRU 2025) and [CrisperWhisper](https://arxiv.org/abs/2408.16589) (Wagner et al., Interspeech 2024) (CLM-015).
 - Model choice, abstract-level and author-reported (CLM-026):
-  - [Distil-Whisper](https://arxiv.org/abs/2311.00430) (Gandhi et al., 2023): 5.8× faster, 51% fewer parameters, within 1% WER out of distribution, less long-form hallucination;
-  - [OWSM](https://arxiv.org/abs/2309.13876) and [OWSM v3.1](https://arxiv.org/abs/2401.16658) (Peng et al.): open Whisper-style training on public data;
-  - [OWSM-CTC](https://arxiv.org/abs/2402.12654) (Peng et al., 2024): encoder-only CTC for ASR, translation, and LID; its authors describe it as more robust and 3–4× faster at inference than the encoder-decoder OWSM;
-  - [Canary](https://arxiv.org/abs/2406.19674) (Puvvada et al., 2024): FastConformer AED trained on an order of magnitude less data.
+  - [Distil-Whisper](https://arxiv.org/abs/2311.00430) (Gandhi et al., arXiv 2023, no venue stated): 5.8× faster, 51% fewer parameters, within 1% WER out of distribution, less long-form hallucination;
+  - [OWSM](https://arxiv.org/abs/2309.13876) (Peng et al., ASRU 2023) and [OWSM v3.1](https://arxiv.org/abs/2401.16658) (Peng et al., Interspeech 2024): open Whisper-style training on public data;
+  - [OWSM-CTC](https://arxiv.org/abs/2402.12654) (Peng et al., ACL 2024): encoder-only CTC for ASR, translation, and LID; its authors describe it as more robust and 3–4× faster at inference than the encoder-decoder OWSM;
+  - [Canary](https://arxiv.org/abs/2406.19674) (Puvvada et al., Interspeech 2024): FastConformer AED trained on an order of magnitude less data.
 
-**FRONTIER / NEWER WORK** (abstract-level reading 2026-11-30; numbers are author-reported and scoped to the authors' data; none is a default)
-- [Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio](https://arxiv.org/abs/2501.11378) — Barański et al. (2025-01). Bag-of-hallucinations post-filter (CLM-024).
-- [Calm-Whisper](https://arxiv.org/abs/2505.12969) — Wang et al. (2025-05). 3 of 20 heads cause over 75% of non-speech hallucination; fine-tuning them (CLM-024). Changes Lesson 6.7: the failure is partly localized in the model, not only in decoding rules.
-- [Whisper-CD](https://arxiv.org/abs/2603.06193) — Ahn et al. (2026-03). Training-free multi-negative contrastive decoding; up to 24.3 points WER reduction on CORAAL and 48% faster token generation than beam search (CLM-025). A candidate replacement for temperature fallback in Lesson 6.5, at the cost of extra forward passes.
-- [From Text Metrics to Model Internals](https://arxiv.org/abs/2606.23060) — Jasiński et al. (2026-06). Decoder-state probes detect hallucination best (CLM-024).
-- [The Null Token Knows](https://arxiv.org/abs/2608.15940) — Borodin et al. (2026-08). Null-token abstention suppresses fabrication but deletes valid speech (CLM-024).
-- [Hallucination Space Projection](https://arxiv.org/abs/2609.04561) — Abbasihafshejani et al. (2026-09). Gated projection: HR 31.31% → 3.74%, WER +0.33 to +4.39 points (CLM-024).
-- [How to Reduce Whisper Hallucination](https://arxiv.org/abs/2609.32560) — Zolkepli et al. (2026-09). 61.9% of room-tone clips get words with large-v3; argues for a benchmark scoring suppression and recovery together (CLM-024). Changes Lesson 6.7's CURRENT DEFAULT: evaluate every mitigation with HR and DR.
-- [Voxtral](https://arxiv.org/abs/2507.13264) — Liu et al. (2025-07). Audio chat model with a 32K context handling up to 40 min of audio, i.e. no 30 s window (CLM-026). The audio-LLM direction belongs to Speech Module 13 and core [Module 21](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md).
+**FRONTIER / NEWER WORK** (abstract-level reading 2026-11-30, venues checked 2026-12-02; numbers are author-reported and scoped to the authors' data; none is a default)
+- [Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio](https://arxiv.org/abs/2501.11378) — Barański et al. (2025-01, ICASSP 2025). Bag-of-hallucinations post-filter (CLM-024).
+- [Calm-Whisper](https://arxiv.org/abs/2505.12969) — Wang et al. (2025-05, Interspeech 2025). 3 of 20 heads cause over 75% of non-speech hallucination; fine-tuning them (CLM-024). Changes Lesson 6.7: the failure is partly localized in the model, not only in decoding rules.
+- [Whisper-CD](https://arxiv.org/abs/2603.06193) — Ahn et al. (2026-03, accepted to Interspeech 2026). Training-free multi-negative contrastive decoding; up to 24.3 points WER reduction on CORAAL and 48% faster token generation than beam search (CLM-025). A candidate replacement for temperature fallback in Lesson 6.5, at the cost of extra forward passes.
+- [From Text Metrics to Model Internals](https://arxiv.org/abs/2606.23060) — Jasiński et al. (2026-06, Interspeech 2026). Decoder-state probes detect hallucination best (CLM-024).
+- [The Null Token Knows](https://arxiv.org/abs/2608.15940) — Borodin et al. (2026-08, preprint submitted to AAAI-27, not accepted as of 2026-12-02). Null-token abstention suppresses fabrication but deletes valid speech (CLM-024).
+- [Reducing Hallucinated Transcripts in Whisper via Hallucination Space Projection](https://arxiv.org/abs/2609.04561) — Abbasihafshejani et al. (2026-09, preprint). Gated projection: HR 31.31% → 3.74%, WER +0.33 to +4.39 points (CLM-024).
+- [How to Reduce Whisper Hallucination](https://arxiv.org/abs/2609.32560) — Zolkepli et al. (2026-09, preprint). 61.9% of room-tone clips get words with large-v3; argues for a benchmark scoring suppression and recovery together (CLM-024). Changes Lesson 6.7's CURRENT DEFAULT: evaluate every mitigation with HR and DR.
+- [Voxtral](https://arxiv.org/abs/2507.13264) — Liu et al. (2025-07, preprint). Audio chat model with a 32K context handling up to 40 min of audio, i.e. no 30 s window (CLM-026). The audio-LLM direction belongs to Speech Module 13 and core [Module 21](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md).
 
 **LEGACY / INSUFFICIENT:** long-form audio with all guards off; average log-probability treated as calibrated confidence; thresholds copied between runtimes; hard-coded token ids; detect-once language on multilingual files; WER-only evaluation of hallucination fixes; word timestamps checked only at tolerances above 200 ms.
 
@@ -757,7 +758,9 @@ where:
 - `SYSTRAN/faster-whisper` at `6cb639e70786aea42b9233006ae60eaf07190bdb`: `WhisperModel.transcribe`, `BatchedInferencePipeline.transcribe` (CLM-022).
 - `m-bain/whisperx` at `8d8e43bf3698dd1df4b011c0f1a8dd1d468ae365`: `FasterWhisperPipeline.transcribe`, VAD `merge_chunks` (CLM-019).
 - Hugging Face configs: `openai/whisper-large-v2` at `ae4642769ce2ad8fc292556ccea8e901f1530655` and `openai/whisper-large-v3` at `06f233fe06e710322aca913c1bc4249a0d71fce1` (CLM-008).
-- Scope: main-branch snapshots, not releases; re-pin before citing a later revision. Open: openai `.pt` dims and faster-whisper issue #1179 (CLM-030, TODO_VERIFY).
+- openai `.pt` checkpoints (URLs from `_MODELS` at the same commit): `dims` of tiny, large-v3, and large-v3-turbo read from `archive/data.pkl` by HTTP range and pickle disassembly, without loading weights (CLM-030).
+- Issue trackers, checked 2026-12-02: faster-whisper issue #1179 (closed, root cause unresolved) and openai/whisper PR #2795 (open, unmerged) (CLM-031).
+- Scope: main-branch snapshots, not releases; re-pin before citing a later revision.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -794,7 +797,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** differences are large with defaults and shrink after aligning VAD, timestamps, beam size, temperatures, and the compression-ratio definition (**H**, CLM-029).
 - **Independent Variables:** runtime, default vs aligned parameters, compression-ratio threshold (2.4 on text bytes vs 1.35 on token bytes).
 - **Dependent Variables:** word-level diff, silent-region insertions, guard firings, WER, real-time factor.
-- **Break & Falsify:** copy `compression_ratio_threshold=2.4` into `transformers`; switch faster-whisper to the batched pipeline without changing anything else.
+- **Break & Falsify:** copy `compression_ratio_threshold=2.4` into `transformers`; switch faster-whisper to the batched pipeline without changing anything else, then turn its `vad_filter` and `without_timestamps` back to the sequential defaults one at a time to test whether they explain the gap reported in issue #1179 (CLM-031).
 - **Alignment:** Lesson 6.6; Incident 06.1.
 - **Effort Estimate:** 3.5h.
 
@@ -926,7 +929,7 @@ assert len(sentence) == 80 and round(rho(sentence), 2) == 1.05
 assert rho("Thank you. " * 3) == 1.5 and round(rho("Thank you."), 2) == 0.56
 lp = [-0.3, -2.5, -1.9, -0.2]
 assert math.isclose(sum(lp) / (len(lp) + 1), -0.98) and math.isclose(sum(lp) / len(lp), -1.225)
-assert int(math.log2(51865) / 8) + 1 == 2
+assert int(math.log2(51865) / 8) + 1 == 2 and int(math.log2(51866) / 8) + 1 == 2
 
 def decide(r, avg, nsp):
     fallback = r > 2.4 or avg < -1.0

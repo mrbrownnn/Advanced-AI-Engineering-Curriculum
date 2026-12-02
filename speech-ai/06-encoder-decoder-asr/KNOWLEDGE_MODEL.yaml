@@ -105,8 +105,8 @@ mathematical_models:
     evidence_ids: ["CLM-002", "CLM-003"]
     derived_from: ["MECH-01"]
   - id: "MATH-02"
-    description: "Token-id accounting: specials = 2 + L + 6 + 1501; id(lang_k) = sot + 1 + k; timestamp id = timestamp_begin + t/0.02; vocabulary 51865 (L=99) or 51866 (L=100); prompt cap n_ctx/2 - 1 and the n_ctx stop rule."
-    evidence_ids: ["CLM-006", "CLM-007", "CLM-008"]
+    description: "Token-id accounting: specials = 2 + L + 6 + 1501; id(lang_k) = sot + 1 + k; timestamp id = timestamp_begin + t/0.02; vocabulary 51865 (L=99) or 51866 (L=100); prompt cap n_ctx/2 - 1 and the n_ctx stop rule with n_text_ctx=448."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-008", "CLM-030"]
     derived_from: ["MECH-02"]
   - id: "MATH-03"
     description: "Language ID as a masked softmax over language-token logits at the first decoder step."
@@ -150,7 +150,7 @@ failure_modes:
     derived_from: ["MECH-04", "MATH-06"]
   - id: "FAIL-02"
     description: "Repetition loops and cross-window propagation through previous-text conditioning; the guard path can silently delete a 30 s window instead."
-    evidence_ids: ["CLM-016", "CLM-021", "CLM-025"]
+    evidence_ids: ["CLM-016", "CLM-021", "CLM-025", "CLM-031"]
     derived_from: ["MECH-03", "MATH-06"]
   - id: "FAIL-03"
     description: "Timestamp and seek drift: wrong last timestamp re-decodes or skips audio; missing first or last words; word times off by more than the evaluation tolerance."
@@ -172,7 +172,7 @@ production_connections:
     derived_from: ["MECH-03", "FAIL-01", "FAIL-02"]
   - id: "PROD-02"
     description: "Runtime migration checklist: explicit VAD, timestamps, beam, temperatures, thresholds and compression-ratio definition; replay diff on a fixed audio set before switching."
-    evidence_ids: ["CLM-022", "CLM-029"]
+    evidence_ids: ["CLM-022", "CLM-029", "CLM-031"]
     derived_from: ["IMPL-02", "FAIL-05"]
 
 research_connections:
@@ -185,11 +185,7 @@ research_connections:
     evidence_ids: ["CLM-026"]
     derived_from: ["MECH-01"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Read openai .pt dims for n_text_ctx and n_mels; read faster-whisper issue #1179 body; verify frontier venues."
-    evidence_ids: ["CLM-030"]
-    derived_from: ["FAIL-05"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Derive window, position, timestamp and token-id arithmetic and detect checkpoint mismatches.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "FAIL-05"] }

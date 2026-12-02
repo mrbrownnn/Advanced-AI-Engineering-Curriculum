@@ -10,7 +10,7 @@ claims:
     concepts: [log_mel_frontend, conv_stem, encoder_decoder]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, Ilya Sutskever", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 2.2 Model; Table 1", accessed_at: "2026-11-29" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, Ilya Sutskever", year: "2022", url: "https://arxiv.org/abs/2212.04356", venue: "ICML 2023, PMLR 202:28492-28518", section: "Section 2.2 Model; Table 1", accessed_at: "2026-11-29" }]
     limitations: ["Paper v1 predates large-v3, which uses 128 mel bins (CLM-008)."]
     applicability: "Front-end and model-size reasoning for any Whisper checkpoint."
     curriculum_usage: { lessons: ["6.1"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
@@ -55,7 +55,7 @@ claims:
     concepts: [weak_supervision, nospeech_token]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 1 and Section 2.1 Data Processing", accessed_at: "2026-11-29" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", venue: "ICML 2023, PMLR 202:28492-28518", section: "Section 1 and Section 2.1 Data Processing", accessed_at: "2026-11-29" }]
     limitations: ["Training data is not public; per-language hours vary widely."]
     applicability: "Explaining why the decoder emits fluent text and why non-speech handling is learned, not rule-based."
     curriculum_usage: { lessons: ["6.1", "6.7"], labs: [], assessments: ["Mastery-06"] }
@@ -101,9 +101,9 @@ claims:
     concepts: [special_tokens, prompt_budget]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    assumptions: ["Special order and rank count from CLM-006; n_text_ctx=448 from the Hugging Face configs in CLM-008; prompt and stop rules from CLM-009."]
+    assumptions: ["Special order and rank count from CLM-006; n_text_ctx=448 from the Hugging Face configs in CLM-008 and the openai .pt dims in CLM-030; prompt and stop rules from CLM-009."]
     derivation: "Ids are assigned sequentially from n_vocab=50257. Language block 50259..50357 (99 tokens), so translate=50259+99=50358; six task tokens end at 50363; timestamp_begin=50364; last timestamp 50364+1500=51864; size 51865. Prompt cap 448//2-1=223; sample_len 448//2=224; prefix 1 (startofprev)+223+3 (sot, lang, task)=227; the loop breaks once tokens exceed 448, i.e. after 448-227+1=222 sampled tokens."
-    limitations: ["The 448 value was read from Hugging Face-converted configs, not from the openai .pt checkpoint dims (CLM-030)."]
+    limitations: ["n_text_ctx=448 was read from the Hugging Face configs and the tiny, large-v3 and large-v3-turbo .pt dims (CLM-030); other checkpoints are assumed to match."]
     applicability: "Detecting hard-coded token ids that break between v2 and v3 checkpoints; context budgeting."
     curriculum_usage: { lessons: ["6.2"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
   - id: CLM-008
@@ -132,7 +132,7 @@ claims:
         file: "config.json"
         symbol: "num_mel_bins; vocab_size; max_target_positions; max_source_positions"
         url: "https://huggingface.co/openai/whisper-large-v2/blob/ae4642769ce2ad8fc292556ccea8e901f1530655/config.json"
-    limitations: ["Converted-format configs; the openai package reads dims from its own .pt checkpoints."]
+    limitations: ["Converted-format configs; the openai package reads dims from its own .pt checkpoints, which agree for large-v3 (CLM-030)."]
     applicability: "Front-end parity (80 vs 128 mel) and vocabulary checks when swapping checkpoints."
     curriculum_usage: { lessons: ["6.1", "6.2"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-06"] }
   - id: CLM-009
@@ -186,7 +186,7 @@ claims:
     concepts: [language_id, nospeech_token]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 2.3 Multitask Format; Section 3.6 and Table 5", accessed_at: "2026-11-29" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", venue: "ICML 2023, PMLR 202:28492-28518", section: "Section 2.3 Multitask Format; Section 3.6 and Table 5", accessed_at: "2026-11-29" }]
     limitations: ["Paper-era models; later checkpoints not covered by Table 5."]
     applicability: "Setting expectations for automatic language detection."
     curriculum_usage: { lessons: ["6.2", "6.3"], labs: [], assessments: ["Mastery-06"] }
@@ -254,8 +254,8 @@ claims:
     confidence: medium
     currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
     evidence:
-      - { source_type: paper, tier: 1, title: "Whisper Has an Internal Word Aligner", authors: "Sung-Lin Yeh et al.", year: "2025", url: "https://arxiv.org/abs/2509.09987", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "CrisperWhisper: Accurate Timestamps on Verbatim Speech Transcriptions", authors: "Laurin Wagner et al.", year: "2024", url: "https://arxiv.org/abs/2408.16589", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Whisper Has an Internal Word Aligner", authors: "Sung-Lin Yeh et al.", year: "2025", url: "https://arxiv.org/abs/2509.09987", venue: "ASRU 2025", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "CrisperWhisper: Accurate Timestamps on Verbatim Speech Transcriptions", authors: "Laurin Wagner et al.", year: "2024", url: "https://arxiv.org/abs/2408.16589", venue: "Interspeech 2024", section: "Abstract", accessed_at: "2026-11-30" }
     limitations: ["Abstract-level reading; results are author-reported."]
     applicability: "Choosing a timing tolerance and an alignment method."
     curriculum_usage: { lessons: ["6.4"], labs: ["LAB-E"], assessments: [] }
@@ -266,7 +266,7 @@ claims:
     concepts: [temperature_fallback, compression_ratio, sequential_seek, hallucination]
     confidence: high
     currentness_status: "REFERENCE / CURRENT DEFAULT"
-    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 4.5, Table 7, Section 6", accessed_at: "2026-11-29" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", venue: "ICML 2023, PMLR 202:28492-28518", section: "Section 4.5, Table 7, Section 6", accessed_at: "2026-11-29" }]
     limitations: ["Table 7 averages hide per-dataset regressions (several rows get worse when a heuristic is added)."]
     applicability: "Default long-form configuration and its known residual failures."
     curriculum_usage: { lessons: ["6.5", "6.6", "6.7"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
@@ -312,7 +312,7 @@ claims:
     confidence: medium
     currentness_status: "WORKLOAD-DEPENDENT"
     evidence:
-      - { source_type: paper, tier: 1, title: "WhisperX: Time-Accurate Speech Transcription of Long-Form Audio", authors: "Max Bain, Jaesung Huh, Tengda Han, Andrew Zisserman", year: "2023", url: "https://arxiv.org/abs/2303.00747", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "WhisperX: Time-Accurate Speech Transcription of Long-Form Audio", authors: "Max Bain, Jaesung Huh, Tengda Han, Andrew Zisserman", year: "2023", url: "https://arxiv.org/abs/2303.00747", venue: "Interspeech 2023", section: "Abstract", accessed_at: "2026-11-30" }
       - source_type: source_code
         tier: 1
         title: "whisperx batched pipeline"
@@ -345,12 +345,12 @@ claims:
     confidence: medium
     currentness_status: "CURRENT REFERENCE SNAPSHOT"
     assumptions: ["Code paths of CLM-017 at the pinned commit; default thresholds; hallucination_silence_threshold unset."]
-    derivation: "Guard requires avg < -1, hence avg > -1 is false and should_skip stays True; the loop executes seek += segment_size and continue before any segment is appended. For the confident case, needs_fallback is False (ratio <= 2.4, avg >= -1) and should_skip is reset because avg > -1. Open PR openai/whisper#2795 describes the guard as causing endless loops; this trace scopes that claim to runtimes whose window loop differs."
+    derivation: "Guard requires avg < -1, hence avg > -1 is false and should_skip stays True; the loop executes seek += segment_size and continue before any segment is appended. For the confident case, needs_fallback is False (ratio <= 2.4, avg >= -1) and should_skip is reset because avg > -1. PR openai/whisper#2795 (open and unmerged as of 2026-12-02, CLM-031) describes the guard as causing endless loops; this trace scopes that claim to runtimes whose window loop differs."
     limitations: ["Static trace; must be confirmed with logged per-window signals (LAB B). Other runtimes may not pair the two conditions."]
     applicability: "Reading bug reports against the actual control flow before changing thresholds."
     curriculum_usage: { lessons: ["6.6"], labs: ["LAB-B"], assessments: ["Incident-06.1", "Mastery-06"] }
   - id: CLM-022
-    claim: "At huggingface/transformers 518453161921c2e908a64913949dbaaafba64e3e, WhisperGenerationMixin.generate defaults condition_on_prev_tokens, temperature, compression_ratio_threshold, logprob_threshold and no_speech_threshold to None and computes compression ratio on little-endian token-id bytes (2 bytes per id for a 51865 vocabulary), with a docstring calling 1.35 a common threshold; at SYSTRAN/faster-whisper 6cb639e70786aea42b9233006ae60eaf07190bdb, WhisperModel.transcribe defaults beam_size=5, vad_filter=False, without_timestamps=False, while BatchedInferencePipeline.transcribe defaults beam_size=5, vad_filter=True, without_timestamps=True; both keep 2.4/-1.0/0.6 thresholds."
+    claim: "At huggingface/transformers 518453161921c2e908a64913949dbaaafba64e3e, WhisperGenerationMixin.generate defaults condition_on_prev_tokens, temperature, compression_ratio_threshold, logprob_threshold and no_speech_threshold to None and computes compression ratio on little-endian token-id bytes (2 bytes per id for a 51865- or 51866-token vocabulary), with a docstring calling 1.35 a common threshold; at SYSTRAN/faster-whisper 6cb639e70786aea42b9233006ae60eaf07190bdb, WhisperModel.transcribe defaults beam_size=5, vad_filter=False, without_timestamps=False, while BatchedInferencePipeline.transcribe defaults beam_size=5, vad_filter=True, without_timestamps=True; both keep 2.4/-1.0/0.6 thresholds."
     provenance: VERIFIED_FACT
     domain: runtime_parity
     concepts: [runtime_parity, compression_ratio]
@@ -397,13 +397,13 @@ claims:
     confidence: medium
     currentness_status: "FRONTIER"
     evidence:
-      - { source_type: paper, tier: 1, title: "Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio", authors: "Mateusz Baranski et al.", year: "2025", url: "https://arxiv.org/abs/2501.11378", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "Calm-Whisper: Reduce Whisper Hallucination On Non-Speech By Calming Crazy Heads Down", authors: "Yingzhi Wang et al.", year: "2025", url: "https://arxiv.org/abs/2505.12969", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "Reducing Hallucinated Transcripts in Whisper via Hallucination Space Projection", authors: "Maryam Abbasihafshejani et al.", year: "2026", url: "https://arxiv.org/abs/2609.04561", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "The Null Token Knows: Reducing Message-Free Hallucination in ASR and NMT", authors: "Kirill Borodin et al.", year: "2026", url: "https://arxiv.org/abs/2608.15940", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "How to Reduce Whisper Hallucination", authors: "Husein Zolkepli et al.", year: "2026", url: "https://arxiv.org/abs/2609.32560", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "From Text Metrics to Model Internals: A Study of Whisper ASR Hallucination Detection", authors: "Jan Jasinski et al.", year: "2026", url: "https://arxiv.org/abs/2606.23060", section: "Abstract", accessed_at: "2026-11-30" }
-    limitations: ["Preprints read at abstract level; venues not verified; benchmarks differ, so numbers are not comparable across papers."]
+      - { source_type: paper, tier: 1, title: "Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio", authors: "Mateusz Baranski et al.", year: "2025", url: "https://arxiv.org/abs/2501.11378", venue: "ICASSP 2025", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Calm-Whisper: Reduce Whisper Hallucination On Non-Speech By Calming Crazy Heads Down", authors: "Yingzhi Wang et al.", year: "2025", url: "https://arxiv.org/abs/2505.12969", venue: "Interspeech 2025", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Reducing Hallucinated Transcripts in Whisper via Hallucination Space Projection", authors: "Maryam Abbasihafshejani et al.", year: "2026", url: "https://arxiv.org/abs/2609.04561", venue: "none stated (preprint)", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "The Null Token Knows: Reducing Message-Free Hallucination in ASR and NMT", authors: "Kirill Borodin et al.", year: "2026", url: "https://arxiv.org/abs/2608.15940", venue: "none; submitted to AAAI-27, not accepted as of 2026-12-02", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "How to Reduce Whisper Hallucination", authors: "Husein Zolkepli et al.", year: "2026", url: "https://arxiv.org/abs/2609.32560", venue: "none stated (preprint)", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "From Text Metrics to Model Internals: A Study of Whisper ASR Hallucination Detection", authors: "Jan Jasinski et al.", year: "2026", url: "https://arxiv.org/abs/2606.23060", venue: "Interspeech 2026", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Read at abstract level; venues checked 2026-12-02 (ICASSP 2025, Interspeech 2025 and 2026; Null Token Knows only submitted to AAAI-27; the two 2026-09 papers are preprints); benchmarks differ, so numbers are not comparable across papers."]
     applicability: "Choosing and evaluating a mitigation; every method must be scored on suppression and deletion together."
     curriculum_usage: { lessons: ["6.7"], labs: ["LAB-D"], assessments: ["Mastery-06"] }
   - id: CLM-025
@@ -413,8 +413,8 @@ claims:
     concepts: [condition_on_previous_text, hallucination]
     confidence: medium
     currentness_status: "FRONTIER"
-    evidence: [{ source_type: paper, tier: 1, title: "Whisper-CD: Accurate Long-Form Speech Recognition using Multi-Negative Contrastive Decoding", authors: "Hoseong Ahn et al.", year: "2026", url: "https://arxiv.org/abs/2603.06193", section: "Abstract", accessed_at: "2026-11-30" }]
-    limitations: ["Abstract-level; extra forward passes per token; venue not verified."]
+    evidence: [{ source_type: paper, tier: 1, title: "Whisper-CD: Accurate Long-Form Speech Recognition using Multi-Negative Contrastive Decoding", authors: "Hoseong Ahn et al.", year: "2026", url: "https://arxiv.org/abs/2603.06193", venue: "Interspeech 2026", section: "Abstract", accessed_at: "2026-11-30" }]
+    limitations: ["Abstract-level; accepted to Interspeech 2026 (arXiv comment); extra forward passes per token."]
     applicability: "Inference-time alternative to temperature fallback for long-form English."
     curriculum_usage: { lessons: ["6.5", "6.7"], labs: ["LAB-D"], assessments: [] }
   - id: CLM-026
@@ -425,12 +425,12 @@ claims:
     confidence: medium
     currentness_status: "WORKLOAD-DEPENDENT / FRONTIER"
     evidence:
-      - { source_type: paper, tier: 1, title: "Distil-Whisper: Robust Knowledge Distillation via Large-Scale Pseudo Labelling", authors: "Sanchit Gandhi, Patrick von Platen, Alexander M. Rush", year: "2023", url: "https://arxiv.org/abs/2311.00430", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "Reproducing Whisper-Style Training Using an Open-Source Toolkit and Publicly Available Data", authors: "Yifan Peng et al.", year: "2023", url: "https://arxiv.org/abs/2309.13876", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "OWSM v3.1: Better and Faster Open Whisper-Style Speech Models based on E-Branchformer", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2401.16658", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "OWSM-CTC: An Open Encoder-Only Speech Foundation Model for Speech Recognition, Translation, and Language Identification", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2402.12654", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "Less is More: Accurate Speech Recognition & Translation without Web-Scale Data", authors: "Krishna C. Puvvada et al.", year: "2024", url: "https://arxiv.org/abs/2406.19674", section: "Abstract", accessed_at: "2026-11-30" }
-      - { source_type: paper, tier: 1, title: "Voxtral", authors: "Alexander H. Liu et al.", year: "2025", url: "https://arxiv.org/abs/2507.13264", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Distil-Whisper: Robust Knowledge Distillation via Large-Scale Pseudo Labelling", authors: "Sanchit Gandhi, Patrick von Platen, Alexander M. Rush", year: "2023", url: "https://arxiv.org/abs/2311.00430", venue: "none stated (arXiv only)", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Reproducing Whisper-Style Training Using an Open-Source Toolkit and Publicly Available Data", authors: "Yifan Peng et al.", year: "2023", url: "https://arxiv.org/abs/2309.13876", venue: "ASRU 2023", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "OWSM v3.1: Better and Faster Open Whisper-Style Speech Models based on E-Branchformer", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2401.16658", venue: "Interspeech 2024", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "OWSM-CTC: An Open Encoder-Only Speech Foundation Model for Speech Recognition, Translation, and Language Identification", authors: "Yifan Peng et al.", year: "2024", url: "https://arxiv.org/abs/2402.12654", venue: "ACL 2024", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Less is More: Accurate Speech Recognition & Translation without Web-Scale Data", authors: "Krishna C. Puvvada et al.", year: "2024", url: "https://arxiv.org/abs/2406.19674", venue: "Interspeech 2024", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Voxtral", authors: "Alexander H. Liu et al.", year: "2025", url: "https://arxiv.org/abs/2507.13264", venue: "none stated (preprint)", section: "Abstract", accessed_at: "2026-11-30" }
     limitations: ["Each comparison is scoped to the authors' benchmarks and hardware."]
     applicability: "Architecture choice when hallucination, latency, or data licensing dominate."
     curriculum_usage: { lessons: ["6.1"], labs: ["LAB-C"], assessments: ["Mastery-06"] }
@@ -475,12 +475,38 @@ claims:
     applicability: "Runtime migrations."
     curriculum_usage: { lessons: ["6.6"], labs: ["LAB-C"], assessments: ["Incident-06.1", "Mastery-06"] }
   - id: CLM-030
-    claim: "TODO_VERIFY: (a) n_text_ctx=448 and n_mels=128 read directly from the openai .pt checkpoint dims (only Hugging Face configs were read); (b) the root cause behind faster-whisper issue #1179 ('BatchedInferencePipeline degrades transcription quality heavily'), whose body was not read; (c) venues of the frontier preprints."
-    provenance: TODO_VERIFY
-    domain: verification_backlog
-    concepts: [runtime_parity, prompt_budget]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Must not support any required outcome until resolved."]
-    applicability: "Research backlog for the next verification pass."
-    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-C"], assessments: [] }
+    claim: "At openai/whisper 86098128c0b4f24f0e2aa2994de830614b474227, load_model builds ModelDimensions(**checkpoint['dims']) from the official .pt files listed in _MODELS. The dims stored in three of those checkpoints are: tiny n_mels=80, n_vocab=51865, n_audio_ctx=1500, n_audio_state=384, n_audio_head=6, n_audio_layer=4, n_text_ctx=448, n_text_state=384; large-v3 n_mels=128, n_vocab=51866, n_audio_ctx=1500, n_audio_state=1280, n_audio_head=20, n_audio_layer=32, n_text_ctx=448; large-v3-turbo n_mels=128, n_vocab=51866, n_audio_ctx=1500, n_audio_state=1280, n_audio_head=20, n_audio_layer=32, n_text_ctx=448, n_text_state=1280, n_text_head=20, n_text_layer=4."
+    provenance: VERIFIED_FACT
+    domain: checkpoint_config
+    concepts: [log_mel_frontend, special_tokens, prompt_budget]
+    confidence: high
+    currentness_status: "CURRENT CHECKPOINT CONFIG"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/whisper checkpoint loader and model dimensions"
+        repository: "https://github.com/openai/whisper"
+        commit: "86098128c0b4f24f0e2aa2994de830614b474227"
+        verification_date: "2026-12-02"
+        file: "whisper/__init__.py; whisper/model.py"
+        symbol: "_MODELS; load_model; ModelDimensions"
+        entry_point: "whisper.load_model"
+        execution_path: "load_model -> download _MODELS[name] -> torch.load -> ModelDimensions(**checkpoint['dims']) -> Whisper(dims)"
+        url: "https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/whisper/__init__.py"
+      - { source_type: official_docs, tier: 2, title: "Official large-v3.pt checkpoint (URL from _MODELS); archive/data.pkl 'dims' dict read by HTTP range and pickle disassembly, weights not downloaded or unpickled. tiny.pt and large-v3-turbo.pt read the same way.", url: "https://openaipublic.azureedge.net/main/whisper/models/e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb/large-v3.pt", accessed_at: "2026-12-02" }
+    limitations: ["Only tiny, large-v3 and large-v3-turbo were read; base through large-v2 dims are not claimed here (the Hugging Face large-v2 config is in CLM-008).", "tiny's text-decoder head and layer counts were not recorded in the read."]
+    applicability: "Checkpoint manifests: feature bin count, vocabulary size, and decoder context per checkpoint."
+    curriculum_usage: { lessons: ["6.1", "6.2"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-031
+    claim: "Issue-tracker state checked 2026-12-02. SYSTRAN/faster-whisper issue #1179 ('BatchedInferencePipeline degrades transcription quality heavily', opened 2024-11-28) was closed as completed on 2026-10-03 with no linked fix PR and no root cause agreed in the thread: reporters describe whole segments missing in batched mode; a maintainer and other contributors point to VAD segmentation and general Whisper behavior and say batched is not necessarily worse case by case; one contributor reports the missing text lies inside VAD segments; one user reports WER of about 22 batched vs about 18 sequential on 150 Spanish broadcast clips (user-reported). openai/whisper PR #2795 ('fix: don't suppress fallback when output is a repetition loop', created 2026-06-21) is open and unmerged; its description says the silence guard resetting needs_fallback causes endless repetition loops."
+    provenance: VERIFIED_FACT
+    domain: runtime_parity
+    concepts: [runtime_parity, temperature_fallback]
+    confidence: medium
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "SYSTRAN/faster-whisper issue #1179 (closed completed 2026-10-03; 21 comments; no linked fix PR)", url: "https://github.com/SYSTRAN/faster-whisper/issues/1179", accessed_at: "2026-12-02" }
+      - { source_type: official_docs, tier: 2, title: "openai/whisper PR #2795 (open, not merged as of 2026-12-02)", url: "https://github.com/openai/whisper/pull/2795", accessed_at: "2026-12-02" }
+    limitations: ["Issue threads are reports, not measurements under controlled conditions; the WER figures are one user's and unreplicated.", "Tracker state changes; re-check before citing."]
+    applicability: "Reading bug reports as hypotheses to test (LAB B, LAB C), not as established causes."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-B", "LAB-C"], assessments: [] }
