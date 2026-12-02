@@ -1,5 +1,5 @@
 module: "03-self-supervised-speech-representations"
-registry_version: "1.0.0"
+registry_version: "1.1.0"
 
 required_concepts:
   - "ssl_objective_families"
@@ -127,8 +127,8 @@ mathematical_models:
 
 implementation_mechanisms:
   - id: "IMPL-01"
-    description: "fairseq Wav2Vec2Config/compute_mask_indices/compute_preds and HubertModel.compute_nce at the pinned commit; mask_prob stores p*M."
-    evidence_ids: ["CLM-005", "CLM-008", "CLM-011"]
+    description: "fairseq Wav2Vec2Config/compute_mask_indices/compute_preds and HubertModel.compute_nce at the pinned commit; mask_prob stores p*M (0.65 in Wav2Vec2Config, 0.80 in the HuBERT pre-training recipes)."
+    evidence_ids: ["CLM-005", "CLM-008", "CLM-011", "CLM-029"]
     derived_from: ["MECH-03", "MECH-04", "MECH-05"]
   - id: "IMPL-02"
     description: "transformers Wav2Vec2Config defaults vs docstring, _get_feat_extract_output_lengths, freeze_feature_encoder, feature-extractor normalization and attention-mask guidance, WavLM gated relative position bias."
@@ -141,8 +141,8 @@ implementation_mechanisms:
 
 failure_modes:
   - id: "FAIL-01"
-    description: "Config transcription errors: paper p entered as mask_prob, docstring kernels trusted over code, 50 Hz assumed instead of 49 frames per second."
-    evidence_ids: ["CLM-003", "CLM-005", "CLM-006", "CLM-030", "CLM-029"]
+    description: "Config transcription errors: paper p entered as mask_prob, docstring kernels trusted over code, frame counts computed as n/320 instead of floor((n-400)/320)+1, timestamps computed at 1/49 s per frame instead of the exact 20 ms jump."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-005", "CLM-006", "CLM-030", "CLM-029"]
     derived_from: ["MATH-01", "MATH-02", "IMPL-01", "IMPL-02"]
   - id: "FAIL-02"
     description: "Target collapse when diversity loss, input normalization or target normalization is removed."
@@ -153,7 +153,7 @@ failure_modes:
     evidence_ids: ["CLM-010", "CLM-018", "CLM-028"]
     derived_from: ["MECH-06"]
   - id: "FAIL-04"
-    description: "Batch-dependent outputs from padding with group-norm checkpoints or mismatched input normalization; uninitialized mask embedding at fine-tuning."
+    description: "Batch-dependent outputs from padding with group-norm checkpoints or mismatched input normalization; uninitialized masked_spec_embed when a checkpoint lacks it (transformers versions before PR #49386)."
     evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
     derived_from: ["IMPL-02"]
   - id: "FAIL-05"
@@ -178,14 +178,14 @@ research_connections:
     derived_from: ["MECH-06"]
   - id: "RESEARCH-02"
     description: "Scaling to thousands of languages (XLS-R, MMS, XEUS) and a mechanistic view of frame content (orthogonal phonetic-context subspaces)."
-    evidence_ids: ["CLM-023", "CLM-025"]
+    evidence_ids: ["CLM-023", "CLM-025", "CLM-031"]
     derived_from: ["MECH-01"]
 
 todo_verify:
   - id: "TODO-01"
-    description: "Confirm venues and the HuBERT recipe mask_prob."
-    evidence_ids: ["CLM-029"]
-    derived_from: ["FAIL-01"]
+    description: "Confirm the publication venue of arXiv 2603.12642 (submitted to Interspeech 2026; acceptance unconfirmed)."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["RESEARCH-02"]
 
 candidate_capabilities:
   - { capability: "Compute frame counts, receptive fields and masking statistics from a config and catch documentation/convention mismatches.", mapped_mechanisms: ["MECH-02", "MECH-03", "MATH-01", "MATH-02", "FAIL-01", "IMPL-02"] }

@@ -3,7 +3,7 @@
 ## 00 Why This Module Exists
 
 Most modern speech systems start from an encoder that was pre-trained on unlabeled audio. wav2vec 2.0, HuBERT, WavLM, w2v-BERT, BEST-RQ and data2vec all learn by hiding parts of the input and predicting something about the hidden parts. A team that uses these encoders as black boxes keeps hitting the same problems:
-- frame counts that are off by one per second;
+- frame counts that are off by one, and timestamps that drift by a frame per second;
 - masking configs copied from a paper into a library that uses a different convention;
 - features taken from the wrong layer;
 - batched inference that disagrees with single-utterance inference.
@@ -254,7 +254,7 @@ Whole seconds at 16 kHz happen to agree (both give 49 for 16,000), which is why 
 - timestamps computed as `frame * 0.02` from the start, ignoring that frame $j$ covers samples $[320j, 320j+400)$, so its centre is at $320j+200$ samples, i.e. $20j+12.5$ ms;
 - attention masks or CTC lengths computed as `n // 320`;
 - streaming chunks shorter than 400 samples, which produce no frame;
-- **padding with group-norm extractors:** the HF feature-extractor docstring says group-norm checkpoints were not trained with `attention_mask` and should be zero-padded without one, while layer-norm (lv60) checkpoints need `attention_mask` (**O**, CLM-020). Group norm computes per-channel statistics over the whole padded time axis, so padding can change outputs (**H**, CLM-021);
+- **padding with group-norm extractors:** the HF feature-extractor docstring says group-norm checkpoints were not trained with `attention_mask` and should be zero-padded without one, while layer-norm (lv60) checkpoints need `attention_mask` (**O**, CLM-020). Group norm computes per-channel statistics over the whole padded time axis, so padding can change outputs (**H**, CLM-021). In transformers issue #21534 a Hugging Face contributor reports that the group-norm BASE checkpoint is affected by padding while the layer-norm LARGE checkpoint is not, and calls the behaviour inherited from the official implementation; how the error scales with padding fraction is not shown there, so LAB E measures it;
 - input normalization: `do_normalize=True` applies per-utterance $(x-\mu)/\sqrt{\sigma^2+10^{-7}}$ (**O**, CLM-020); WavLM's `normalize` flag is checkpoint-dependent (**O**, CLM-013).
 
 **Worked Example (frame timing and padding statistics):**
@@ -293,7 +293,7 @@ What fraction of frames does a masking config actually hide, and how do paper, f
 - **Span masking:** choose start frames, then mask each start and the next $M-1$ frames; spans may overlap.
 - **wav2vec 2.0 values:** $p=0.065$ of time steps are sampled as starts and $M=10$ frames are masked from each, giving about 49% masked frames with a mean span of 14.7 frames (299 ms). Masked frames are replaced by one shared trained vector; quantizer inputs are not masked (**O**, CLM-004).
 - **HuBERT values:** $l=10$, $p=8\%$ (**O**, CLM-010).
-- **fairseq `mask_prob`:** default 0.65, help text "probability of replacing a token with mask". `compute_mask_indices` draws `int(mask_prob * all_sz / float(mask_length) + np.random.rand())` spans (**O**, CLM-005). So `mask_prob` $=p\cdot M$.
+- **fairseq wav2vec 2.0 `mask_prob`:** `Wav2Vec2Config` default 0.65, help text "probability of replacing a token with mask". `compute_mask_indices` draws `int(mask_prob * all_sz / float(mask_length) + np.random.rand())` spans (**O**, CLM-005). So `mask_prob` $=p\cdot M$.
 - **HF `mask_time_prob`:** default 0.05, applied during fine-tuning as SpecAugment-style masking. The docstring says that if you reason from start probability, `mask_time_prob` should be `prob_vector_start * mask_time_length` (**O**, CLM-003). Same convention as fairseq, different regime.
 
 **Mechanism Explanation:**
@@ -316,9 +316,9 @@ where:
 1. A given frame $t$ is unmasked only if none of frames $t-M+1,\dots,t$ is a start.
 2. With independent starts that has probability $(1-p)^M$; the complement is $f_{mask}$.
 3. wav2vec 2.0: $1-0.935^{10}=0.489$, matching the paper's "approximately 49%" (**D**, CLM-006).
-4. HuBERT: $1-0.92^{10}=0.566$. In fairseq convention this is `mask_prob` $=0.8$, not the code default 0.65 (**D**, CLM-006). Whether fairseq's released HuBERT recipe YAML sets 0.8 is TODO_VERIFY (CLM-029).
+4. HuBERT: $1-0.92^{10}=0.566$. In fairseq convention $p=0.08$, $l=10$ is `mask_prob` $=0.8$ (**D**, CLM-006), and fairseq's released HuBERT pre-training YAMLs (BASE, LARGE, X-LARGE) set exactly `mask_prob: 0.80` (**O**, CLM-029). The 0.65 above belongs to wav2vec 2.0's `Wav2Vec2Config`; do not carry it into a HuBERT run.
 5. HF fine-tuning default `mask_time_prob=0.05` means $p=0.005$ and $f_{mask}=1-0.995^{10}=0.049$.
-6. Span count for 10 s (499 frames) at `mask_prob=0.65`: $0.65\cdot499/10=32.4$, so 32 or 33 spans after probabilistic rounding.
+6. Span count for 10 s (499 frames) at wav2vec 2.0's `mask_prob=0.65`: $0.65\cdot499/10=32.4$, so 32 or 33 spans after probabilistic rounding.
 
 **Break cases:**
 - **paper-to-config transcription:** entering the paper's $p=0.065$ as `mask_prob` gives $p=0.0065$ and $f_{mask}=1-0.9935^{10}=0.063$, about 6% masked instead of 49%. Pre-training becomes far too easy;
@@ -478,7 +478,7 @@ where:
 HuBERT chance levels: cross entropy starts near $\ln100=4.605$ (iteration 1) and $\ln500=6.215$ (iteration 2); 500 clusters carry at most 8.97 bits per frame (**D**, CLM-009).
 
 **Code trace:**
-- fairseq @ `3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99`, `fairseq/models/hubert/hubert.py`: `HubertConfig.mask_prob=0.65`, `compute_nce`, `get_targets`, `feat2tar_ratio` (**O**, CLM-011).
+- fairseq @ `3d262bb25690e4eb2e7d3c1309b1e9c406ca4b99`, `fairseq/models/hubert/hubert.py`: `HubertConfig`, `compute_nce`, `get_targets`, `feat2tar_ratio` (**O**, CLM-011); `examples/hubert/config/pretrain/*.yaml`: `mask_prob: 0.80` in all three released recipes (**O**, CLM-029).
 - same commit, `examples/data2vec/models/data2vec_audio.py`: `average_top_k_layers=8`, `ema_decay=0.999`, `ema_end_decay=0.9999`, `loss_beta=0`, `instance_norm_target_layer` (**O**, CLM-015).
 - transformers @ `04497fc3279bd954a65dce1fa2f43bac4dba2abd`, `models/wavlm/modeling_wavlm.py` lines 147 and 180-181; unilm @ `31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd`, `wavlm/modules.py` lines 532-533 (**O**, CLM-013).
 
@@ -596,7 +596,7 @@ How should a pre-trained SSL encoder be fine-tuned, and when does its pre-traini
 
 - **CTC fine-tuning recipe (wav2vec 2.0):** add a randomly initialized output layer; train only it for the first 10k updates, then the Transformer too; never train the feature encoder; apply SpecAugment-like masking (**O**, CLM-019). CTC itself belongs to Speech Module 05.
 - **`freeze_feature_encoder`:** transformers calls `self.wav2vec2.feature_extractor._freeze_parameters()` (**O**, CLM-019).
-- **`masked_spec_embed`:** the vector that fills masked frames. If a checkpoint lacks it and `mask_time_prob>0`, fine-tuning starts with an unpretrained mask vector (**H**, CLM-022; motivated by transformers issue #49385).
+- **`masked_spec_embed`:** the vector that fills masked frames when `mask_time_prob>0`. Some checkpoints, such as `facebook/wav2vec2-base-960h`, do not contain it. In transformers versions before PR #49386 (issue #49385, closed 2026-10-29) the missing parameter was not initialized at all: `from_pretrained` skips `__init__` initialization for missing keys and `_init_weights` had no branch for it, so it held leftover memory (the issue shows values such as $3\times10^{35}$ and NaN) (**O**, CLM-022). PR #49386 adds the initialization. Record the transformers version and print the tensor's statistics after loading; the WER effect is not measured in any cited source.
 - **Top-layer re-initialization:** re-initialize the top 1-3 layers before low-label fine-tuning (**O**, CLM-018).
 - **Multilingual SSL:** XLS-R (436K h, 128 languages, up to 2B parameters), MMS (wav2vec 2.0 pre-training covering 1,406 languages; ASR for 1,107; LID for 4,017), XEUS (abstract: over 1M h, 4057 languages, adds dereverberation) (**O**, CLM-023).
 - **SSL units vs codec tokens:** k-means ids of SSL layers ("semantic" units) differ from codec RVQ tokens built for reconstruction (Speech Module 04).
@@ -629,7 +629,7 @@ where:
 **Break cases:**
 - unfreezing the conv encoder with small batches;
 - HF `mask_time_prob` copied from pre-training (0.65 masks about half of every utterance);
-- frame-to-time conversion with 50 Hz, shifting word timestamps by about 1 frame per second;
+- frame-to-time conversion at 1/49 s per frame (the paper's rounded "49 Hz") instead of the exact 20 ms jump: timestamps drift late by $50\,(1/49-1/50)$ s $=20.4$ ms per second, about one frame per second (**D**, CLM-002);
 - a model that "works" on adult read speech but fails on children, accents or reverberant rooms;
 - releasing features to third parties without considering speaker leakage.
 
@@ -660,21 +660,21 @@ where:
 
 **REFERENCE / BASELINE**
 
-- [wav2vec 2.0](https://arxiv.org/abs/2006.11477) — Baevski et al., arXiv v1 June 2020; venue TODO_VERIFY. Reading pointers: Sec 3.1 (masking), Sec 3.2 Eq. 2-4 (losses), Sec 4.2 (encoder, quantizer, $\kappa$), Sec 4.3 (fine-tuning).
-- [HuBERT](https://arxiv.org/abs/2106.07447) — Hsu et al., arXiv June 2021; venue TODO_VERIFY. Sec IV-B (k-means), Sec IV-C (layer 6 / layer 9 teachers), Sec V-C (clustering quality across layers).
-- [WavLM](https://arxiv.org/abs/2110.13900) — Chen et al., arXiv October 2021 (comment: submitted to JSTSP; venue TODO_VERIFY). Algorithm 1, Sec IV-A, Table I.
+- [wav2vec 2.0](https://arxiv.org/abs/2006.11477) — Baevski et al., NeurIPS 2020 (CLM-031). Reading pointers: Sec 3.1 (masking), Sec 3.2 Eq. 2-4 (losses), Sec 4.2 (encoder, quantizer, $\kappa$), Sec 4.3 (fine-tuning).
+- [HuBERT](https://arxiv.org/abs/2106.07447) — Hsu et al., IEEE/ACM TASLP vol. 29, 2021 (DOI 10.1109/TASLP.2021.3122291; CLM-031). Sec IV-B (k-means), Sec IV-C (layer 6 / layer 9 teachers), Sec V-C (clustering quality across layers).
+- [WavLM](https://arxiv.org/abs/2110.13900) — Chen et al., IEEE JSTSP vol. 16, 2022 (DOI 10.1109/JSTSP.2022.3188113; CLM-031). Algorithm 1, Sec IV-A, Table I.
 - [SUPERB](https://arxiv.org/abs/2105.01051) — Yang et al., Interspeech 2021 (arXiv comment).
 - [Layer-wise Analysis of a Self-supervised Speech Representation Model](https://arxiv.org/abs/2107.04734) — Pasad et al., ASRU 2021 (arXiv comment). Sec 5, Fig. 10, Table 2.
 - [BEST-RQ](https://arxiv.org/abs/2202.01855) — Chiu et al., ICML 2022 (arXiv comment). Sec 3 Eq. 1, codebook-utilization discussion.
-- [data2vec](https://arxiv.org/abs/2202.03555) — Baevski et al., arXiv February 2022; venue TODO_VERIFY. Sec 3 targets and normalization, speech setup.
-- [w2v-BERT](https://arxiv.org/abs/2108.06209) — Chung et al., arXiv August 2021; venue TODO_VERIFY.
+- [data2vec](https://arxiv.org/abs/2202.03555) — Baevski et al., ICML 2022, PMLR 162 (CLM-031). Sec 3 targets and normalization, speech setup.
+- [w2v-BERT](https://arxiv.org/abs/2108.06209) — Chung et al., ASRU 2021 (DOI 10.1109/ASRU51503.2021.9688253; CLM-031).
 - [Self-Supervised Speech Representation Learning: A Review](https://arxiv.org/abs/2205.10643) — Mohamed et al., IEEE JSTSP 2022 (DOI 10.1109/JSTSP.2022.3207050). Abstract-level reading.
 
 **MULTILINGUAL / WORKLOAD-DEPENDENT**
 
-- [XLS-R](https://arxiv.org/abs/2111.09296) — Babu et al., arXiv November 2021; venue TODO_VERIFY.
-- [MMS: Scaling Speech Technology to 1,000+ Languages](https://arxiv.org/abs/2305.13516) — Pratap et al., arXiv May 2023; venue TODO_VERIFY.
-- [XEUS](https://arxiv.org/abs/2407.00837) — Chen et al., arXiv June 2024; venue TODO_VERIFY. Abstract-level reading.
+- [XLS-R](https://arxiv.org/abs/2111.09296) — Babu et al., Interspeech 2022 (CLM-031).
+- [MMS: Scaling Speech Technology to 1,000+ Languages](https://arxiv.org/abs/2305.13516) — Pratap et al., JMLR vol. 25, 2024 (CLM-031).
+- [XEUS](https://arxiv.org/abs/2407.00837) — Chen et al., EMNLP 2024 main (CLM-031). Abstract-level reading.
 
 **CURRENT DEFAULT** (this module's recommended baseline, derived from CLM-002, CLM-012, CLM-017, CLM-019; not an adoption survey): start from a public WavLM or HuBERT-family checkpoint for English general-purpose features, or XLS-R/MMS-family checkpoints for multilingual work; read features with a learned weighted sum over all layers; fine-tune with a frozen conv encoder, staged unfreezing and a CTC head; pin `config.json`, feature-extractor normalization and padding policy; compute frames with $\lfloor(n-400)/320\rfloor+1$.
 
@@ -685,12 +685,11 @@ where:
 - [A SUPERB-Style Benchmark of Self-Supervised Speech Models for Audio Deepfake Detection](https://arxiv.org/abs/2603.01482) — Ali et al., March 2026 (DOI lists ASRU 2025). 20 models; XLS-R, UniSpeech-SAT and WavLM Large strongest; generative approaches degrade sharply under degradations (CLM-024).
 - [On the Use of Self-Supervised Representation Learning for Speaker Diarization and Separation](https://arxiv.org/abs/2512.15224) — Baroudi et al., Dec 2025. Benchmark coverage gaps (CLM-024).
 - [Self-Supervised Models for Phoneme Recognition: Applications in Children's Speech](https://arxiv.org/abs/2503.04710) — Medin et al., arXiv March 2025 (DOI lists Interspeech 2024). Unfreezing helps for child speech (CLM-025).
-- [Eta-WavLM](https://arxiv.org/abs/2505.19273) — Ruggiero et al., May 2025. Linear removal of speaker identity (CLM-025).
-- [Speech Discrete Tokens or Continuous Features?](https://arxiv.org/abs/2508.17863) — Wang et al., Aug 2025. Continuous features generally better for SLU in SpeechLLMs; changes the CURRENT DEFAULT for SpeechLLM inputs toward continuous features unless a discrete interface is required (CLM-025).
-- [Self-Supervised Speech Models Encode Phonetic Context via Position-dependent Orthogonal Subspaces](https://arxiv.org/abs/2603.12642) — Choi et al., March 2026 (CLM-025).
-- TODO_VERIFY (CLM-029): venues for the papers marked above, and fairseq's HuBERT recipe `mask_prob`.
+- [Eta-WavLM](https://arxiv.org/abs/2505.19273) — Ruggiero et al., Findings of ACL 2025 (CLM-031). Linear removal of speaker identity (CLM-025).
+- [Speech Discrete Tokens or Continuous Features?](https://arxiv.org/abs/2508.17863) — Wang et al., EMNLP 2025 main (CLM-031). Continuous features generally better for SLU in SpeechLLMs; changes the CURRENT DEFAULT for SpeechLLM inputs toward continuous features unless a discrete interface is required (CLM-025).
+- [Self-Supervised Speech Models Encode Phonetic Context via Position-dependent Orthogonal Subspaces](https://arxiv.org/abs/2603.12642) — Choi et al., arXiv preprint, March 2026; submitted to Interspeech 2026, acceptance not confirmed (TODO_VERIFY, CLM-032) (CLM-025).
 
-**LEGACY / INSUFFICIENT:** last-layer-only features; 50 Hz frame assumption; paper $p$ pasted into `mask_prob`; SUPERB overall score as the only selection criterion; unfreezing the conv encoder by default; MFCC/fbank-only features where SSL checkpoints exist for the language.
+**LEGACY / INSUFFICIENT:** last-layer-only features; $n/320$ frame counts and 1/49 s-per-frame timestamps; paper $p$ pasted into `mask_prob`; SUPERB overall score as the only selection criterion; unfreezing the conv encoder by default; MFCC/fbank-only features where SSL checkpoints exist for the language.
 
 **PRODUCTION SOURCE TRACE**
 
@@ -698,10 +697,11 @@ where:
   - `fairseq/models/wav2vec/wav2vec2.py`: `Wav2Vec2Config`, `compute_preds`, `get_extra_losses` (CLM-005, CLM-008).
   - `fairseq/data/data_utils.py`: `compute_mask_indices` (CLM-005).
   - `fairseq/models/hubert/hubert.py`: `HubertConfig`, `compute_nce`, `get_targets` (CLM-011).
+  - `examples/hubert/config/pretrain/hubert_{base_librispeech,large_librivox,xlarge_librivox}.yaml`: `mask_prob: 0.80` (CLM-029).
   - `examples/data2vec/models/data2vec_audio.py`: `Data2VecAudioConfig`, EMA teacher (CLM-015).
 - `huggingface/transformers` @ `04497fc3279bd954a65dce1fa2f43bac4dba2abd` (main, not a release), read 2026-11-30:
   - `configuration_wav2vec2.py`: defaults vs docstring (CLM-003).
-  - `modeling_wav2vec2.py`: `_get_feat_extract_output_lengths`, `freeze_feature_encoder`, `masked_spec_embed` (CLM-003, CLM-019).
+  - `modeling_wav2vec2.py`: `_get_feat_extract_output_lengths`, `freeze_feature_encoder`, `masked_spec_embed` (CLM-003, CLM-019; initialization of a missing `masked_spec_embed` depends on whether the installed version includes PR #49386, CLM-022).
   - `feature_extraction_wav2vec2.py`: normalization, attention-mask guidance (CLM-020).
   - `models/wavlm/modeling_wavlm.py`: gated relative position bias (CLM-013).
 - `microsoft/unilm` @ `31c5b904ca1bf2afb4c234a6675c683a4e5fc7cd`, read 2026-11-30: `wavlm/WavLM.py` (`WavLMConfig`, `compute_mask_indices`), `wavlm/modules.py` (CLM-005, CLM-013).
@@ -720,7 +720,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** the closed form $\lfloor(n-400)/320\rfloor+1$ matches the library for all tested lengths; a model built from the docstring kernels disagrees on about three quarters of non-whole-second lengths.
 - **Independent Variables:** input length (including 399, 400, 16000, 16100 samples), kernel list (code vs docstring), checkpoint.
 - **Dependent Variables:** frame count, receptive field, timestamp of frame centres, mismatch count.
-- **Break & Falsify:** feed sub-400-sample chunks; build a config with docstring kernels; convert frames to time at 50 Hz and measure word-timestamp drift on a 60 s clip.
+- **Break & Falsify:** feed sub-400-sample chunks; build a config with docstring kernels; convert frames to time at 1/49 s per frame and measure word-timestamp drift on a 60 s clip (predicted about 1.22 s late at the end).
 - **Alignment:** Lesson 3.2.
 - **Effort Estimate:** 3h.
 
@@ -753,7 +753,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** top-layer re-initialization helps more at 10 min than at 1 h; `mask_time_prob=0.65` hurts both.
 - **Independent Variables:** label budget, freezing schedule, re-initialized layers, `mask_time_prob`, seed.
 - **Dependent Variables:** dev/test WER with paired bootstrap CI, training time, load warnings (including `masked_spec_embed`).
-- **Break & Falsify:** unfreeze the conv encoder; load a checkpoint without `masked_spec_embed` (**H**, CLM-022). Falsify if re-initialization gains are within CI at both budgets.
+- **Break & Falsify:** unfreeze the conv encoder; load `facebook/wav2vec2-base-960h` (no `masked_spec_embed`) and log the tensor's min, max and NaN count, then compare a transformers version before and after PR #49386 (**O**, CLM-022). Falsify if re-initialization gains are within CI at both budgets.
 - **Alignment:** Lesson 3.7.
 - **Effort Estimate:** 6h.
 
@@ -761,7 +761,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** CPU.
 - **Objective:** measure output differences between single and batched inference for a group-norm and a layer-norm checkpoint across padding ratios and normalization settings.
-- **Pre-Registered Hypothesis:** (**H**, CLM-021) group-norm differences grow with padding ratio; layer-norm with attention mask stays near float tolerance.
+- **Pre-Registered Hypothesis:** (**H**, CLM-021; the issue #21534 report covers only the group-norm vs layer-norm contrast) group-norm differences grow with padding ratio; layer-norm with attention mask stays near float tolerance.
 - **Independent Variables:** checkpoint norm type, padding ratio (0, 0.5, 0.67, 0.9), `attention_mask` on/off, `do_normalize`, WavLM `normalize`.
 - **Dependent Variables:** max absolute feature difference, greedy CTC transcript difference, WER delta.
 - **Break & Falsify:** pass `attention_mask` to a group-norm checkpoint; normalize over padded audio; reject if group-norm differences stay within tolerance.
@@ -879,6 +879,11 @@ assert 600 / 12.5 == 48 and 1800 / 12.5 == 144
 assert 2000 * 3600 * 32000 == 230_400_000_000
 assert math.isclose(436000 * 3600 * 32000 / 1e12, 50.2272) and math.isclose(60000 * 3600 * 32000 / 1e12, 6.912)
 assert 768 * 32 + 32 == 24608 and frames(16000) >= 20 + 2
+
+# Frame-to-time drift at 1/49 s per frame vs the exact 20 ms jump
+drift = lambda t: 50 * t * (1 / 49 - 1 / 50)
+assert math.isclose(drift(1), 0.0204, abs_tol=1e-4) and math.isclose(drift(60), 1.2245, abs_tol=1e-4)
+assert all(n // 320 - frames(n) in (0, 1) for n in range(400, 48000))
 print("ok")
 ```
 
@@ -890,10 +895,10 @@ print("ok")
 A team fine-tuned a wav2vec 2.0 BASE checkpoint and moved inference from one-utterance-at-a-time to dynamic batching. Offline WER on the test set rises for short utterances only. Word timestamps drift late by roughly 20 ms per second of audio. A config review shows `mask_prob: 0.065` in the team's continued-pre-training run and `mask_time_prob: 0.65` in the fine-tuning config. A rebuilt model from documentation produces zero frames for some 25 ms streaming chunks.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** group-norm padding effect; `attention_mask` passed to a group-norm checkpoint; feature normalization computed over padded audio; frame-to-time conversion at 50 Hz instead of $\lfloor(n-400)/320\rfloor+1$ frames with 20 ms jump; docstring kernels in a rebuilt config; masking convention errors in pre-training (6% masked) and fine-tuning (about 49% masked); missing `masked_spec_embed`; domain shift in the short-utterance slice.
+1. **Form Competing Hypotheses:** group-norm padding effect; `attention_mask` passed to a group-norm checkpoint; feature normalization computed over padded audio; frame-to-time conversion at 1/49 s per frame instead of the exact 20 ms jump (frame $j$ centred at $20j+12.5$ ms); docstring kernels in a rebuilt config; masking convention errors in pre-training (6% masked) and fine-tuning (about 49% masked); missing `masked_spec_embed` loaded as uninitialized memory on a pre-PR #49386 transformers version; domain shift in the short-utterance slice.
 2. **Identify Missing Evidence:** checkpoint `config.json` (`feat_extract_norm`, `conv_kernel`), feature-extractor settings, padding ratios per batch, realized masked fractions logged during training, model-load warnings, timestamp code, per-length WER slices.
 3. **Design Discriminating Measurements:** replay the same utterances single vs batched with padding ratio controlled (LAB E); recompute frame counts with the library function; recompute realized masked fraction for both configs; retest timestamps on a clip with known word boundaries.
-4. **Rank Explanations:** a WER change that grows with padding ratio and disappears at ratio 0 points at padding; a drift linear in duration points at frame-rate conversion; poor training curves point at masking.
+4. **Rank Explanations:** a WER change that grows with padding ratio and disappears at ratio 0 points at padding; a drift linear in duration (about 20 ms per second) points at 1/49 s frame-to-time conversion; poor training curves point at masking.
 5. **Intervene:** bucket batches by length or run group-norm models unbatched; remove `attention_mask` for group-norm checkpoints per the feature-extractor guidance; fix the timestamp formula; set `mask_prob=0.65` (paper $p=0.065$) and `mask_time_prob=0.05`; load configs from checkpoints, not docs.
 6. **Remeasure:** batched vs single parity within tolerance, per-length WER slices with paired CI, timestamp error on the boundary clip, realized masked fractions logged per run.
 
@@ -925,7 +930,7 @@ Submit the checkpoint and config manifest, frame and masking calculations, probe
 ### Rubric Dimensions
 
 - **Mechanism:** *Insufficient* says "a pretrained encoder". *Competent* names the target, guard and layer behavior of the chosen family. *Strong* links each failure seen in the data to one of those components.
-- **Mathematics:** *Insufficient* quotes 50 Hz or `mask_prob` as a per-frame rate. *Competent* computes frames, masked fraction and loss chance levels. *Strong* checks predictions against logs and library functions.
+- **Mathematics:** *Insufficient* counts frames as $n/320$, converts frames to time at 1/49 s, or reads `mask_prob` as a per-frame rate. *Competent* computes frames, masked fraction and loss chance levels. *Strong* checks predictions against logs and library functions.
 - **Evaluation:** *Insufficient* cites SUPERB overall scores. *Competent* runs frozen probes with seeds on target slices. *Strong* separates probe budget, aggregation and domain effects.
 - **Implementation:** *Insufficient* trusts docs. *Competent* reads configs from checkpoints and pins commits. *Strong* traces the code path for each config value used.
 - **Diagnosis:** *Insufficient* retrains on failure. *Competent* replays single vs batched and recomputes configs. *Strong* ranks timing, objective and read-out causes with discriminating measurements.
