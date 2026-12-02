@@ -560,7 +560,7 @@ How do we align audio, video, and text that arrive on different clocks, and how 
   - temporal position IDs tied to absolute time;
   - audio and video interleaved in 2 s chunks;
   - block-wise encoders for streaming prefill.
-  - This is one reported architecture, not a general contract; streaming speech depth is in `speech-ai/04-streaming-speech`.
+  - This is one reported architecture, not a general contract; streaming speech depth is in `speech-ai/11-streaming-speech-systems`.
 
 **Mechanism Explanation:**
 
