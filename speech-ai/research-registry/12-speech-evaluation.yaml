@@ -1,7 +1,7 @@
 module: "12-speech-evaluation"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "Split from satellite speech-ai/05-speech-evaluation into a single-knowledge-type module. Dossier 12 (verified 2026-11-29) plus 2026-11-30 additions: Whisper normalizers executed at the pin, ITU-R BS.1534-3 full text read, UTMOS HF Space revision pinned and score.py read, jiwer cer/cer_default read. P.800/P.808 full texts, Bisani and Ney content, sc_stats test names, and title-level frontier items remain TODO_VERIFY."
+change_reason: "Split from satellite speech-ai/05-speech-evaluation into a single-knowledge-type module. Dossier 12 (verified 2026-11-29) plus 2026-11-30 additions: Whisper normalizers executed at the pin, ITU-R BS.1534-3 full text read, UTMOS HF Space revision pinned and score.py read, jiwer cer/cer_default read. 2026-12-01 verification pass: SCTK sc_stats test list read at the pin; ITU-T P.800 opinion scale and P.808 crowdsourcing screening read in full text; ITU-T G.114 one-way delay planning values read; UTMOS Space lightning_module.py read (no phoneme input; judge_id 288 is a fixed index); UTMOSv2/T05 and TTSDS read at abstract level. Bisani and Ney content, P.808 vote counts and Audiobox Aesthetics axes remain TODO_VERIFY."
 claims:
   - id: CLM-001
     claim: "At jiwer commit 2227002889f20f3fb19d523eeb322732cb67b431, process_words aligns each reference/hypothesis pair with rapidfuzz Levenshtein.opcodes, sums hits, substitutions, deletions and insertions over all sentences (pooled), computes WER=(S+D+I)/(H+S+D) and MER=(S+D+I)/(H+S+D+I), and returns the insertion count as WER when the total reference length is zero."
@@ -163,33 +163,36 @@ claims:
     confidence: medium
     assumptions: ["Resampled units are exchangeable within the population sampled.", "Percentile interval with 1000 replicates and random.Random(0)."]
     derivation: "Errors within an utterance and utterances within a speaker are correlated, so resampling finer units underestimates variance; pairing cancels per-item difficulty shared by both systems. Interval computed in the README runnable check."
-    limitations: ["Percentile bootstrap is approximate for small or skewed samples; the primary ASR citation (Bisani and Ney 2004) is TODO_VERIFY."]
+    limitations: ["Percentile bootstrap is approximate for small or skewed samples.", "The resampling-unit rule is derived from the independence assumption of the bootstrap; it is not attributed to any paper (Bisani and Ney 2004 content is TODO_VERIFY, CLM-031)."]
     curriculum_usage: { lessons: ["12.3"], labs: ["LAB-B"] }
   - id: CLM-013
-    claim: "Bisani and Ney (ICASSP 2004) describe bootstrap confidence intervals and paired comparison for ASR evaluation, and SCTK sc_stats implements named significance tests (a MAPSSWE output exists in test data); the paper content and the full list of sc_stats tests were not read."
-    provenance: TODO_VERIFY
+    claim: "At SCTK commit 9688a26882a688132a5e414cadcb4c19b6fffaba, sc_stats 'statistically compares the performance of two or more ASR systems which have been run on identical test data'; its -t option selects among mcn, mapsswe, sign, wilc, anovar and std4, implementing McNemar (sentence error), the Matched Pair Sentence Segment (Word Error) test MAPSSWE, the sign test, the Wilcoxon signed-rank test and ANOVA, with std4 the default group of McNemar, MAPSSWE, sign and Wilcoxon."
+    provenance: VERIFIED_FACT
     domain: statistics
-    concepts: [bootstrap_interval, paired_comparison]
-    confidence: low
+    concepts: [paired_comparison]
+    confidence: high
     evidence:
-      - { source_type: paper, tier: 1, title: "Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation", authors: "Maximilian Bisani, Hermann Ney", year: "2004", url: "https://doi.org/10.1109/ICASSP.2004.1326009", section: "citation metadata only" }
       - source_type: source_code
         tier: 1
         title: "SCTK sc_stats"
         repository: "https://github.com/usnistgov/SCTK"
         commit: "9688a26882a688132a5e414cadcb4c19b6fffaba"
-        verification_date: "2026-11-29"
-        file: "doc/sc_stats.htm; src/sclite/sc_stats.c"
-        symbol: "sc_stats (test list unread)"
-    curriculum_usage: { lessons: ["12.3"] }
+        verification_date: "2026-12-01"
+        file: "src/sclite/sc_stats.c; doc/sc_stats.htm"
+        symbol: "sc_stats usage string (-t [ mcn | mapsswe | sign | wilc | anovar | std4 ])"
+    limitations: ["Test names and selection read from the usage string and test identifiers; the statistical details of each test were not re-derived here."]
+    curriculum_usage: { lessons: ["12.3"], labs: ["LAB-B"] }
   - id: CLM-014
-    claim: "ITU-T P.800 (08/96) defines laboratory ACR listening tests with a five-category scale averaged into MOS, and ITU-T P.808 (06/21) adapts ACR to crowdsourcing with rater qualification and gold questions; only titles and summaries were read, so scale labels, vote counts and screening rules are unconfirmed."
-    provenance: TODO_VERIFY
+    claim: "ITU-T P.800 (08/96) scores its five-category opinion scale Excellent=5, Good=4, Fair=3, Poor=2, Bad=1 and takes the mean score as the MOS (a note says older 4..0 codings must be raised by one), and Annex B specifies Absolute Category Rating (ACR). ITU-T P.808 (06/21), 'Subjective evaluation of speech quality with a crowdsourcing approach', splits a test into Qualification, Training and Rating jobs; rating jobs should contain gold-standard and trapping questions (answers known to or expected by the experimenter), recommended as one of each per 10 stimuli; two-eared headphones are recommended and checked at the start of each rating job, and listeners without normal hearing or who misuse the system are excluded."
+    provenance: VERIFIED_FACT
     domain: listening_tests
     concepts: [mean_opinion_score]
-    confidence: low
-    evidence: [{ source_type: specification, tier: 1, title: "ITU-T P.800 / P.808", url: "https://www.itu.int/rec/T-REC-P.808", section: "summary pages only; full texts not opened (fetch failed 2026-11-30)" }]
-    curriculum_usage: { lessons: ["12.4"] }
+    confidence: high
+    evidence:
+      - { source_type: specification, tier: 1, title: "ITU-T P.800 Methods for subjective determination of transmission quality", year: "1996", url: "https://www.itu.int/rec/T-REC-P.800-199608-I", section: "opinion scale scoring; Annex B (ACR)", accessed_at: "2026-12-01" }
+      - { source_type: specification, tier: 1, title: "ITU-T P.808 Subjective evaluation of speech quality with a crowdsourcing approach", year: "2021", url: "https://www.itu.int/rec/T-REC-P.808", section: "6 (Qualification, Training, Rating jobs); 6.3.4; 6.3.8", accessed_at: "2026-12-01" }
+    limitations: ["The 5..1 scoring was read in the conversation-opinion passage of P.800; the Annex B listening-quality labels were not separately quoted.", "P.808 minimum vote counts per stimulus and rater-count thresholds were not found and remain TODO_VERIFY."]
+    curriculum_usage: { lessons: ["12.4"], labs: ["LAB-C"] }
   - id: CLM-015
     claim: "ITU-R BS.1534-3 (2015-10) MUSHRA is a double-blind multi-stimulus test with hidden reference and hidden anchors: a continuous quality scale with five equal intervals (Excellent..Bad) normalized to 0-100; a standard 3.5 kHz low-pass anchor and a 7 kHz mid anchor; at most 12 signals per trial; post-screening excludes assessors who rate the hidden reference below 90 on more than 15% of items or the mid anchor above 90 on more than 15% of items, unless more than 25% of assessors rate the mid anchor above 90 on an item; no more than 20 assessors are often sufficient under tight control; reports state significance levels, 0.05 being traditional."
     provenance: VERIFIED_FACT
@@ -239,7 +242,16 @@ claims:
         verification_date: "2026-11-30"
         file: "score.py; predict.py"
         symbol: "Score.__init__; Score.score; main"
-    limitations: ["lightning_module.py not read: whether judge_id 288 is the mean listener and whether phoneme input is used are unconfirmed."]
+      - source_type: source_code
+        tier: 1
+        title: "UTMOS demo Space model construction"
+        repository: "https://huggingface.co/spaces/sarulab-speech/UTMOS-demo"
+        commit: "47212055c2ecfb02d40cec2395233b83295d3d30"
+        verification_date: "2026-12-01"
+        file: "lightning_module.py; model.py"
+        symbol: "BaselineLightningModule.construct_model; LDConditioner"
+        execution_path: "construct_model builds feature_extractors = [SSL wav2vec_small, DomainEmbedding(3,128)] only; PhonemeEncoder is imported but not instantiated; score.py batch holds only wav, domains, judge_id; LDConditioner(judge_dim=128, num_judges=3000) uses phoneme features only if present"
+    limitations: ["judge_id is set to 288 without a comment; no source in the Space states that index 288 is the paper's mean listener, so it is taught only as a fixed judge-embedding index."]
     curriculum_usage: { lessons: ["12.5"], labs: ["LAB-C"] }
   - id: CLM-019
     claim: "The VoiceMOS Challenge 2022 reports MSE, LCC and SRCC at utterance and system level and states that for ranking synthesis systems SRCC is of most interest."
@@ -271,15 +283,16 @@ claims:
       - { source_type: paper, tier: 2, title: "SpeechBERTScore: Reference-Aware Automatic Evaluation of Speech Generation Leveraging NLP Evaluation Metrics", authors: "Takaaki Saeki et al.", year: "2024", url: "https://arxiv.org/abs/2401.16812", section: "Abstract", accessed_at: "2026-11-29" }
     curriculum_usage: { lessons: ["12.5"] }
   - id: CLM-022
-    claim: "UTMOSv2 (T05 system), TTSDS and Meta Audiobox Aesthetics are newer automatic TTS/audio quality measures; their methods and results were read at title or abstract level only."
-    provenance: TODO_VERIFY
+    claim: "Abstract level: the T05 system (UTMOSv2 lineage; Baba et al., SLT 2024) combines SSL speech features with a pretrained image classifier applied to spectrograms, training the two predictors separately and then fine-tuning on fused features, and reports first place on 7 of 16 metrics and second on the other 9 in VoiceMOS 2024 Track 1; TTSDS (Minixhofer, Klejch, Bell; SLT 2024) scores factors such as prosody, speaker identity and intelligibility by comparing each factor's distribution with real-speech and noise datasets, averages them unweighted, and reports strong correlation with human evaluation across 35 TTS systems from 2008-2024; Meta Audiobox Aesthetics (Tjandra et al., 2025) is a no-reference per-item predictor trained under annotation guidelines that split perception into four axes, reported comparable or superior to human-MOS-based baselines (all author-reported)."
+    provenance: VERIFIED_FACT
     domain: automatic_judges
     concepts: [predicted_mos]
-    confidence: low
+    confidence: medium
     evidence:
-      - { source_type: paper, tier: 2, title: "The T05 System for The VoiceMOS Challenge 2024", year: "2024", url: "https://arxiv.org/abs/2409.09305", section: "title only" }
-      - { source_type: paper, tier: 2, title: "TTSDS -- Text-to-Speech Distribution Score", year: "2024", url: "https://arxiv.org/abs/2407.12707", section: "title only" }
-      - { source_type: paper, tier: 2, title: "Meta Audiobox Aesthetics", year: "2025", url: "https://arxiv.org/abs/2502.05139", section: "title/abstract" }
+      - { source_type: paper, tier: 2, title: "The T05 System for The VoiceMOS Challenge 2024: Transfer Learning from Deep Image Classifier to Naturalness MOS Prediction of High-Quality Synthetic Speech", authors: "Kaito Baba et al.", year: "2024", url: "https://arxiv.org/abs/2409.09305", section: "Abstract", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 2, title: "TTSDS -- Text-to-Speech Distribution Score", authors: "Christoph Minixhofer, Ondrej Klejch, Peter Bell", year: "2024", url: "https://arxiv.org/abs/2407.12707", section: "Abstract", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 2, title: "Meta Audiobox Aesthetics: Unified Automatic Quality Assessment for Speech, Music, and Sound", authors: "Andros Tjandra et al.", year: "2025", url: "https://arxiv.org/abs/2502.05139", section: "Abstract", accessed_at: "2026-12-01" }
+    limitations: ["Abstract-level reading only: Audiobox Aesthetics axis names, data sizes and numeric results, and TTSDS correlation coefficients, remain TODO_VERIFY."]
     curriculum_usage: { lessons: ["12.5"] }
   - id: CLM-023
     claim: "Seed-TTS (Sec 3.1) measures intelligibility as WER of Whisper-large-v3 (English) or Paraformer-zh (Chinese) transcripts, speaker similarity as cosine of WavLM-large embeddings fine-tuned for speaker verification, and subjective quality with CMOS."
@@ -316,12 +329,14 @@ claims:
     derivation: "Definitions of RTF/RTFx and nearest-rank percentile; complement rule for independent events. Asserted in the README runnable check."
     curriculum_usage: { lessons: ["12.7"], labs: ["LAB-D"] }
   - id: CLM-027
-    claim: "Specific latency targets for speech products (for example a turn budget in milliseconds) were not sourced for this module and must not be taught as constants."
-    provenance: TODO_VERIFY
+    claim: "ITU-T G.114 (05/2003) Sec 4 recommends not exceeding a one-way delay of 400 ms for general network planning and states that below 150 ms most applications, speech and non-speech, experience essentially transparent interactivity, while highly interactive tasks can be affected by much lower delays; these are network one-way (mouth-to-ear) planning values, not ASR or TTS turn-latency budgets, and no product turn budget was sourced for this module."
+    provenance: VERIFIED_FACT
     domain: performance
     concepts: [latency_percentile]
-    confidence: low
-    curriculum_usage: { lessons: ["12.7"] }
+    confidence: high
+    evidence: [{ source_type: specification, tier: 1, title: "ITU-T G.114 One-way transmission time", year: "2003", url: "https://www.itu.int/rec/T-REC-G.114-200305-I", section: "4", accessed_at: "2026-12-01" }]
+    limitations: ["Network transmission planning values; an end-to-end voice-agent turn includes endpointing, ASR, generation and TTS time and is owned by Speech Module 13."]
+    curriculum_usage: { lessons: ["12.7"], labs: ["LAB-D"] }
   - id: CLM-028
     claim: "On conversational or numeric audio, switching between wer_default, wer_standardize and Whisper English normalization moves pooled WER by more than the paired bootstrap interval between two adjacent model sizes."
     provenance: HYPOTHESIS
@@ -355,3 +370,14 @@ claims:
       measurement_target: "System-level SRCC between listener MOS and predicted MOS, by subset."
       falsifying_observation: "The predictor ranks out-of-domain or overlapping systems as accurately as separated in-domain ones, or fails on the separated in-domain ones."
     curriculum_usage: { lessons: ["12.5"], labs: ["LAB-C"] }
+  - id: CLM-031
+    claim: "Bisani and Ney (ICASSP 2004, vol. 1, pp. 409-412) propose bootstrap estimates for confidence intervals in ASR performance evaluation; the authors' BootLog utility applies them to sentence-wise and speaker-wise result files for comparing two systems. The paper's methods and findings were not read."
+    provenance: TODO_VERIFY
+    domain: statistics
+    concepts: [bootstrap_interval, paired_comparison]
+    confidence: low
+    evidence:
+      - { source_type: paper, tier: 1, title: "Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation", authors: "Maximilian Bisani, Hermann Ney", year: "2004", url: "https://doi.org/10.1109/ICASSP.2004.1326009", section: "citation metadata only" }
+      - { source_type: official_docs, tier: 2, title: "BootLog (authors' tool page)", url: "http://www-i6.informatik.rwth-aachen.de/~bisani/bootlog.html", section: "tool description and example files", accessed_at: "2026-12-01" }
+    limitations: ["Full paper not opened; do not attribute any resampling-unit recommendation to it."]
+    curriculum_usage: { lessons: ["12.3"] }

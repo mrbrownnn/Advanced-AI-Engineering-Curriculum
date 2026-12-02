@@ -66,11 +66,11 @@ mechanisms:
     evidence_ids: ["CLM-003", "CLM-004", "CLM-005", "CLM-006", "CLM-007", "CLM-008"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
-    description: "Aggregation and uncertainty: pooled, per-unit mean, filtered mean and per-dataset average are distinct rules used by real tools; bootstrap intervals resample at the unit of dependence and paired resampling compares systems on identical items."
+    description: "Aggregation and uncertainty: pooled, per-unit mean, filtered mean and per-dataset average are distinct rules used by real tools; bootstrap intervals resample at the coarsest unit across which items are assumed independent (a derivation from the bootstrap's independence assumption), and paired resampling or SCTK sc_stats paired tests (McNemar, MAPSSWE, sign, Wilcoxon) compare systems on identical items."
     evidence_ids: ["CLM-001", "CLM-008", "CLM-009", "CLM-010", "CLM-012", "CLM-013"]
     derived_from: ["MECH-01"]
   - id: "MECH-04"
-    description: "Listening tests: ACR rates stimuli in isolation; MUSHRA rates all conditions against an open reference with hidden reference and anchors and post-screens assessors; intervals must reflect listener and item dependence."
+    description: "Listening tests: ACR rates stimuli in isolation on a 5..1 scale (P.800) and crowdsourced ACR screens workers with qualification, headphone checks, gold-standard and trapping questions (P.808); MUSHRA rates all conditions against an open reference with hidden reference and anchors and post-screens assessors; intervals must reflect listener and item dependence."
     evidence_ids: ["CLM-014", "CLM-015", "CLM-016", "CLM-023"]
     derived_from: ["MECH-03"]
   - id: "MECH-05"
@@ -82,7 +82,7 @@ mechanisms:
     evidence_ids: ["CLM-010", "CLM-023", "CLM-024", "CLM-025"]
     derived_from: ["MECH-01", "MECH-02", "MECH-03"]
   - id: "MECH-07"
-    description: "Speed metrics: RTF/RTFx are throughput ratios under stated hardware and batch conditions; latency needs a percentile distribution with sample size and load; targets need a product source."
+    description: "Speed metrics: RTF/RTFx are throughput ratios under stated hardware and batch conditions; latency needs a percentile distribution with sample size and load; G.114 150 ms/400 ms are network one-way planning values, not ASR/TTS or turn budgets, so targets need a product source with matching scope."
     evidence_ids: ["CLM-008", "CLM-026", "CLM-027"]
     derived_from: []
 
@@ -130,7 +130,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-009", "CLM-010", "CLM-013"]
     derived_from: ["MECH-03", "MECH-06"]
   - id: "IMPL-04"
-    description: "UTMOS demo Space at 4721205: Score.score resamples to 16 kHz, fixes domains=0 and judge_id=288, maps frame mean by *2+3; single strong learner, not the stacked ensemble."
+    description: "UTMOS demo Space at 4721205: Score.score resamples to 16 kHz, fixes domains=0 and a fixed judge-embedding index judge_id=288 (not documented as the mean listener), maps frame mean by *2+3; construct_model has no phoneme encoder; single strong learner, not the stacked ensemble."
     evidence_ids: ["CLM-018"]
     derived_from: ["MECH-05"]
 
@@ -172,15 +172,15 @@ research_connections:
     evidence_ids: ["CLM-007", "CLM-008"]
     derived_from: ["MECH-02", "MECH-07"]
   - id: "RESEARCH-02"
-    description: "Automatic speech quality judges 2024-2026 (AudioMOS 2025, SpeechJudge, Beyond Naturalness, SpeechBERTScore; UTMOSv2/TTSDS/Audiobox Aesthetics TODO_VERIFY)."
+    description: "Automatic speech quality judges 2024-2026 (AudioMOS 2025, SpeechJudge, Beyond Naturalness, SpeechBERTScore; UTMOSv2/T05, TTSDS and Audiobox Aesthetics at abstract level)."
     evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
     derived_from: ["MECH-05"]
 
 todo_verify:
   - id: "TODO-01"
-    description: "Open ITU-T P.800 and P.808 full texts; read Bisani and Ney 2004 and the SCTK sc_stats test list; read UTMOS Space lightning_module.py (judge 288, phoneme input); source any latency target."
-    evidence_ids: ["CLM-013", "CLM-014", "CLM-022", "CLM-027"]
-    derived_from: ["MECH-03", "MECH-04", "MECH-07"]
+    description: "Read Bisani and Ney 2004 in full; find P.808 minimum vote and rater-count thresholds; read Audiobox Aesthetics beyond the abstract (axis names, results)."
+    evidence_ids: ["CLM-031", "CLM-014", "CLM-022"]
+    derived_from: ["MECH-03", "MECH-04", "MECH-05"]
 
 candidate_capabilities:
   - { capability: "Compute and reproduce WER/MER/CER with a pinned tool and normalizer, and predict what the normalizer changes.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "IMPL-01", "IMPL-02", "FAIL-01"] }

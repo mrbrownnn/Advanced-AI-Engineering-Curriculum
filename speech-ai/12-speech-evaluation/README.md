@@ -2,12 +2,7 @@
 
 ## 00 Why This Module Exists
 
-A speech metric is a measurement procedure, not a number. "WER 8.1%" means nothing until you know five things:
-- the reference transcripts;
-- the text normalizer;
-- the aggregation rule;
-- the slices;
-- the uncertainty.
+A speech metric is a measurement procedure, not a number. "WER 8.1%" means nothing until you know five things: the reference transcripts, the text normalizer, the aggregation rule, the slices, and the uncertainty.
 
 Two teams can report different WERs for the same transcripts, and both can be arithmetically correct. A TTS score from an automatic predictor can rank systems differently from human listeners. A throughput figure can look excellent while single requests are slow.
 
@@ -39,16 +34,12 @@ Scope boundaries:
 - End-to-end turn latency and endpointing targets belong to Speech Module 13.
 - General evaluation design (judge validity, offline–online mismatch) belongs to core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md).
 
-**Research cutoff:** 2026-11-29. Sources were read from the module dossier (2026-11-29) and in this revision (2026-11-30):
-- Pinned code was read statically: `openai/whisper`, `jitsi/jiwer`, `usnistgov/SCTK`, `BytedanceSpeech/seed-tts-eval`, `sarulab-speech/UTMOS22`, and the UTMOS Hugging Face Space at a pinned revision.
+**Research cutoff:** 2026-11-29. Sources were read from the module dossier (2026-11-29) and in revisions on 2026-11-30 and 2026-12-01:
+- Pinned code was read statically: `openai/whisper`, `jitsi/jiwer`, `usnistgov/SCTK` (including the `sc_stats` test list), `BytedanceSpeech/seed-tts-eval`, `sarulab-speech/UTMOS22`, and the UTMOS Hugging Face Space at a pinned revision (`score.py` and `lightning_module.py`).
 - The Whisper normalizers were **executed** at the pinned commit on 2026-11-30 (Lesson 12.2).
-- ITU-R BS.1534-3 (MUSHRA) was read in full text on 2026-11-30.
-- Still `TODO_VERIFY`:
-  - the full texts of ITU-T P.800 and P.808;
-  - the content of Bisani and Ney (2004);
-  - the names of the `sc_stats` tests;
-  - the content of UTMOSv2, TTSDS, and Audiobox Aesthetics;
-  - any latency target.
+- Full texts read: ITU-R BS.1534-3 (MUSHRA), ITU-T P.800 and P.808 (scale and crowdsourcing screening), and ITU-T G.114 §4 (one-way delay).
+- UTMOSv2 (T05), TTSDS, and Audiobox Aesthetics were read at abstract level only.
+- Still `TODO_VERIFY`: the content of Bisani and Ney (2004), P.808 vote-count thresholds, and Audiobox Aesthetics' axis names and results.
 
 **Module Orientation**
 
@@ -72,12 +63,7 @@ Scope boundaries:
 - Core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md): evaluation sets, slices, judge validity.
 - Speech Module 06: Whisper-style decoding and its tokenizer, which explain why Whisper's normalizer exists.
 - Speech Modules 08–10: what a TTS system outputs and what "zero-shot voice cloning" means.
-- Mathematical prerequisites:
-  - dynamic programming (edit distance);
-  - sample mean and standard deviation;
-  - Student's $t$ distribution;
-  - percentiles;
-  - cosine similarity.
+- Mathematical prerequisites: dynamic programming (edit distance), sample mean and standard deviation, Student's $t$ distribution, percentiles, and cosine similarity.
 
 ## 02 Target Mastery
 
@@ -207,13 +193,7 @@ flowchart LR
 ```
 - Legend: transform: the tokenizer/normalizer `jiwer` applies before alignment; H, S, D, I: hits, substitutions, deletions, insertions.
 
-The transform is the hidden half of the metric. `jiwer`'s `wer_default` collapses repeated spaces, strips the ends, and splits on spaces. It does **not** lowercase or remove punctuation (**O**, CLM-002). `wer_standardize` adds four steps:
-- lowercasing;
-- English contraction expansion;
-- Kaldi non-word removal;
-- whitespace normalization.
-
-Neither one is Whisper's normalizer (Lesson 12.2).
+The transform is the hidden half of the metric. `jiwer`'s `wer_default` collapses repeated spaces, strips the ends, and splits on spaces. It does **not** lowercase or remove punctuation (**O**, CLM-002). `wer_standardize` adds lowercasing, English contraction expansion, Kaldi non-word removal, and whitespace normalization. Neither one is Whisper's normalizer (Lesson 12.2).
 
 **Break cases:**
 - a no-speech clip on which a model emits a phrase (insertions with $N=0$);
@@ -385,7 +365,17 @@ Each rule is used by a real tool:
 - **Speaker (cluster) bootstrap:** resample speakers, carrying all their utterances.
 - **Paired bootstrap:** draw one set of resampled indices and apply it to **both** systems. Compute the interval of $\mathrm{WER}_B-\mathrm{WER}_A$.
 
-The resampling unit must be at least as coarse as the unit of dependence. Errors within an utterance, and utterances within a speaker, are correlated; words are not independent samples (**D**, CLM-012). Bisani and Ney (2004) are the usual citation for bootstrap intervals in ASR. Their content is `TODO_VERIFY` (CLM-013): only the citation was confirmed. SCTK's `sc_stats` "statistically compares the performance of two or more ASR systems" run on identical test data, and the pinned test data contains a `test1a.stats.mapsswe` output. Which tests it implements beyond that file name is `TODO_VERIFY` (CLM-013).
+*Choosing the resampling unit (a derivation, not a citation).* The percentile bootstrap assumes the resampled units are independent draws from the population. Errors within an utterance, and utterances within a speaker, are correlated, so words are not independent samples. Resampling a unit finer than the unit of dependence treats correlated items as independent and understates the variance. It follows that the unit should be the coarsest one across which items can be assumed independent: the utterance when each speaker contributes one utterance, the speaker when speakers repeat (**D**, CLM-012; Lab B tests the prediction, CLM-029).
+
+Two sources sit next to this practice:
+- Bisani and Ney (ICASSP 2004) are the usual citation for bootstrap confidence intervals in ASR; their BootLog tool page shows sentence-wise and speaker-wise result files. The paper itself was not read, so no recommendation in this lesson is attributed to it (`TODO_VERIFY`, CLM-031).
+- SCTK's `sc_stats` "statistically compares the performance of two or more ASR systems which have been run on identical test data". At the pin its `-t` option selects `mcn`, `mapsswe`, `sign`, `wilc`, `anovar`, or `std4` (**O**, CLM-013):
+  - `mcn`: McNemar test on sentence errors;
+  - `mapsswe`: Matched Pair Sentence Segment (Word Error), a matched-pair test on word errors per segment;
+  - `sign` and `wilc`: the sign test and the Wilcoxon signed-rank test on paired scores;
+  - `anovar`: analysis of variance across systems;
+  - `std4`: the default group, McNemar + MAPSSWE + sign + Wilcoxon.
+  - All of them are paired: they need both systems on identical test data, the same requirement as the paired bootstrap below.
 
 **Mechanism Explanation:**
 
@@ -401,12 +391,7 @@ flowchart TD
 
 Pairing removes each utterance's shared difficulty: a noisy clip is hard for both systems. Two unpaired intervals can therefore overlap while the paired interval of the difference excludes zero. A slice with 15 utterances can rarely support a strong claim. Give every slice its own interval and count.
 
-**Break cases:**
-- a headline built from per-utterance mean WER;
-- a filtered mean reported as "WER";
-- bootstrapping words;
-- independent resamples for the two systems;
-- one speaker contributing most errors in a test set resampled by utterance.
+**Break cases:** a headline built from per-utterance mean WER; a filtered mean reported as "WER"; bootstrapping words; independent resamples for the two systems; one speaker contributing most errors in a test set resampled by utterance.
 
 **Worked Example 1 (three rules, same transcripts):**
 *Input.* Utterance 1: reference `no thanks`, hypothesis `go thanks okay`, so $E_1=2$, $N_1=2$. Utterance 2: $E_2=0$, $N_2=18$.
@@ -453,10 +438,13 @@ How should listeners rate speech, and how many ratings separate two systems?
 
 **Concepts & Definitions:**
 
-- **ACR MOS:** listeners rate each stimulus on its own on a five-category scale, and the mean opinion score (MOS) is the mean rating. Two sources are usually cited:
-  - ITU-T P.800 (08/96) for laboratory ACR;
-  - ITU-T P.808 (06/21) for crowdsourced ACR.
-  - The full texts of both were **not opened**: the scale labels, rater-qualification rules, and vote counts are `TODO_VERIFY` (CLM-014). This module teaches only the arithmetic of a 1–5 mean.
+- **ACR MOS:** listeners rate each stimulus on its own on a five-category scale, and the mean opinion score (MOS) is the mean rating (**O**, CLM-014).
+  - **ITU-T P.800 (08/96), laboratory tests:** the opinion scale is scored Excellent = 5, Good = 4, Fair = 3, Poor = 2, Bad = 1, and the mean of the scores is the MOS. A note warns that older 4..0 codings must be raised by one before comparison. Annex B specifies Absolute Category Rating (ACR).
+  - **ITU-T P.808 (06/21), crowdsourced ACR:** a test is split into Qualification, Training, and Rating jobs.
+    - Each rating job should contain gold-standard and trapping questions, whose answers are known to or expected by the experimenter; a trapping question asks the worker to select a specific answer. The Recommendation suggests one of each per 10 stimuli (§6.3.8).
+    - Two-eared headphones are recommended and checked at the start of each rating job; the listening level is set to a comfortable level (§6.3.4).
+    - Listeners without normal hearing, or who misuse the system, are excluded.
+    - Minimum votes per stimulus and rater-count thresholds were not found in this reading: `TODO_VERIFY`.
 - **MUSHRA (ITU-R BS.1534-3, 2015-10):** a "double-blind multi-stimulus test method with hidden reference and hidden anchors" for intermediate audio quality (**O**, CLM-015). From the full text:
   - **Scale (§5.4):** a continuous quality scale divided into five equal intervals labelled Excellent, Good, Fair, Poor, Bad. Scores are normalized to 0–100, where 0 is the bottom of "bad" (§9).
   - **Stimuli (§5.1):** an open reference, a hidden reference, and at least two anchors. The standard anchor is the original low-pass filtered at 3.5 kHz; the mid anchor is filtered at 7 kHz.
@@ -489,7 +477,7 @@ ACR judges each stimulus in isolation, so listeners' scale use (some never give 
 - MOS from five listeners reported without an interval;
 - intervals computed as if 200 ratings from 8 listeners were 200 independent draws;
 - "MUSHRA" run without a hidden reference or anchors (the Recommendation itself says the name is often misused);
-- crowd raters with no screening.
+- crowd raters with no headphone check, gold-standard, or trapping questions (P.808).
 
 **Worked Example 1 (ACR interval):**
 *Input.* Five ratings 4, 5, 3, 4, 4.
@@ -521,7 +509,14 @@ ACR judges each stimulus in isolation, so listeners' scale use (some never give 
 
 *Result.* Post-screening is a counted rule applied before aggregation, and it is reported with the number of excluded assessors (**O**, CLM-015).
 
-**Knowledge Check:** Why does MUSHRA require a hidden reference *and* anchors, and what does each one detect?
+**Worked Example 4 (P.808 screening load):**
+*Input.* A crowdsourced rating job presents 40 stimuli.
+
+*Steps.* At one gold-standard and one trapping question per 10 stimuli, the job adds $2\times40/10=8$ screening items, so a worker answers 48 items and $8/48=16.7\%$ of their time goes to screening.
+
+*Result.* Screening is a budgeted cost, and the excluded-worker count belongs in the report next to the MOS (**D** from CLM-014).
+
+**Knowledge Check:** Why does MUSHRA require a hidden reference *and* anchors, and what does each one detect? What does a P.808 trapping question detect that a gold-standard question does not?
 
 **Guided Practice:** (a) Compute the 95% half-width for 20 ratings with $s=12$ on the MUSHRA scale. (b) Run a 12-item, 3-system ACR test with at least 8 listeners. Report MOS with a $t$-interval that treats ratings as independent and with a listener-and-item bootstrap.
 
@@ -544,7 +539,7 @@ When can a learned predictor or an audio-LLM judge stand in for listeners?
 
 - **Predicted MOS:** a model that maps audio to an estimated MOS, trained on human ratings. Learned MOS predictors began with MOSNet (2019); DNSMOS and NISQA target enhancement and telephony quality.
 - **UTMOS (VoiceMOS Challenge 2022):** an ensemble of **strong** and **weak** learners (**O**, CLM-017).
-  - Strong learners fine-tune SSL models, adding contrastive learning, listener-dependent prediction, and phoneme encoding (with ASR output as auxiliary input).
+  - Strong learners fine-tune SSL models, adding contrastive learning, listener-dependent prediction, and phoneme encoding (with ASR output as auxiliary input) in the paper's system.
   - Weak learners fit non-neural regressors on SSL features.
   - Final predictions **stack** the two.
   - Listener dependence: training adds a "mean listener" whose target is the average score. At inference the mean-listener embedding is used, because the real listener is unknown.
@@ -555,7 +550,9 @@ When can a learned predictor or an audio-LLM judge stand in for listeners?
     - resamples input to 16 kHz;
     - sets `domains = 0` and `judge_id = 288` for every clip;
     - returns `output.mean(dim=1) * 2 + 3`.
-  - So the demo is a single strong learner, not the paper's stacked ensemble. It uses a fixed judge ID; that 288 is the mean-listener ID is plausible from the paper but **not confirmed** in code.
+  - `lightning_module.py::construct_model` at the same revision builds only an SSL feature extractor (`wav2vec_small.pt`) and a `DomainEmbedding(3, 128)`. `PhonemeEncoder` is imported but not instantiated, and the scoring batch holds only `wav`, `domains`, and `judge_id`. **The demo uses no phoneme input** (**O**, CLM-018).
+  - The listener-dependent head is `LDConditioner(judge_dim=128, num_judges=3000)`; `judge_id = 288` selects one fixed row of that judge-embedding table. Nothing in the Space says that row is the paper's mean listener, so treat 288 as an arbitrary but fixed index, not as "the mean listener".
+  - So the demo is a single strong learner without phoneme encoding, not the paper's stacked ensemble.
 - **Evaluation of predictors:** the VoiceMOS Challenge 2022 reports MSE, LCC, and SRCC at the utterance and system levels. It notes that for ranking synthesis systems, SRCC is the metric of most interest (**O**, CLM-019).
 - **Audio-LLM judges:** large audio-language models prompted or fine-tuned to rate or compare speech.
   - SpeechJudge reports that the best model it tested, Gemini-2.5-Flash, agreed with human naturalness preferences less than 70% of the time.
@@ -580,7 +577,7 @@ A predictor learns the rating distribution of its training listeners, systems, a
 
 **Break cases:**
 - predicted MOS reported as "MOS";
-- the demo strong learner described as "UTMOS" with the paper's ensemble numbers;
+- the demo strong learner described as "UTMOS" with the paper's ensemble numbers, or as using phonemes or the mean listener;
 - comparing UTMOS across revisions or sample rates;
 - using an audio-LLM judge on fine naturalness differences;
 - ranking systems by utterance-level LCC instead of system-level SRCC.
@@ -710,7 +707,10 @@ where:
 1. RTF and RTFx are throughput ratios. A batched measurement can have huge RTFx while a single request still waits a long time. Neither says when the first word arrives; that is a streaming metric (Speech Module 11).
 2. **Nearest-rank percentile:** sort $n$ latencies; $p_q$ is the value at rank $\lceil q\,n\rceil$.
 3. Tail exposure compounds. If each turn independently exceeds p99 with probability 0.01, a 30-turn session sees at least one such turn with probability $1-0.99^{30}=0.260$, and a 100-turn session with probability $0.634$. Real sessions are not independent (load is shared), so this is an illustration of compounding, not a forecast (**D**, CLM-026).
-4. Latency **targets** (for example a turn budget in milliseconds) are product requirements. This module gathered no source for any specific value, so none is taught as a constant: `TODO_VERIFY` (CLM-027). Speech Module 13 owns turn-latency budgets.
+4. **Sourced delay values and their scope.** ITU-T G.114 (05/2003) §4 says that below 150 ms one-way delay most applications experience "essentially transparent interactivity", and recommends not exceeding 400 ms one-way for general network planning; highly interactive tasks can be affected by much lower delays (**O**, CLM-027).
+   - These are **network one-way (mouth-to-ear) transmission** planning values. They are not an ASR latency target, a TTS first-audio target, or a voice-agent turn budget.
+   - A conversational turn adds endpointing, recognition, response generation, and synthesis on top of transmission. Using 150 ms or 400 ms as a pass/fail line for an ASR or TTS model misapplies the Recommendation.
+   - Product turn budgets are requirements that Speech Module 13 owns; this module sourced none.
 
 **Mechanism Explanation:**
 
@@ -718,18 +718,14 @@ The Open ASR Leaderboard reports two findings (**O**, CLM-008):
 - Conformer-encoder plus Transformer-decoder systems had the best average WER;
 - CTC and TDT decoders had the best RTFx.
 
-So accuracy and throughput trade off across architectures. Report a speed number with:
-- hardware;
-- batch size;
-- precision;
-- whether audio loading is timed;
-- for latency, request count, percentile method, and offered load.
+So accuracy and throughput trade off across architectures. Report a speed number with hardware, batch size, precision, and whether audio loading is timed; for latency, add the request count, percentile method, and offered load.
 
 **Break cases:**
 - RTFx from batch 64 used to promise single-user latency;
 - p99 from 20 requests;
 - mean latency only;
-- excluding timed-out requests from the latency distribution.
+- excluding timed-out requests from the latency distribution;
+- quoting G.114's 150 ms or 400 ms as an ASR or TTS model budget.
 
 **Worked Example 1 (RTF and RTFx):**
 *Input.* 3,600 s of audio transcribed in 90 s.
@@ -758,7 +754,7 @@ So accuracy and throughput trade off across architectures. Report a speed number
 - *Diagnostic Hint*: Plot the latency CDF; a step near the timeout means requests are being truncated, not served.
 - *Concept to Revisit*: Throughput vs latency; tail compounding.
 
-**Learning Outcome:** Report speed as a throughput ratio and a latency distribution with their conditions, and refuse latency targets without a source.
+**Learning Outcome:** Report speed as a throughput ratio and a latency distribution with their conditions, and refuse latency targets without a source whose scope matches the measured path.
 
 *(Effort: 45m instruction, 30m practice)*
 
@@ -767,9 +763,10 @@ So accuracy and throughput trade off across architectures. Report a speed number
 **REFERENCE / BASELINE**
 
 - [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (ICML 2023). Reading pointer: §4.4 "Text Normalization" and Fig. 10, the overfitting risk and the WSJ/CallHome/Switchboard comparison (CLM-006).
-- [Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation](https://doi.org/10.1109/ICASSP.2004.1326009) — Bisani and Ney (ICASSP 2004). Citation verified only; content `TODO_VERIFY` (CLM-013).
+- [Bootstrap Estimates for Confidence Intervals in ASR Performance Evaluation](https://doi.org/10.1109/ICASSP.2004.1326009) — Bisani and Ney (ICASSP 2004, vol. 1, pp. 409–412). Citation and the authors' BootLog tool page verified; paper content `TODO_VERIFY` (CLM-031).
 - ITU-R BS.1534-3 (10/2015), *Method for the subjective assessment of intermediate quality level of audio systems* (MUSHRA). Full text read 2026-11-30. Reading pointers: §4.1.2 (post-screening), §4.2 (panel size), §5.1 (anchors), §5.3–5.4 (presentation and grading scale), §9 (0–100 normalization), §10.5 (significance) (CLM-015).
-- ITU-T [P.800](https://www.itu.int/rec/T-REC-P.800) (08/96) and [P.808](https://www.itu.int/rec/T-REC-P.808) (06/21): ACR and crowdsourced ACR. Full texts not opened, `TODO_VERIFY` (CLM-014).
+- ITU-T [P.800](https://www.itu.int/rec/T-REC-P.800-199608-I) (08/96) and [P.808](https://www.itu.int/rec/T-REC-P.808) (06/21): ACR and crowdsourced ACR. Reading pointers: P.800 opinion-scale scoring and Annex B; P.808 §6 (Qualification, Training, Rating jobs), §6.3.4 (headphones, level), §6.3.8 (gold-standard and trapping questions) (CLM-014).
+- ITU-T [G.114](https://www.itu.int/rec/T-REC-G.114-200305-I) (05/2003), *One-way transmission time*: §4, the 150 ms and 400 ms one-way network planning values. Scope: transmission delay, not model or turn latency (CLM-027).
 - [The VoiceMOS Challenge 2022](https://arxiv.org/abs/2203.11389) — Huang et al. (Interspeech 2022): utterance- and system-level MSE, LCC, and SRCC (CLM-019).
 - [UTMOS](https://arxiv.org/abs/2204.02152) — Saeki et al. (2022): §3, strong/weak learners, listener dependence, mean listener, stacking (CLM-017).
 - [WavLM](https://arxiv.org/abs/2110.13900) — Chen et al. (2021) and [ECAPA-TDNN](https://arxiv.org/abs/2005.07143) — Desplanques et al. (2020): the speaker-embedding backbones behind SIM. Cited for identity, not results.
@@ -781,38 +778,23 @@ So accuracy and throughput trade off across architectures. Report a speed number
 - for TTS: a listening test (ACR, CMOS, or MUSHRA with reference and anchors) with listener-aware intervals, plus SIM and ASR-WER with named models and the aggregation rule;
 - speed as RTFx with its conditions, plus latency percentiles with $n$.
 
-**WORKLOAD-DEPENDENT:**
-- the normalizer for each language;
-- CER vs WER;
-- resampling unit;
-- listening-test design (ACR vs CMOS vs MUSHRA);
-- MOS predictor (only after system-level validation);
-- speaker embedder;
-- ASR model for intelligibility.
+**WORKLOAD-DEPENDENT:** the normalizer for each language; CER vs WER; resampling unit; listening-test design (ACR vs CMOS vs MUSHRA); MOS predictor (only after system-level validation); speaker embedder; ASR model for intelligibility.
 
 **FRONTIER / NEWER WORK (2025–2026; author-reported, scoped to the authors' data):**
 - [Open ASR Leaderboard](https://arxiv.org/abs/2510.06961) — Srivastav et al. (arXiv, Oct 2025; v4). §2.3: Whisper-style normalization, ranking by per-dataset average WER, RTFx Eq. 1; 86 systems and 12 datasets (CLM-008). It changes the CURRENT DEFAULT in one way: report RTFx alongside WER, and state the cross-dataset averaging rule. No leaderboard numbers are imported, because they change between versions.
 - [The AudioMOS Challenge 2025](https://arxiv.org/abs/2509.01336) — Huang et al. (arXiv, Sep 2025): automatic MOS prediction extended to synthetic speech, music, and audio (CLM-021).
 - [SpeechJudge](https://arxiv.org/abs/2511.07931) — Zhang et al. (arXiv, Nov 2025): best tested model under 70% agreement with human naturalness preferences; trains a generative reward model, SpeechJudge-GRM (CLM-020).
 - [Beyond Naturalness](https://arxiv.org/abs/2608.09930) — Bamgbose et al. (arXiv, Aug 2026; v2): MOS predictors and audio-LLM judges cover different error types; controlled errors give an upper bound on detection (CLM-020).
-- [Meta Audiobox Aesthetics](https://arxiv.org/abs/2502.05139) — Tjandra et al. (Feb 2025): a reference-free, multi-axis quality predictor. Content `TODO_VERIFY` (CLM-022).
+- [Meta Audiobox Aesthetics](https://arxiv.org/abs/2502.05139) — Tjandra et al. (Feb 2025), abstract level: a no-reference, per-item predictor whose annotation guidelines split perception into four axes; reported comparable or superior to human-MOS-based baselines. Axis names and numbers `TODO_VERIFY` (CLM-022).
 - Older but not yet in the default:
   - [SpeechBERTScore](https://arxiv.org/abs/2401.16812) (2024): abstract reports better correlation with human ratings than MCD and a MOS predictor (CLM-021).
-  - [TTSDS](https://arxiv.org/abs/2407.12707) (2024) and the UTMOSv2 lineage [T05](https://arxiv.org/abs/2409.09305) (2024): title-level only, `TODO_VERIFY` (CLM-022).
+  - [TTSDS](https://arxiv.org/abs/2407.12707) — Minixhofer et al. (SLT 2024), abstract level: per-factor (prosody, speaker identity, intelligibility, ...) distribution distances to real speech and noise, averaged unweighted; reported to correlate strongly with human evaluation over 35 systems from 2008–2024 (CLM-022).
+  - [T05](https://arxiv.org/abs/2409.09305), the UTMOSv2 lineage — Baba et al. (SLT 2024), abstract level: SSL features fused with a pretrained image classifier on spectrograms; first on 7 of 16 VoiceMOS 2024 Track 1 metrics and second on the other 9 (CLM-022).
 - [What is lost in Normalization?](https://arxiv.org/abs/2409.02449) — Manohar et al. (2024): Indic-script normalization pitfalls (CLM-007).
 
 These strengthen rather than replace the default: listeners remain the reference, and every automatic judge needs validation on the systems being compared.
 
-**LEGACY / INSUFFICIENT:**
-- WER without its normalizer and commit;
-- per-utterance mean or filtered mean reported as "WER";
-- dropped no-speech items;
-- MOS without an interval or listener count;
-- "MUSHRA" without hidden reference and anchors;
-- predicted MOS called MOS;
-- SIM without the embedder;
-- RTFx presented as latency;
-- mean latency only.
+**LEGACY / INSUFFICIENT:** WER without its normalizer and commit; per-utterance mean or filtered mean reported as "WER"; dropped no-speech items; MOS without an interval or listener count; "MUSHRA" without hidden reference and anchors; predicted MOS called MOS; SIM without the embedder; RTFx presented as latency; mean latency only; network-delay planning values used as model budgets.
 
 **PRODUCTION SOURCE TRACE** (static reading unless marked executed)
 
@@ -827,7 +809,7 @@ These strengthen rather than replace the default: listeners remain the reference
   - `src/jiwer/measures.py::cer`.
 - `usnistgov/SCTK@9688a26882a688132a5e414cadcb4c19b6fffaba` (CLM-009, CLM-013):
   - `doc/outputs.htm`: Sum/Avg row `| 51 1406 | 89.8 9.3 0.9 1.8 12.0 74.5 |` vs Mean row `| 17.0 468.7 | 89.7 9.5 0.8 1.9 12.3 76.8 |`.
-  - `doc/sc_stats.htm` and `src/sclite/sc_stats.c`: test details `TODO_VERIFY`.
+  - `src/sclite/sc_stats.c` usage string `-t [ mcn | mapsswe | sign | wilc | anovar | std4 ]` and `doc/sc_stats.htm` (CLM-013).
 - `BytedanceSpeech/seed-tts-eval@752f4297f090c46bb1a55a1f7439e5944ddefe8d` (CLM-010):
   - `run_wer.py::process_one`: punctuation strip, lowercase or character split, `jiwer.compute_measures`.
   - `average_wer.py`: `np.mean(wers)` and `wers_below50`.
@@ -837,8 +819,8 @@ These strengthen rather than replace the default: listeners remain the reference
   - resample to 16 kHz;
   - `domains=0`, `judge_id=288`;
   - `output.mean(dim=1)*2+3`;
-  - checkpoint `epoch=3-step=7459.ckpt` (CLM-018).
-  - `lightning_module.py` was not read, so whether phoneme input is used at inference is `TODO_VERIFY`.
+  - checkpoint `epoch=3-step=7459.ckpt`;
+  - `lightning_module.py::construct_model`: SSL extractor plus `DomainEmbedding(3,128)` only, no `PhonemeEncoder`; `LDConditioner(judge_dim=128, num_judges=3000)` (CLM-018).
 - Scope: these are reference tools, not the only valid implementations. A number is reproducible only with the tool, its commit, and its configuration.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -853,12 +835,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Objective:** build a harness that reports $H,S,D,I$, pooled WER, MER, and CER with a declared, pinned normalizer. Show how far the normalizer alone moves the number.
 - **Pre-Registered Hypothesis:** on conversational or numeric audio, switching between `wer_default`, `wer_standardize`, and Whisper English moves pooled WER by more than the paired bootstrap interval between two adjacent model sizes (**H**, CLM-028).
 - **Independent Variables:** normalizer and its commit, token unit (word or character), space rule, empty-reference policy, language/script.
-- **Dependent Variables:**
-  - pooled WER, MER, and CER;
-  - the $S/D/I$ split;
-  - the per-utterance change caused by each normalizer;
-  - insertion counts on no-speech items;
-  - token-count change per script.
+- **Dependent Variables:** pooled WER, MER, and CER; the $S/D/I$ split; the per-utterance change caused by each normalizer; insertion counts on no-speech items; token-count change per script.
 - **Break & Falsify:** include `p m`/`o k` style strings, a Hindi slice under the English normalizer, and empty references. Falsify the hypothesis if every normalizer change is inside the model-size interval.
 - **Alignment:** Lessons 12.1, 12.2; Incident 12.1.
 - **Effort Estimate:** 4h.
@@ -880,13 +857,8 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Objective:** run an ACR or MUSHRA test with screening on 3–5 TTS systems, then test whether the pinned UTMOS strong learner reproduces the listener ranking.
 - **Pre-Registered Hypothesis:** predicted MOS reproduces the listener system ranking (system-level SRCC $\ge$ a declared threshold) only where listener intervals do not overlap and the systems resemble the predictor's training domain (**H**, CLM-030).
 - **Independent Variables:** test method (ACR or MUSHRA), listener pool, system set, input sample rate, predictor revision.
-- **Dependent Variables:**
-  - MOS or MUSHRA means with $t$-intervals and bootstrap intervals;
-  - excluded-assessor counts;
-  - predicted MOS;
-  - system-level SRCC;
-  - per-item predictor–listener gaps.
-- **Break & Falsify:** add an out-of-domain system (other language or a codec artefact); score after a resampling change; replace the judge ID.
+- **Dependent Variables:** MOS or MUSHRA means with $t$-intervals and bootstrap intervals; excluded-assessor (or excluded-worker) counts; predicted MOS; system-level SRCC; per-item predictor–listener gaps.
+- **Break & Falsify:** add an out-of-domain system (other language or a codec artefact); score after a resampling change; replace judge index 288 with a few other indices and report whether the system ranking changes.
 - **Alignment:** Lessons 12.4, 12.5.
 - **Effort Estimate:** 4h.
 
@@ -1012,6 +984,8 @@ assert math.isclose(t9 * 1.4 / math.sqrt(10), 1.0015, abs_tol=1e-4)
 assert math.isclose(t99 * 1.4 / 10, 0.2778, abs_tol=1e-4)
 assert math.isclose(t19 * 12 / math.sqrt(20), 5.616, abs_tol=1e-3)
 assert 2 / 12 > 0.15 and 1 / 12 <= 0.15 and 6 / 20 > 0.25       # BS.1534-3 post-screening
+screen = 2 * 40 // 10                                              # P.808: 1 gold + 1 trap per 10 stimuli
+assert screen == 8 and math.isclose(screen / (40 + screen), 1 / 6)
 
 # Lesson 12.5: UTMOS Space affine map and SRCC
 assert [2 * o + 3 for o in (-1, 0, 0.5, 1)] == [1, 3, 4.0, 5]
@@ -1057,14 +1031,7 @@ A new ASR model reports WER 7.2% against 9.0% for the current model and is relea
    - the benchmark overlaps the new model's training data;
    - a real slice regression is hidden in the pooled number;
    - timeouts were reported as wrong transcripts.
-2. **Identify Missing Evidence:**
-   - both script versions and the normalizer commit;
-   - per-item $H,S,D,I$ before and after normalization;
-   - filter drop counts;
-   - empty-reference counts and insertions;
-   - per-language token counts;
-   - training-data provenance;
-   - p95/p99 latency with timeout counts.
+2. **Identify Missing Evidence:** both script versions and the normalizer commit; per-item $H,S,D,I$ before and after normalization; filter drop counts; empty-reference counts and insertions; per-language token counts; training-data provenance; p95/p99 latency with timeout counts.
 3. **Design Discriminating Measurements:**
    - rescore both models' saved transcripts under the old and new scripts (2×2);
    - split the summary into pooled, mean, and filtered-mean rows with counts;
@@ -1105,15 +1072,7 @@ A product team will swap its ASR model and its zero-shot TTS voice next quarter,
 
 ### Required Artifact: Versioned Speech Evaluation Report
 
-Submit:
-- harness and normalizer commits;
-- per-item raw counts;
-- every aggregate with its rule and counts;
-- bootstrap seeds and indices;
-- the listening-test protocol and screening log;
-- predictor and embedder revisions;
-- speed conditions;
-- the release-gate thresholds with their source.
+Submit harness and normalizer commits; per-item raw counts; every aggregate with its rule and counts; bootstrap seeds and indices; the listening-test protocol and screening log; predictor and embedder revisions; speed conditions; and the release-gate thresholds with their source.
 
 ### Rubric Dimensions
 
@@ -1139,15 +1098,7 @@ Submit:
 
 ### Exit Criteria
 
-A learner passes when they can:
-- compute WER, MER, and CER exactly;
-- predict and verify what a pinned normalizer changes (including the `p m` and Devanagari cases);
-- convert between aggregation rules;
-- attach and interpret paired and listener-aware intervals;
-- design a screened listening test;
-- validate a pinned predictor at the system level;
-- report TTS metrics with their instruments;
-- separate throughput from latency.
+A learner passes when they can compute WER, MER, and CER exactly; predict and verify what a pinned normalizer changes (including the `p m` and Devanagari cases); convert between aggregation rules; attach and interpret paired and listener-aware intervals; design a screened listening test; validate a pinned predictor at the system level; report TTS metrics with their instruments; and separate throughput from latency.
 
 ### Module Wrap-Up (Final Mental Model Reconstruction)
 
