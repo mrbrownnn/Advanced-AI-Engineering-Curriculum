@@ -26,10 +26,10 @@ Scope boundaries:
 - Queueing theory builds on core [Module 04](../../advanced-ai-engineering/04-serving-scheduling-capacity/README.md); media clocks and RTP timestamps on core [Module 21](../../advanced-ai-engineering/21-multimodal-ai-systems/README.md), Lesson 21.4.
 
 **Research cutoff:** 2026-11-29.
-- Pinned sources were re-read on 2026-11-30 at the commits listed in §05: `ufal/whisper_streaming`, `ufal/SimulStreaming`, `wenet-e2e/wenet`, `snakers4/silero-vad`, `wiseman/py-webrtcvad`, `kyutai-labs/delayed-streams-modeling`, and `aiortc/aiortc`.
-- 2025-2026 papers were read at abstract level, except VibeVoice-ASR-Streaming, whose latency definition and serving table were read in the arXiv HTML full text. Every paper number is author-reported and was not reproduced.
+- Pinned sources were re-read on 2026-11-30 at the commits listed in §05: `ufal/whisper_streaming`, `ufal/SimulStreaming`, `wenet-e2e/wenet`, `snakers4/silero-vad`, `wiseman/py-webrtcvad`, `kyutai-labs/delayed-streams-modeling`, and `aiortc/aiortc`; libwebrtc NetEq was read on 2026-12-01 (design doc and delay-manager headers).
+- 2025-2026 papers were read at abstract level, except VibeVoice-ASR-Streaming and Selective Lookahead, whose latency definitions were read in the arXiv full text. Emformer's setup, latency definition and Tables 1-3 were read in full text. Every paper number is author-reported and was not reproduced.
 - All per-update compute times in worked examples are hypothetical inputs, not measurements.
-- `TODO_VERIFY` items remain: CLM-030 (production runtime chunk/right-context settings and two papers' latency definitions) and one inline note in Lesson 11.7 (whether browser WebRTC jitter buffers are adaptive; their source was not read).
+- No `TODO_VERIFY` items remain. The chunk and right-context settings of current production runtimes are not given here; reading them from your own runtime's configuration is an exercise in LAB B.
 
 **Module Orientation**
 
@@ -152,7 +152,10 @@ where:
 4. A commit policy needing $n$ agreeing updates adds $(n-1)C$: the word must survive $n-1$ further updates.
 5. Each update costs $t_c$ and the result travels $t_n$. These are the only hardware-dependent terms.
 
-The mean form, $\bar L = C/2 + A + (n-1)C + t_c + t_n$, is the one 2026 papers report. VibeVoice-ASR-Streaming reports its latency as the expected algorithmic delay $C/2 + T_{\text{lookahead}}$, which is exactly the $n=1$ algorithmic part above, with chunk and lookahead counted in latent frames of 133.3 ms (**O**, CLM-007).
+The algorithmic part of the mean, $C/2 + A$ for $n=1$, is what papers usually report as "latency," so check which terms a quoted number includes before comparing it:
+- Emformer's *algorithmic latency induced by the encoder* (EIL) is the mean over the frames of a center block: the leftmost frame waits the center block plus the look-ahead, the rightmost waits the look-ahead, so EIL $=$ look-ahead $+\,0.5	imes$ center block, which is $A + C/2$ with no compute (**O**, CLM-030).
+- VibeVoice-ASR-Streaming reports the expected algorithmic delay $C/2 + T_{\text{lookahead}}$, the same $n=1$ term, with chunk and lookahead counted in latent frames of 133.3 ms (**O**, CLM-007).
+- Selective Lookahead instead *measures* per-word emission delay from each word's forced-aligned acoustic end to the end of the audio consumed when the word is committed, over correctly recognized words only and without compute time (**O**, CLM-030). That is $L_{\text{commit}} - t_c - t_n$ measured directly, including any deferral, and it censors wrong words.
 
 **Mechanism Explanation:**
 
@@ -197,7 +200,9 @@ sequenceDiagram
 
 *Paper check (VibeVoice-ASR-Streaming, author-reported).* Frame $= 133.3$ ms. A 22-frame chunk is $2.933$ s and a 4-frame lookahead is $0.533$ s, so $C/2 + A = 1.467 + 0.533 = 2.00$ s. A 15-frame chunk ($2.0$ s) gives $1.0 + 0.533 = 1.53$ s. Their lookahead sweep at 22 frames, $L \in \{0, 2, 4\}$, gives $1.47$, $1.73$, $2.00$ s: each two-frame step costs $0.267$ s (**O**, CLM-007).
 
-*Result.* The chunked model commits roughly 0.86 s sooner on average because it needs no confirming update, not because it computes faster. In the paper's configuration, two lookahead frames cost the same latency as shrinking the chunk by four frames.
+*Paper check (Emformer, author-reported).* Center block 1280 ms with 320 ms look-ahead: EIL $= 320 + 0.5 \times 1280 = 960$ ms. Center 640 ms: $320 + 320 = 640$ ms. The low-latency setting, center 80 ms with 40 ms look-ahead, gives $40 + 40 = 80$ ms (**O**, CLM-030). Adding this lesson's hypothetical $t_c + t_n = 0.35$ s to the 960 ms setting gives a mean committed-word latency of 1.31 s, not 0.96 s.
+
+*Result.* The chunked model commits roughly 0.86 s sooner on average because it needs no confirming update, not because it computes faster. In the VibeVoice configuration, two lookahead frames cost the same latency as shrinking the chunk by four frames.
 
 **Knowledge Check:** Halving $C$ in the sliding-window example from 1.0 s to 0.5 s: what happens to the worst-case commit latency, and what new cost appears?
 
@@ -261,7 +266,7 @@ At the pinned WeNet commit, `subsequent_chunk_mask(size, chunk_size, num_left_ch
 - in decoding, uses `decoding_chunk_size > 0` as a fixed chunk, or full context if negative;
 - intersects the chunk mask with the padding mask (**O**, CLM-008).
 
-This is the U2 recipe: a hybrid CTC/attention Conformer trained with dynamic chunks streams CTC n-best hypotheses and rescores them with the attention decoder at the end; the authors report 5.42% CER at 640 ms latency on AISHELL-1 (**O**, CLM-009). Emformer bounds per-chunk compute differently: it distills long history into an augmented memory bank and caches left-context keys and values; its authors report LibriSpeech WER 2.50%/5.62% at 960 ms average latency and 3.01%/7.09% at 80 ms (**O**, CLM-010). Time-shifted contextual attention with dynamic right-context masking is reported to give 10-13.9% relative WER reduction on LibriSpeech by bringing future information into chunked inference (**O**, CLM-013). Production runtimes' exact chunk and right-context settings were not opened for this revision (CLM-030, TODO_VERIFY).
+This is the U2 recipe: a hybrid CTC/attention Conformer trained with dynamic chunks streams CTC n-best hypotheses and rescores them with the attention decoder at the end; the authors report 5.42% CER at 640 ms latency on AISHELL-1 (**O**, CLM-009). Emformer bounds per-chunk compute differently: it distills long history into an augmented memory bank and caches left-context keys and values. Its right context is an explicit look-ahead block; in parallel training it avoids "look-ahead context leaking" across layers by placing a hard copy of each segment's look-ahead block at the start of the input sequence, so $A$ stays one block regardless of depth (**O**, CLM-010). The authors' 120M-parameter, 36-layer hybrid model with sMBR training reports LibriSpeech WER 2.50%/5.62% (test-clean/test-other) at 960 ms EIL (look-ahead 320 ms, center 1280 ms) and 3.01%/7.09% at 80 ms EIL (look-ahead 40 ms, center 80 ms, memory bank length 0) (**O**, CLM-010). EIL is defined in Lesson 11.1; it excludes compute. Time-shifted contextual attention with dynamic right-context masking is reported to give 10-13.9% relative WER reduction on LibriSpeech by bringing future information into chunked inference (**O**, CLM-013).
 
 ```mermaid
 flowchart LR
@@ -286,7 +291,7 @@ flowchart LR
 - `subsequent_chunk_mask(4, 2)` yields rows `[1,1,0,0], [1,1,0,0], [1,1,1,1], [1,1,1,1]`: frames 0-1 see only chunk 0; frames 2-3 see chunks 0-1.
 - With `num_left_chunks = 1`, $K = 2$, size 6, row 5 starts at $\max((2 - 1)\times2, 0) = 2$: frames 2-5. Attention width is bounded by $(1+1)K = 4$ frames, so per-frame cost no longer grows with stream length.
 
-*Paper check (author-reported).* Selective Lookahead reports matching the best static-lookahead WER (6.5% on test-clean) at 306 ms median latency versus 860 ms for one-chunk static lookahead, a 554 ms (64%) reduction (**O**, CLM-012).
+*Paper check (author-reported).* Selective Lookahead uses 48 ms encoder frames (8 ms mel hop, 6x subsampling) and an operating chunk of $S = 16$ frames, $16 \times 48 = 768$ ms. It reports matching the best static-lookahead WER (6.5% on test-clean) at 306 ms median latency versus 860 ms for one-chunk static lookahead ($R=1$), a 554 ms (64%) reduction (**O**, CLM-012). The latency is per-word emission delay from forced-aligned word ends over correctly recognized words, without compute (**O**, CLM-030). Each deferred chunk moves the commit point by a whole 768 ms chunk, so lookahead is paid in chunk units; deferring only where it helps is what lowers the median.
 
 *Result.* A 12-layer encoder with only two future frames per layer waits longer (0.96 s) than a 16-frame chunk encoder's whole chunk (0.64 s). Always compute lookahead from the masks, not from a configuration name.
 
@@ -591,7 +596,7 @@ The cost of small $m$ is prosody and stability. Liu et al. name two failure mode
 *Steps.*
 - Sentence chunking: $T_{\text{text}} = 12/8 = 1.50$ s; TTFA $= 1.50 + 0.15 + 0.05 + 0.10 = 1.80$ s.
 - Full-stream: $T_{\text{text}} = 3/8 = 0.375$ s; TTFA $= 0.375 + 0.30 = 0.675$ s.
-- Old-module reference budget: first sentence ready at 0.40 s gives $0.40 + 0.15 + 0.05 + 0.10 = 0.70$ s.
+- A reference budget with the first sentence ready at 0.40 s gives $0.40 + 0.15 + 0.05 + 0.10 = 0.70$ s.
 - Paper check: $71.0 - 4.8 = 66.2$ points of absolute long-form WER reduction.
 
 *Result.* Text waiting, not synthesis speed, dominates TTFA for sentence chunking; full-stream TTS removes 1.1 s here but must manage prosody with limited lookahead.
@@ -621,7 +626,7 @@ Once audio is being sent, how much buffering prevents gaps, and which component 
 - **Underrun:** playback reaches the end of buffered audio before the next chunk arrives, producing a gap.
 - **Jitter $J$:** variation in arrival delay to absorb.
 - **Reorder buffer:** puts packets back in sequence order and assembles frames. It does not by itself choose a playout delay in seconds.
-- **Adaptive jitter buffer:** a playout controller that estimates jitter and adjusts $B$. Browser WebRTC stacks are commonly described as adaptive (TODO_VERIFY: their source was not read for this module); the aiortc class below is not adaptive.
+- **Adaptive jitter buffer:** a playout controller that estimates jitter and adjusts $B$. libwebrtc's audio jitter buffer, NetEq, is one (**O**, CLM-031); the aiortc class below is not.
 - **Transport:** WebSocket runs over TCP, so one lost packet delays every later packet (head-of-line blocking); WebRTC carries media over RTP/UDP and tolerates loss.
 
 Playout bound (**D**, CLM-024):
@@ -657,6 +662,14 @@ What a "jitter buffer" class actually does is worth reading. At `aiortc/aiortc@5
 
 There is no jitter estimate and no adaptive delay: it is a reorder-and-assemble buffer with a fixed packet-count hold. Converting it to time (**D**, CLM-028): with one packet per frame of duration $p$, the steady hold is $(\text{prefetch} - 1)\,p$ and the longest wait for a missing packet is about $\text{capacity}\times p$. Playout delay in seconds, sized from the bound above, is a separate decision.
 
+Contrast libwebrtc's NetEq, the audio jitter buffer and packet-loss concealer, read at `c7c03645…` (**O**, CLM-031):
+- its design doc calls it "an adaptive jitter buffer, meaning that the buffering delay is continuously optimized based on the network conditions";
+- `InsertPacket` discards a packet that is too late for playout and updates inter-arrival statistics, from which `DelayManager::Update` derives a new target level;
+- `DelayManager` combines a histogram-based `UnderrunOptimizer`, which picks a delay so that underrun probability stays below $1 - q$ with `Config::quantile` $q = 0.95$, and a `ReorderOptimizer`;
+- `GetAudio` returns 10 ms per call and, when the filtered buffer level is above or below target, accelerates or preemptively expands playout, or conceals a missing packet (expand).
+
+So NetEq adapts $B$ to measured jitter and trades small time-stretch artifacts for gap-free audio, while aiortc waits a fixed number of packets and leaves $B$ to you. NetEq is audio only, and which browsers ship it was not checked.
+
 ```mermaid
 flowchart LR
     N["RTP packets (out of order)"] --> R["reorder by sequence number (capacity packets)"]
@@ -680,7 +693,7 @@ flowchart LR
 - $\rho = 1.2$, $U = 10$ s, ignoring $t_0$ and $J$: $(1.2 - 1)\times 10 = 2.0$ s of startup buffer.
 - aiortc audio at an assumed $p = 20$ ms: hold $(4-1)\times 20 = 60$ ms; longest wait for a missing packet $\approx 16 \times 20 = 320$ ms. `capacity=16` passes the power-of-2 check ($16 \mathbin{\&} 15 = 0$).
 
-*Result.* A 25% TTS slowdown turns a 0.25 s playout delay into 2.25 s for an 8 s answer. The aiortc buffer adds about 60 ms of hold and can stall up to about 320 ms on a lost packet, but it never adapts $B$ to measured jitter.
+*Result.* A 25% TTS slowdown turns a 0.25 s playout delay into 2.25 s for an 8 s answer. The aiortc buffer adds about 60 ms of hold and can stall up to about 320 ms on a lost packet, but it never adapts $B$ to measured jitter; an adaptive buffer such as NetEq instead moves its target so that late arrivals beyond it stay below 5% of its recent arrival-delay histogram. Neither removes the $(\rho - 1)U$ term, which is generation falling behind, not network jitter.
 
 **Knowledge Check:** Why can splitting a long answer into sentences, each synthesized and buffered separately, avoid the $(\rho - 1)U$ penalty only partly when $\rho > 1$?
 
@@ -704,7 +717,7 @@ flowchart LR
 - [Sequence Transduction with Recurrent Neural Networks](https://arxiv.org/abs/1211.3711) — Graves (2012). Frame-synchronous transducer output; architecture depth is in Speech Module 05.
 - [Transformer Transducer](https://arxiv.org/abs/2002.02562) — Zhang et al. (2020) and [Conformer](https://arxiv.org/abs/2005.08100) — Gulati et al. (2020). Limited-context streaming encoders; details in Speech Module 05.
 - [Robust Speech Recognition via Large-Scale Weak Supervision (Whisper)](https://arxiv.org/abs/2212.04356) — Radford et al. (2022). The 30 s window contract behind constant per-update encoder cost (Speech Module 06).
-- [Emformer](https://arxiv.org/abs/2010.10759) — Shi et al. (2020; submitted to ICASSP 2021). Memory bank and left-context cache (Lesson 11.2, CLM-010).
+- [Emformer](https://arxiv.org/abs/2010.10759) — Shi et al. (2020; submitted to ICASSP 2021). Reading pointer: Sec 2.2.4 (look-ahead leaking), Sec 3.2.1 (EIL), Tables 1-3 (hybrid settings). Memory bank and left-context cache (Lesson 11.2, CLM-010, CLM-030). Its relative WER-reduction percentages differ between abstract and body, so none is quoted here.
 - [U2: Unified Streaming and Non-streaming Two-pass E2E ASR](https://arxiv.org/abs/2012.05481) — Zhang et al. (2020). Dynamic chunk training (Lesson 11.2, CLM-009).
 - [Dual-mode ASR](https://arxiv.org/abs/2010.06030) — Yu et al. (2020) and [Lookahead When It Matters](https://arxiv.org/abs/2305.04159) — Strimel et al. (2023): one model for streaming and full context; adaptive lookahead. Listed for further reading; no claim is drawn from them here.
 - [AlignAtt](https://arxiv.org/abs/2305.11408) — Papi, Turchi, Negri (2023) and [Simul-Whisper](https://arxiv.org/abs/2406.10052) — Wang et al. (Interspeech 2024). Attention-guided policy and truncation detection (Lesson 11.3, CLM-005).
@@ -728,9 +741,9 @@ flowchart LR
 - [Endpoint Anticipation for Low-Latency Spoken Dialogue](https://arxiv.org/abs/2606.13450) — Udupa et al. (Interspeech 2026). 2.56 s early forecasts; 505 ms saved for 28.4% more speculative compute (CLM-020).
 - [Beyond Fresh Starts: Stateful Inference for Streaming ASR](https://arxiv.org/abs/2608.22101) — Chattopadhyay et al. (August 2026). 15-21% relative onset WER reduction from carried state (CLM-021). Changes the CURRENT DEFAULT of Lesson 11.5: do not reset streaming state per turn without measuring onsets.
 - [VibeVoice-ASR-Streaming Technical Report](https://arxiv.org/abs/2609.02812) — Tu et al. (September 2026). Expected algorithmic delay $C/2 + T_{\text{lookahead}}$ (Appendix B, Table 7); RTF at most 0.104 at batch one (Table 8) (CLM-007).
-- [Selective Lookahead for Attention-Based Streaming ASR](https://arxiv.org/abs/2609.37611) — Jia, Tamm, Van hamme (IEEE SLT 2026). Depth-independent lookahead; 306 ms versus 860 ms median latency at matched WER (CLM-012). Changes the CURRENT DEFAULT of Lesson 11.2: report lookahead including convolution reach.
+- [Selective Lookahead for Attention-Based Streaming ASR](https://arxiv.org/abs/2609.37611) — Jia, Tamm, Van hamme (IEEE SLT 2026). Depth-independent lookahead; 306 ms versus 860 ms median per-word emission delay at matched WER, Sec IV-B defines the metric (CLM-012, CLM-030). Changes the CURRENT DEFAULT of Lesson 11.2: report lookahead including convolution reach.
 - [Moshi](https://arxiv.org/abs/2410.00037) — Défossez et al. (2024). Full-duplex comparison point, 160 ms theoretical / 200 ms practical (CLM-023); design depth in Speech Module 13.
-- `TODO_VERIFY` (CLM-030): production runtime chunk/right-context/RTF settings and the latency definitions inside Emformer and Selective Lookahead were not opened. Also seen but not verified: FlashTTS (arXiv 2606.09141) and VoiceChat-TTS (arXiv 2608.13831); no claim is made about them.
+- Also seen, identity confirmed from abstracts only: FlashTTS (arXiv 2606.09141) and VoiceChat-TTS (arXiv 2608.13831), both streaming TTS for interactive agents; no claim is drawn from them.
 
 **LEGACY / INSUFFICIENT:**
 - offline RTF quoted as streaming capacity;
@@ -753,6 +766,7 @@ flowchart LR
 - `wiseman/py-webrtcvad@e283ca41df3a84b0e87fb1f5cb9b21580a286b09`, `README.rst` (CLM-017).
 - `kyutai-labs/delayed-streams-modeling@4c4f65e147df056adf3346290d64c7b9649b18c9`, `README.md` (CLM-022).
 - `aiortc/aiortc@5f9b0d96bfe5acd80b132d36281bbebb4ef4699c`, `src/aiortc/jitterbuffer.py` and `src/aiortc/rtcrtpreceiver.py` (CLM-027): `JitterBuffer.add`, `_remove_frames`, `smart_remove`; audio receiver `JitterBuffer(capacity=16, prefetch=4)`.
+- libwebrtc `webrtc.googlesource.com/src@c7c03645e85d88b79aec39b7ab93cec18fd61f59` (read 2026-12-01), `modules/audio_coding/neteq/g3doc/index.md`, `delay_manager.h`, `underrun_optimizer.h`, `reorder_optimizer.h` (CLM-031): `InsertPacket`/`GetAudio` flow, `DelayManager::Config` (`quantile = 0.95`), `DelayManager::Update`, `UnderrunOptimizer`, `ReorderOptimizer`.
 - Scope: one reference implementation per mechanism, not the only valid design. Re-pin before relying on defaults.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -780,6 +794,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Independent Variables:** decoding chunk size, `num_left_chunks`, convolution causality (or a toy encoder built from the WeNet masks).
 - **Dependent Variables:** maximum output change per position after a future perturbation, measured lookahead in ms, WER per chunk size.
 - **Break & Falsify:** decode at a chunk size above the trained `max_chunk_size`; use left chunks never seen in training.
+- **Exercise (runtime settings):** read the chunk and right-context settings of the streaming runtime you deploy from its configuration, convert them to $C$ and $A$ in seconds, compute $A + C/2$ (the EIL form of Lesson 11.1), and compare with your perturbation measurement. This module gives no values for any production runtime.
 - **Alignment:** Lesson 11.2.
 - **Effort Estimate:** 3h.
 
@@ -798,7 +813,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** CPU; network emulator (for example Linux `tc netem`) for delay, jitter, loss, and reordering.
 - **Objective:** tune endpointing on a cutoff-latency curve and size a playout delay for streaming TTS under jitter, separating packet reordering from playout.
-- **Pre-Registered Hypothesis:** premature endpoints fall and $L_{\text{end}}$ rises monotonically with $T_s$; underruns vanish once $B$ exceeds the measured-arrival bound; aiortc's audio buffer adds about 3 frames of hold and does not change with injected jitter.
+- **Pre-Registered Hypothesis:** premature endpoints fall and $L_{\text{end}}$ rises monotonically with $T_s$; underruns vanish once $B$ exceeds the measured-arrival bound; aiortc's audio buffer adds about 3 frames of hold and does not change with injected jitter, whereas a NetEq-based receiver's target delay rises with injected jitter.
 - **Independent Variables:** VAD type, $T_s$, state reset per turn, text lookahead mode, $B$, jitter, loss, TTS $\rho$.
 - **Dependent Variables:** cutoff rate, $L_{\text{end}}$, onset WER, client TTFA, underrun count, frame release times.
 - **Break & Falsify:** play TTS into the mic without echo cancellation; 200 ms jitter bursts; slow TTS to $\rho = 1.2$; drop one packet in an RTP sequence.
@@ -852,6 +867,12 @@ r3 = compose(compose(r1, r1), r1)
 assert max(j for j in range(12) if r3[0][j]) == 3   # per-layer right context grows as L*r
 assert 12 * (15 // 2) == 84 and math.isclose(84 * fs, 3.36)
 assert 860 - 306 == 554 and round(554 / 860, 2) == 0.64
+# Selective Lookahead: 48 ms frames (8 ms hop x 6), S = 16 chunk
+assert 8 * 6 == 48 and 48 * 16 == 768
+# Emformer EIL = look-ahead + 0.5 x center block (ms)
+eil = lambda look, center: look + 0.5 * center
+assert eil(320, 1280) == 960 and eil(320, 640) == 640 and eil(40, 80) == 80
+assert math.isclose(0.96 + 0.35, 1.31)
 
 # Lesson 11.3: LocalAgreement-2 and AlignAtt
 def lcp(a, b):

@@ -77,8 +77,8 @@ mechanisms:
     evidence_ids: ["CLM-006", "CLM-007", "CLM-023"]
     derived_from: []
   - id: "MECH-02"
-    description: "Chunk-masked encoders bound each frame's future context to the end of its chunk in every layer; dynamic chunk training lets one model decode at several chunk sizes; memory-bank encoders bound per-chunk compute; selective lookahead caps future context independent of depth."
-    evidence_ids: ["CLM-008", "CLM-009", "CLM-010", "CLM-012", "CLM-013"]
+    description: "Chunk-masked encoders bound each frame's future context to the end of its chunk in every layer; dynamic chunk training lets one model decode at several chunk sizes; memory-bank encoders bound per-chunk compute and copy the look-ahead block so it does not leak across layers; selective lookahead caps future context independent of depth."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-010", "CLM-012", "CLM-013", "CLM-030"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
     description: "Offline encoder-decoder models stream by re-decoding a growing buffer and committing only stable output: LocalAgreement-2 commits the common prefix of consecutive hypotheses; AlignAtt stops decoding when cross-attention reaches the buffer end; truncation detection removes a cut last word; buffer trimming bounds re-work."
@@ -93,14 +93,14 @@ mechanisms:
     evidence_ids: ["CLM-016", "CLM-017", "CLM-019", "CLM-020", "CLM-021"]
     derived_from: ["MECH-01"]
   - id: "MECH-06"
-    description: "Streaming TTS consumes incremental text with limited text lookahead and bounded context; the client plays audio after a playout delay, and an RTP jitter buffer separately reorders packets and assembles frames."
-    evidence_ids: ["CLM-024", "CLM-025", "CLM-026", "CLM-027"]
+    description: "Streaming TTS consumes incremental text with limited text lookahead and bounded context; the client plays audio after a playout delay, which an adaptive jitter buffer (libwebrtc NetEq) sets from inter-arrival statistics and a plain RTP reorder buffer (aiortc) does not."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-026", "CLM-027", "CLM-031"]
     derived_from: ["MECH-01"]
 
 mathematical_models:
   - id: "MATH-01"
-    description: "Committed-word latency interval [A + (n-1)C + t_c + t_n, C + A + (n-1)C + t_c + t_n], mean C/2 + A + (n-1)C + t_c + t_n; VibeVoice's C/2 + T_lookahead is the n=1 algorithmic part."
-    evidence_ids: ["CLM-006", "CLM-007"]
+    description: "Committed-word latency interval [A + (n-1)C + t_c + t_n, C + A + (n-1)C + t_c + t_n], mean C/2 + A + (n-1)C + t_c + t_n; Emformer's EIL (look-ahead + 0.5 x center block) and VibeVoice's C/2 + T_lookahead are the n=1 algorithmic part."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-030"]
     derived_from: ["MECH-01"]
   - id: "MATH-02"
     description: "Future receptive field L r f_s for per-layer right context versus (K-1) f_s bound under chunk masks, plus K f_s of chunk waiting."
@@ -136,6 +136,10 @@ implementation_mechanisms:
     description: "aiortc JitterBuffer: sequence-number reorder and frame assembly with power-of-2 packet capacity, prefetch-based hold-back, misorder reset and overflow release; audio receiver uses capacity 16, prefetch 4; no adaptive playout estimator."
     evidence_ids: ["CLM-027", "CLM-028"]
     derived_from: ["MECH-06"]
+  - id: "IMPL-05"
+    description: "libwebrtc NetEq: InsertPacket updates inter-arrival statistics; DelayManager combines a histogram UnderrunOptimizer (quantile 0.95) and a ReorderOptimizer into a target level; GetAudio returns 10 ms and accelerates, preemptively expands, or conceals loss to track it."
+    evidence_ids: ["CLM-031"]
+    derived_from: ["MECH-06"]
 
 failure_modes:
   - id: "FAIL-01"
@@ -160,7 +164,7 @@ failure_modes:
     derived_from: ["MECH-05"]
   - id: "FAIL-06"
     description: "Playout underrun when TTS RTF exceeds 1 or the first chunk is slow; a packet-reorder buffer mistaken for adaptive playout control."
-    evidence_ids: ["CLM-024", "CLM-026", "CLM-027"]
+    evidence_ids: ["CLM-024", "CLM-026", "CLM-027", "CLM-031"]
     derived_from: ["MECH-06"]
 
 production_connections:
@@ -179,11 +183,7 @@ research_connections:
     evidence_ids: ["CLM-007", "CLM-012", "CLM-019", "CLM-020", "CLM-021", "CLM-022", "CLM-025", "CLM-026"]
     derived_from: ["MECH-02", "MECH-04", "MECH-05", "MECH-06"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Open primary text for production streaming runtime chunk/right-context/RTF settings and for the latency definitions in Emformer and Selective Lookahead."
-    evidence_ids: ["CLM-030"]
-    derived_from: ["MECH-02"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Predict committed-word latency from chunk, lookahead, commit policy and compute, and measure it from word end times.", mapped_mechanisms: ["MECH-01", "MATH-01", "PROD-02"] }
@@ -191,4 +191,4 @@ candidate_capabilities:
   - { capability: "Stream an offline encoder-decoder model with a stable commit policy and bounded buffer.", mapped_mechanisms: ["MECH-03", "IMPL-01", "FAIL-02", "FAIL-04"] }
   - { capability: "Compute per-stream RTF and capacity and diagnose lag that grows over time.", mapped_mechanisms: ["MATH-03", "FAIL-01", "PROD-01"] }
   - { capability: "Budget endpointing and choose between fixed, learned and anticipatory endpoints.", mapped_mechanisms: ["MECH-05", "MATH-04", "IMPL-03", "FAIL-05"] }
-  - { capability: "Size streaming TTS playout and separate packet reordering from playout delay.", mapped_mechanisms: ["MECH-06", "MATH-05", "IMPL-04", "FAIL-06"] }
+  - { capability: "Size streaming TTS playout and separate packet reordering from playout delay.", mapped_mechanisms: ["MECH-06", "MATH-05", "IMPL-04", "IMPL-05", "FAIL-06"] }

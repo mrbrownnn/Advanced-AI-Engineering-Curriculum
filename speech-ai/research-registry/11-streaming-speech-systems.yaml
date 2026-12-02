@@ -1,7 +1,7 @@
 module: "11-streaming-speech-systems"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "First core-format revision of Speech Module 11, split from the old satellite speech-ai/04-streaming-speech. Pinned sources and arXiv abstracts re-read 2026-11-29/30; the VibeVoice-ASR-Streaming latency definition was read in the arXiv HTML v2 full text (Appendix B and Table 7). All paper numbers are author-reported and were not reproduced. Per-update compute times in worked examples are hypothetical inputs."
+change_reason: "First core-format revision of Speech Module 11, split from the old satellite speech-ai/04-streaming-speech. Pinned sources and arXiv abstracts re-read 2026-11-29/30; the VibeVoice-ASR-Streaming latency definition was read in the arXiv HTML v2 full text (Appendix B and Table 7). All paper numbers are author-reported and were not reproduced. Per-update compute times in worked examples are hypothetical inputs. Review 2026-12-01: Emformer (Sec 3.1, 3.2.1, Tables 1-3) and Selective Lookahead (Sec IV-B, V) latency definitions read in full text (CLM-030); libwebrtc NetEq read at a pinned commit (CLM-031); the unsourced production-runtime settings item was dropped."
 claims:
   - id: CLM-001
     claim: "At ufal/whisper_streaming commit 6da90b44b7e50d79695e68166d2a2c7609c75abb, HypothesisBuffer.flush commits the longest common prefix of the two most recent inserted hypotheses (LocalAgreement-2; n is not a parameter), and HypothesisBuffer.insert drops new words whose start time is not later than last_commited_time - 0.1 s."
@@ -157,15 +157,15 @@ claims:
     applicability: "Chunk-size-controllable streaming ASR."
     curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
   - id: CLM-010
-    claim: "Emformer distills long-range history into an augmented memory bank, caches left-context keys and values, and uses parallelized block processing; the authors report LibriSpeech WER 2.50%/5.62% (test-clean/test-other) at 960 ms average latency and 3.01%/7.09% at 80 ms average latency."
+    claim: "Emformer distills long-range history into an augmented memory bank, caches left-context keys and values, and uses parallelized block processing in training with a hard copy of each segment's look-ahead block so the right context does not leak across layers; for its 120M-parameter 36-layer hybrid model with sMBR training the authors report LibriSpeech WER 2.50%/5.62% (test-clean/test-other) at 960 ms EIL (look-ahead 320 ms, center block 1280 ms) and 3.01%/7.09% at 80 ms EIL (look-ahead 40 ms, center block 80 ms, memory bank length 0)."
     provenance: VERIFIED_FACT
     domain: streaming_encoder
     concepts: [memory_bank, left_context_cache, lookahead]
     confidence: high
     currentness_status: "REFERENCE"
     evidence:
-      - { source_type: paper, tier: 1, title: "Emformer: Efficient Memory Transformer Based Acoustic Model For Low Latency Streaming Speech Recognition", authors: "Yangyang Shi, Yongqiang Wang, Chunyang Wu, et al.", year: "2020", url: "https://arxiv.org/abs/2010.10759", section: "Abstract", accessed_at: "2026-11-30" }
-    limitations: ["Author-reported; average-latency definition and right-context sizes not read in the body (TODO_VERIFY in CLM-028)."]
+      - { source_type: paper, tier: 1, title: "Emformer: Efficient Memory Transformer Based Acoustic Model For Low Latency Streaming Speech Recognition", authors: "Yangyang Shi, Yongqiang Wang, Chunyang Wu, et al.", year: "2020", url: "https://arxiv.org/abs/2010.10759", section: "Abstract; Sec 2.2.4; Sec 3.1; Tables 2 and 3", accessed_at: "2026-12-01" }
+    limitations: ["Author-reported, hybrid (not transducer) systems; latency definition in CLM-030.", "The paper's relative WER-reduction percentages disagree between abstract and body, and its AM-TRF-to-Emformer RTF numbers disagree between text and Table 1, so neither is quoted."]
     applicability: "Bounded per-chunk compute for transformer streaming encoders."
     curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
   - id: CLM-011
@@ -181,15 +181,15 @@ claims:
     applicability: "Checking a streaming encoder's real lookahead before quoting latency."
     curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
   - id: CLM-012
-    claim: "Selective Lookahead for Attention-Based Streaming ASR (Jia, Tamm, Van hamme; accepted to IEEE SLT 2026) states that per-layer future context makes lookahead grow with the number of layers, caps each chunk's future receptive field at a constant number of chunks via one age-selection rule shared by self-attention and depthwise convolution, and reports on LibriSpeech test-clean that dynamic future-chunk decoding matches the best static-lookahead WER (6.5%) at 306 ms median latency versus 860 ms for one-chunk static lookahead."
+    claim: "Selective Lookahead for Attention-Based Streaming ASR (Jia, Tamm, Van hamme; accepted to IEEE SLT 2026) states that per-layer future context makes lookahead grow with the number of layers, caps each chunk's future receptive field at a constant number of chunks via one age-selection rule shared by self-attention and depthwise convolution, and reports on LibriSpeech test-clean that dynamic future-chunk decoding matches the best static-lookahead WER (6.5%) at 306 ms median latency versus 860 ms for one-chunk static lookahead (R=1, 813 ms mean), with 48 ms encoder frames (8 ms mel hop, 6x subsampling) and an operating chunk of S=16 frames (768 ms)."
     provenance: VERIFIED_FACT
     domain: streaming_encoder
     concepts: [lookahead, receptive_field, adaptive_lookahead]
     confidence: high
     currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
     evidence:
-      - { source_type: paper, tier: 1, title: "Selective Lookahead for Attention-Based Streaming ASR", authors: "Yichen Jia, Bastiaan Tamm, Hugo Van hamme", year: "2026", url: "https://arxiv.org/abs/2609.37611", section: "Abstract and arXiv comment (accepted to IEEE SLT 2026)", accessed_at: "2026-11-30" }
-    limitations: ["Abstract-level reading; median-latency definition not read in the body."]
+      - { source_type: paper, tier: 1, title: "Selective Lookahead for Attention-Based Streaming ASR", authors: "Yichen Jia, Bastiaan Tamm, Hugo Van hamme", year: "2026", url: "https://arxiv.org/abs/2609.37611", section: "Abstract; arXiv comment (accepted to IEEE SLT 2026); Sec V-A, V-B; Table V", accessed_at: "2026-12-01" }
+    limitations: ["Author-reported; the latency is per-word emission delay over correctly recognized words only (definition in CLM-030), not end-to-end latency."]
     applicability: "Lookahead design for attention-based streaming encoders."
     curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
   - id: CLM-013
@@ -403,7 +403,7 @@ claims:
         entry_point: "RTCRtpReceiver RTP packet handling"
         execution_path: "RTP packet -> JitterBuffer.add -> _remove_frames(keep) -> JitterFrame list -> decoder"
         url: "https://github.com/aiortc/aiortc/blob/5f9b0d96bfe5acd80b132d36281bbebb4ef4699c/src/aiortc/jitterbuffer.py"
-    limitations: ["Static reading; browser WebRTC stacks use their own adaptive jitter buffers, which were not read here."]
+    limitations: ["Static reading; contrast with libwebrtc's adaptive NetEq in CLM-031."]
     applicability: "Separating packet reordering from playout-delay control."
     curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
   - id: CLM-028
@@ -433,12 +433,36 @@ claims:
     applicability: "LAB C pre-registration."
     curriculum_usage: { lessons: ["11.4"], labs: ["LAB-C"] }
   - id: CLM-030
-    claim: "TODO_VERIFY: per-model chunk, right-context and RTF settings of current production streaming runtimes (for example cache-aware streaming Conformer or Emformer right-context sizes) and the definitions of 'average latency' in Emformer and 'median latency' in Selective Lookahead were not opened in primary text; no specific value is claimed."
-    provenance: TODO_VERIFY
+    claim: "Emformer defines algorithmic latency induced by the encoder (EIL) as the mean latency over the frames of a center block: the leftmost frame waits center block plus look-ahead, the rightmost waits look-ahead, so EIL = look-ahead + 0.5 x center block (320 + 0.5 x 1280 = 960 ms; 320 + 0.5 x 640 = 640 ms; 40 + 0.5 x 80 = 80 ms), excluding compute. Selective Lookahead defines its latency as per-word emission delay: time from the word's acoustic end (Montreal Forced Aligner on the reference) to the end of the audio buffer consumed when the word is committed, credited to the slowest sub-word token, measured only over correctly recognized words (92.7%, 94.0%, 94.2% of reference words for static R=0, R=1 and dynamic), without compute time; each deferred chunk adds 48 x S ms (768 ms at S=16)."
+    provenance: VERIFIED_FACT
     domain: streaming_encoder
-    concepts: [lookahead, rtf]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["No number from this item may be used in a lesson until resolved."]
-    applicability: "Placeholder for the follow-up research pass."
-    curriculum_usage: { lessons: ["11.2"] }
+    concepts: [algorithmic_latency, lookahead, chunk_size]
+    confidence: high
+    currentness_status: "REFERENCE (Emformer) / FRONTIER (2026) AUTHOR-REPORTED (Selective Lookahead)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Emformer: Efficient Memory Transformer Based Acoustic Model For Low Latency Streaming Speech Recognition", authors: "Yangyang Shi, Yongqiang Wang, Chunyang Wu, et al.", year: "2020", url: "https://arxiv.org/abs/2010.10759", section: "Sec 3.2.1 (EIL); Sec 3.1; Tables 1-3 captions", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "Selective Lookahead for Attention-Based Streaming ASR", authors: "Yichen Jia, Bastiaan Tamm, Hugo Van hamme", year: "2026", url: "https://arxiv.org/abs/2609.37611", section: "Sec IV-B (Latency Definition); Sec V-A", accessed_at: "2026-12-01" }
+    limitations: ["Both are algorithmic or emission delays without compute or transport; Selective Lookahead censors wrongly recognized words, which can hide long-latency errors.", "Emformer Table 1 (80M models) uses left context 640 ms, center 1280 ms, right context 320 ms; RTF was measured on an Intel Xeon D-2191A CPU with 10 utterances decoded concurrently."]
+    applicability: "Mapping paper latency numbers onto the committed-word latency formula of Lesson 11.1."
+    curriculum_usage: { lessons: ["11.1", "11.2"], labs: ["LAB-B"] }
+  - id: CLM-031
+    claim: "In libwebrtc, NetEq is the audio jitter buffer and packet-loss concealer and is documented as an adaptive jitter buffer whose buffering delay is continuously optimized from network conditions: InsertPacket discards packets too late for playout and updates inter-arrival statistics that set a new target playout delay; GetAudio returns 10 ms per call and time-stretches (accelerate or preemptive expand) when the filtered buffer level is above or below target, or conceals loss (expand). DelayManager combines a histogram-based UnderrunOptimizer (Config quantile = 0.95, so underrun probability below 1 - quantile) with a ReorderOptimizer."
+    provenance: VERIFIED_FACT
+    domain: transport
+    concepts: [jitter_buffer, playout_delay, underrun]
+    confidence: high
+    currentness_status: "PRODUCTION IMPLEMENTATION (audio only, libwebrtc)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "libwebrtc NetEq design doc and delay manager"
+        repository: "https://webrtc.googlesource.com/src"
+        commit: "c7c03645e85d88b79aec39b7ab93cec18fd61f59"
+        verification_date: "2026-12-01"
+        file: "modules/audio_coding/neteq/g3doc/index.md; modules/audio_coding/neteq/delay_manager.h; modules/audio_coding/neteq/underrun_optimizer.h; modules/audio_coding/neteq/reorder_optimizer.h"
+        symbol: "DelayManager::Config; DelayManager::Update; UnderrunOptimizer; ReorderOptimizer"
+        execution_path: "InsertPacket -> DelayManager::Update(arrival_delay_ms, reordered) -> UnderrunOptimizer/ReorderOptimizer -> target level; GetAudio -> compare filtered buffer level with target -> normal/accelerate/preemptive expand/expand"
+        url: "https://webrtc.googlesource.com/src/+/c7c03645e85d88b79aec39b7ab93cec18fd61f59/modules/audio_coding/neteq/g3doc/index.md"
+    limitations: ["Static reading of the design doc and headers; audio path only. Which browsers ship this code was not checked (Firefox and Safari not read)."]
+    applicability: "Contrasting an adaptive playout controller with a fixed packet-count reorder buffer."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"] }
