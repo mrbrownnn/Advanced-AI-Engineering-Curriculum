@@ -1,0 +1,372 @@
+module: "02-spectral-features"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "Review pass 2026-12-02: CLM-023 resolved from the original PCEN paper (Wang et al., ICASSP 2017, arXiv 1607.05666 Eq. 1-2, Sec 4.2: s 0.025, alpha 0.98, delta 2, r 0.5, eps 1e-6); librosa defaults match it, and 2510.18206's initial s0 0.04 / alpha0 0.96 are its own, not the original's (CLM-022 rewritten). CLM-027 resolved as a bibliography claim (venues, Davis and Mermelstein 1980 record, Slaney Auditory Toolbox report via librosa docstring). Hop defaults read at pinned commits (torchaudio MelSpectrogram win_length // 2 = 200; librosa melspectrogram 512) and the README worked example that assumed 160 fixed (CLM-007, CLM-013). HF ~8x comment traced to PR #47351, one ROCm setup (CLM-016). New CLM-031 for 2502.03260 (adaptive vs learnable front-ends, not mel) and 2605.29859 MELD. Full first-author names filled; 2506.09804 and 2509.10031 author lists separated. No TODO_VERIFY remains."
+out_of_scope_candidates:
+  - "Sampling, resampling, and loudness (Speech Module 01)"
+  - "Self-supervised waveform encoders (Speech Module 03)"
+  - "Mel inversion for vocoders (Speech Module 09)"
+claims:
+  - id: CLM-001
+    claim: "Whisper's paper states: all audio is re-sampled to 16,000 Hz and an 80-channel log-magnitude Mel spectrogram is computed on 25-millisecond windows with a stride of 10 milliseconds; inputs are globally scaled to be between -1 and 1 with approximately zero mean across the pre-training dataset."
+    provenance: VERIFIED_FACT
+    domain: feature_contract
+    concepts: [log_mel, feature_normalization, framing]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford et al.", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "2.2", accessed_at: "2026-11-30" }]
+    limitations: ["The paper describes 80 channels; large-v3 and large-v3-turbo use 128 (CLM-005)."]
+    applicability: "Whisper-family frontends."
+    curriculum_usage: { lessons: ["2.1", "2.4"], labs: ["LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-002
+    claim: "openai/whisper audio.py defines N_FFT = 400, HOP_LENGTH = 160, N_SAMPLES = 480000 (30 s at 16 kHz), N_FRAMES = 3000, and N_SAMPLES_PER_TOKEN = HOP_LENGTH * 2 with the comment that the initial convolutions have stride 2 (50 tokens per second)."
+    provenance: VERIFIED_FACT
+    domain: feature_contract
+    concepts: [framing, frame_rate_budget]
+    confidence: high
+    evidence: [{ source_type: source_code, tier: 1, repository: "openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "N_FFT, HOP_LENGTH, N_SAMPLES, N_FRAMES, N_SAMPLES_PER_TOKEN (L14-22)", verification_date: "2026-11-30" }]
+    limitations: ["Static reading; constants of the main branch, not every release."]
+    applicability: "Frame-count and sequence-budget arithmetic for Whisper."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-003
+    claim: "whisper/audio.py log_mel_spectrogram uses torch.hann_window(N_FFT), calls torch.stft(audio, N_FFT, HOP_LENGTH, window=window, return_complex=True) with no center argument, keeps stft[..., :-1].abs() ** 2 (power, last frame dropped), applies mel filters, then log10 of clamp(min=1e-10), torch.maximum(log_spec, log_spec.max() - 8.0) over the whole input tensor, and (log_spec + 4.0) / 4.0. No pre-emphasis is applied."
+    provenance: VERIFIED_FACT
+    domain: feature_contract
+    concepts: [stft, log_compression, dynamic_range_clamp, center_padding]
+    confidence: high
+    evidence: [{ source_type: source_code, tier: 1, repository: "openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "log_mel_spectrogram (L110-156)", verification_date: "2026-11-30" }]
+    limitations: ["Static reading; the optional padding argument zero-pads the waveform end."]
+    applicability: "Reference implementation for Whisper parity tests."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.4", "2.6"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-004
+    claim: "Whisper's mel_filters loads filters saved from librosa.filters.mel(sr=16000, n_fft=400, n_mels=80) and n_mels=128 (no htk or norm arguments, hence librosa defaults) and asserts n_mels in {80, 128}; AudioEncoder.conv1 is Conv1d(n_mels, n_state, kernel_size=3, padding=1) with n_mels taken from the checkpoint dimensions."
+    provenance: VERIFIED_FACT
+    domain: feature_contract
+    concepts: [mel_filterbank, feature_parity]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "mel_filters (L92-107)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/model.py", symbol: "AudioEncoder.conv1 (L186)", verification_date: "2026-11-30" }
+    limitations: ["Shape failure for wrong n_mels is inferred from the code, not executed."]
+    applicability: "Distinguishing loud (shape) from silent (value) frontend mismatches."
+    curriculum_usage: { lessons: ["2.3", "2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-005
+    claim: "Hugging Face config.json num_mel_bins is 80 for openai/whisper-tiny and openai/whisper-large-v2 and 128 for openai/whisper-large-v3 and openai/whisper-large-v3-turbo."
+    provenance: VERIFIED_FACT
+    domain: feature_contract
+    concepts: [mel_filterbank, feature_parity]
+    confidence: high
+    evidence: [{ source_type: official_docs, tier: 2, title: "openai/whisper-large-v3 config.json (and tiny, large-v2, large-v3-turbo)", url: "https://huggingface.co/openai/whisper-large-v3/blob/main/config.json", accessed_at: "2026-11-30" }]
+    limitations: ["Model-repository configs can be revised; re-read at deployment."]
+    applicability: "Choosing n_mels for a Whisper checkpoint."
+    curriculum_usage: { lessons: ["2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-006
+    claim: "At the pinned PyTorch commit, torch.stft has center=True and pad_mode='reflect' by default, pads n_fft // 2 on both sides with F.pad when center is true, documents T = 1 + L // hop_length frames for center=True and 1 + (L - n_fft) // hop_length otherwise, and treats window=None as all ones; torch.hann_window defaults to periodic=True, equal to a symmetric window of length L+1 with the last value dropped."
+    provenance: VERIFIED_FACT
+    domain: stft
+    concepts: [stft, center_padding, window_function, frame_count]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "pytorch/pytorch", commit: "26b9b973b2a2dcde7c56036e7d8143eb0f0d8e9d", file: "torch/functional.py", symbol: "stft (L507-514 signature, L646 docstring, L677-678 padding)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "pytorch/pytorch", commit: "26b9b973b2a2dcde7c56036e7d8143eb0f0d8e9d", file: "torch/_torch_docs.py", symbol: "hann_window (L13159-13178)", verification_date: "2026-11-30" }
+    limitations: ["Read from source, not executed; main-branch commit, not a release tag."]
+    applicability: "Whisper, HF torch path, and torchaudio transforms built on torch.stft."
+    curriculum_usage: { lessons: ["2.1", "2.2"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-007
+    claim: "librosa.stft at the pinned commit defaults to n_fft=2048, window='hann', center=True, pad_mode='constant' (zero padding), sets hop_length = int(win_length // 4) when hop_length is None, and computes the number of head frames that depend on padding as start_k = int(np.ceil(n_fft // 2 / hop_length)); librosa.feature.melspectrogram defaults to sr=22050, n_fft=2048, hop_length=512, power=2.0, pad_mode='constant'."
+    provenance: VERIFIED_FACT
+    domain: stft
+    concepts: [center_padding, frame_count]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/core/spectrum.py", symbol: "stft (L67-73 signature, L242-243 hop default, L278-289 padding)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/feature/spectral.py", symbol: "melspectrogram (L2114-2127)", verification_date: "2026-12-01" }
+    limitations: ["Static reading."]
+    applicability: "Edge-frame differences between librosa and torch-based frontends; hop defaults in parity tables."
+    curriculum_usage: { lessons: ["2.2", "2.6"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-008
+    claim: "torchaudio's Kaldi-compliance spectrogram/fbank defaults: frame_length 25 ms, frame_shift 10 ms, dither 0.0, preemphasis_coefficient 0.97, remove_dc_offset True, round_to_power_of_two True, snip_edges True, window_type povey, energy_floor 1.0, num_mel_bins 23, low_freq 20, high_freq 0, use_log_fbank True; log of max(mel energies, epsilon) with epsilon 1.1920928955078125e-07. Kaldi C++ FrameExtractionOptions default dither is 1.0."
+    provenance: VERIFIED_FACT
+    domain: kaldi_features
+    concepts: [snip_edges, preemphasis, dither, log_compression]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/compliance/kaldi.py", symbol: "spectrogram (L233-245), fbank (L514+), _get_epsilon (L21), mel_energies log (L633)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/feature-window.h", symbol: "FrameExtractionOptions", verification_date: "2026-11-28" }
+    limitations: ["The C++ dither default was read in the earlier module-01 dossier at the same Kaldi commit."]
+    applicability: "Kaldi-trained models and Kaldi-compatible extractors."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.4", "2.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-009
+    claim: "For a 7.3 s clip at 16 kHz with n_fft 400 and hop 160, centered framing yields 731 frames (torch reflect or librosa zeros) and Kaldi snip_edges yields 728; under centering frames 0, 1, 729, 730 read padded samples, so zero and reflect padding differ in 4 of 731 frames; the Kaldi grid is offset by 200 samples (1.25 frames, 12.5 ms) from the centered grid. A 30 s input gives 3001 centered frames, 3000 after Whisper's trim."
+    provenance: DERIVED
+    domain: stft
+    concepts: [frame_count, center_padding, snip_edges]
+    confidence: high
+    assumptions: ["Even n_fft; padding of n_fft//2 per side; frame counts per the formulas documented in torch.stft (CLM-006)."]
+    derivation: "L=116800. Centered 1+floor(116800/160)=731. Snip 1+floor(116400/160)=728. Edge if 160t<200 or 160t+200>116800, giving t in {0,1,729,730}. Kaldi frame j is centered at 160j+200 versus 160t."
+    limitations: ["Says which frames differ, not how much accuracy changes."]
+    applicability: "Parity tests and frame-level label alignment."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-010
+    claim: "For fs=16 kHz and n_fft=400: bin spacing 40 Hz, 201 one-sided bins, 25 ms window, 100 frames/s; a 512-point FFT gives 257 bins at 31.25 Hz without better resolution; at n=100 periodic Hann weight is 0.5 and Povey 0.5566; pre-emphasis 0.97 tilts the spectrum by 36.3 dB between DC and Nyquist; halving the hop to 5 ms gives 6001 frames per 30 s and about 4.0x attention cost."
+    provenance: DERIVED
+    domain: stft
+    concepts: [frequency_resolution, window_function, preemphasis, frame_rate_budget]
+    confidence: high
+    assumptions: ["Standard DFT bin spacing fs/N; attention cost proportional to sequence length squared."]
+    derivation: "16000/400=40; 400/2+1=201; 512/2+1=257; 16000/512=31.25; (0.5-0.5cos(2pi*100/399))^0.85=0.5566; 20log10(1.97/0.03)=36.3; (6001/3001)^2=3.9987."
+    limitations: ["Attention is not the only encoder cost."]
+    applicability: "Resolution and cost reasoning for frontend choices."
+    curriculum_usage: { lessons: ["2.1", "2.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-011
+    claim: "librosa hz_to_mel uses 2595 * log10(1 + f/700) when htk=True and otherwise the Slaney scale with f_sp = 200/3, min_log_hz = 1000.0, logstep = ln(6.4)/27; Kaldi MelScale uses 1127 * ln(1 + f/700)."
+    provenance: VERIFIED_FACT
+    domain: mel_scale
+    concepts: [mel_scale]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/core/convert.py", symbol: "hz_to_mel (L969-1020)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/mel-computations.h", symbol: "MelBanks::MelScale / InverseMelScale (L82-86)", verification_date: "2026-11-30" }
+    limitations: ["Implementations, not the historical primary definitions (CLM-027)."]
+    applicability: "Reconstructing filter banks."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-B"], assessments: ["Mastery-02"] }
+  - id: CLM-012
+    claim: "librosa.filters.mel defaults n_mels=128, fmin=0, fmax=sr/2, htk=False, norm='slaney'; it places n_mels+2 edges equally on the mel scale, builds triangles on FFT bin frequencies, multiplies by enorm = 2.0 / (mel_f[2:n_mels+2] - mel_f[:n_mels]) for Slaney norm, and warns about empty filters."
+    provenance: VERIFIED_FACT
+    domain: mel_scale
+    concepts: [mel_filterbank, filter_normalization]
+    confidence: high
+    evidence: [{ source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/filters.py", symbol: "mel (L109-240, enorm L225)", verification_date: "2026-11-30" }]
+    limitations: ["Static reading."]
+    applicability: "Whisper's filters and any librosa-default frontend."
+    curriculum_usage: { lessons: ["2.3", "2.6"], labs: ["LAB-B"], assessments: ["Mastery-02"] }
+  - id: CLM-013
+    claim: "torchaudio MelSpectrogram defaults sample_rate=16000, n_fft=400, win_length=n_fft, hop_length=None resolved to win_length // 2 (200 samples, 12.5 ms at 16 kHz), n_mels=128, power=2.0, center=True, pad_mode='reflect', norm=None, mel_scale='htk'; AmplitudeToDB uses amin=1e-10; MFCC defaults n_mfcc=40, dct_type=2, log_mels=False (dB-scaled mels)."
+    provenance: VERIFIED_FACT
+    domain: feature_parity
+    concepts: [mel_filterbank, mfcc, feature_parity]
+    confidence: high
+    evidence: [{ source_type: source_code, tier: 1, repository: "pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/transforms/_transforms.py", symbol: "MelSpectrogram.__init__ (L565-584, hop default L596-597, docstring L534), AmplitudeToDB (L324-346), MFCC (L634-697)", verification_date: "2026-12-01" }]
+    limitations: ["Static reading."]
+    applicability: "Parity traps when using torchaudio for Whisper or librosa-trained models."
+    curriculum_usage: { lessons: ["2.2", "2.3", "2.5", "2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-014
+    claim: "On a 0-8 kHz range, HTK places 35.2% and Slaney 33.2% of mel units below 1 kHz; Slaney banks have 26 (80-bin) and 42 (128-bin) centers below 1 kHz, low edge spacing 37.24 Hz and 23.38 Hz, no empty filters on a 40 Hz grid, minimum peak weights 0.481 and 0.157; the first 80-bin Slaney filter has enorm 0.02685."
+    provenance: DERIVED
+    domain: mel_scale
+    concepts: [mel_filterbank, filter_normalization]
+    confidence: high
+    assumptions: ["librosa-style construction (CLM-012) with Slaney scale (CLM-011), fmin 0, fmax 8000, n_fft 400 bin grid."]
+    derivation: "Edges = mel_inverse(45.2456*i/(M+1)); triangles evaluated at 40k Hz; counts and minima computed in the module's stdlib check."
+    limitations: ["Float32 construction may change the last digit."]
+    applicability: "Predicting filter-bank properties before parity testing."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-B"], assessments: ["Mastery-02"] }
+  - id: CLM-015
+    claim: "A waveform gain g shifts unclamped log10 mel power by 2log10(g) (Whisper output by log10(g)/2, +0.5 for +20 dB); dB equals 4.343 times natural log; a 1% mel-energy difference becomes 0.00108 in Whisper output units; PCEN's gain term scales by c^(1-alpha) (1.0965 for c=100, alpha=0.98; 1.2023 for alpha=0.96); librosa's PCEN smoothing b is 0.0247 at sr 16000 / hop 160 and 0.0564 at its own defaults sr 22050 / hop 512; dither 1.0 in int16 units is 3.05e-5 in float scale."
+    provenance: DERIVED
+    domain: log_compression
+    concepts: [log_compression, dynamic_range_clamp, pcen, dither]
+    confidence: high
+    assumptions: ["Values not clamped by either floor; PCEN steady state M approximately E with E much larger than epsilon."]
+    derivation: "log10(g^2 E)=log10E+2log10g, divided by 4; 10/ln10=4.343; log10(1.01)/4=0.00108; E/M^alpha=E^(1-alpha), 100^0.02=1.0965, 100^0.04=1.2023; T=0.4*sr/hop gives 40 and 17.23, b=(sqrt(1+4T^2)-1)/(2T^2)=0.0247 and 0.0564; 1/32768."
+    limitations: ["Clamped values and transients break the steady-state and unclamped assumptions."]
+    applicability: "Predicting effects of gain and log-flavor changes."
+    curriculum_usage: { lessons: ["2.4", "2.5", "2.6"], labs: ["LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-016
+    claim: "HF WhisperFeatureExtractor defaults feature_size=80, hop_length=160, chunk_length=30, n_fft=400, dither=0.0; builds filters with num_frequency_bins=1+n_fft//2, min_frequency 0, max_frequency 8000, norm='slaney', mel_scale='slaney'; applies log10, drops the last frame, max-8.0 (per sample in the batched torch path), and (x+4)/4; the docstring says NumPy and torch paths match with 1e-5 tolerance; audio_utils.spectrogram defaults center=True, pad_mode='reflect'; a code comment says the non-contiguous stft[..., :-1] slice makes the downstream mel_filters.T @ magnitudes matmul hit a slow strided path on some CPU backends ('observed ~8x slower'). That comment comes from PR #47351, whose author measured about 43 ms versus 3 ms for that matmul on one 30 s window on a single AMD MI355X ROCm vLLM image (mean of 20 iterations after 5 warm-up), with .contiguous() costing about 0.18 ms."
+    provenance: VERIFIED_FACT
+    domain: feature_parity
+    concepts: [feature_parity, center_padding, dynamic_range_clamp]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "huggingface/transformers", commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd", file: "src/transformers/models/whisper/feature_extraction_whisper.py", symbol: "WhisperFeatureExtractor (L95-103, L122-130, L150-165)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "huggingface/transformers", commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd", file: "src/transformers/audio_utils.py", symbol: "spectrogram (L946)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "huggingface/transformers", commit: "04497fc3279bd954a65dce1fa2f43bac4dba2abd", file: "src/transformers/models/whisper/feature_extraction_whisper.py", symbol: "WhisperFeatureExtractor torch-path code comment on stft[..., :-1] (L150-154)", verification_date: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers PR #47351 (merged 2026-07-22), benchmark in PR description", url: "https://github.com/huggingface/transformers/pull/47351", accessed_at: "2026-12-02" }
+    limitations: ["The ~8x figure is a single-platform, author-reported measurement of the matmul step only; the PR's quoted 43 ms / 3 ms imply nearer 14x, so the size does not generalize to other CPUs."]
+    applicability: "Reimplementation parity for Whisper serving."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.4", "2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-017
+    claim: "librosa.feature.mfcc defaults n_mfcc=20, dct_type=2, norm='ortho', lifter=0, mel_norm='slaney' and uses power_to_db (ref=1.0, amin=1e-10, top_db=80.0); its docstring gives the lifter as M[n,:] <- M[n,:] * (1 + sin(pi*(n+1)/lifter) * lifter/2)."
+    provenance: VERIFIED_FACT
+    domain: mfcc
+    concepts: [mfcc, dct, liftering, log_compression]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/feature/spectral.py", symbol: "mfcc (L1910-1921 and docstring)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/core/spectrum.py", symbol: "power_to_db (L1699-1704)", verification_date: "2026-11-30" }
+    limitations: ["Static reading."]
+    applicability: "MFCC contract fields."
+    curriculum_usage: { lessons: ["2.4", "2.5", "2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-018
+    claim: "For log-mel x=(1,2,3,4), the orthonormal DCT-II gives c=(5.0, -2.2304, 0, -0.1585) with preserved energy 30; a constant offset a changes only c0 by a*sqrt(M); lifter 22 weights coefficients 0-2 by 2.565, 4.099, 5.570; dB-based MFCCs are 4.343 times ln-based ones before floors; a learned linear first layer can represent a DCT, so truncation only removes information."
+    provenance: DERIVED
+    domain: mfcc
+    concepts: [dct, mfcc, liftering]
+    confidence: high
+    assumptions: ["Orthonormal DCT-II definition; no floor or top_db clipping active."]
+    derivation: "Direct evaluation in the module's stdlib check; linearity of the DCT."
+    limitations: ["Whether MFCC or log-mel trains better is empirical."]
+    applicability: "Comparing MFCC implementations."
+    curriculum_usage: { lessons: ["2.5"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-019
+    claim: "Kaldi's Povey window is pow(0.5 - 0.5*cos(a*i), 0.85) ('like hamming but goes to zero at edges'); Preemphasize computes waveform(i) -= coeff * waveform(i-1) and waveform(0) -= coeff * waveform(0); fbank options include use_energy, energy_floor, htk_compat, use_log_fbank (default true) and use_power (default true); MelBanksOptions default low_freq 20, high_freq 0."
+    provenance: VERIFIED_FACT
+    domain: kaldi_features
+    concepts: [window_function, preemphasis, mel_filterbank]
+    confidence: high
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/feature-window.cc", symbol: "FeatureWindowFunction (L124-125), Preemphasize (L101-106)", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/feature-fbank.h", symbol: "FbankOptions (L44-49)", verification_date: "2026-11-30" }
+    limitations: ["Static reading."]
+    applicability: "Kaldi-trained models."
+    curriculum_usage: { lessons: ["2.1", "2.3", "2.5"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-020
+    claim: "SpecAugment operates on the log mel spectrogram with time warping, frequency masking of f ~ U[0,F] consecutive channels starting in [0, nu-f), and time masking of t ~ U[0,T] frames starting in [0, tau-t) bounded by p*tau; spectrograms are zero-mean so zero masks equal mean masks; Table 1 policies are LB (W80,F27,mF1,T100,p1.0,mT1), LD (W80,F27,mF2,T100,p1.0,mT2), SM (W40,F15,mF2,T70,p0.2,mT2), SS (W40,F27,mF2,T70,p0.2,mT2)."
+    provenance: VERIFIED_FACT
+    domain: augmentation
+    concepts: [specaugment]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "SpecAugment: A Simple Data Augmentation Method for Automatic Speech Recognition", authors: "Daniel S. Park et al.", year: "2019", url: "https://arxiv.org/abs/1904.08779", section: "Section 2 and Table 1", accessed_at: "2026-11-30" }]
+    limitations: ["Policies were tuned for the paper's models and datasets."]
+    applicability: "Augmentation on log-mel features."
+    curriculum_usage: { lessons: ["2.7"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-021
+    claim: "SpecAugment masks are counted in frames and channels, so T=100 is 1.0 s at a 10 ms hop and 2.0 s at 20 ms, F=27 covers 33.75% of 80 bins and 21.1% of 128 bins, and SM's p=0.2 bounds a time mask to 60 frames on a 3 s utterance."
+    provenance: DERIVED
+    domain: augmentation
+    concepts: [specaugment, frame_rate_budget]
+    confidence: high
+    assumptions: ["Mask parameters applied unchanged to a different frontend (CLM-020)."]
+    derivation: "100*0.01=1.0; 100*0.02=2.0; 27/80; 27/128; min(70, 0.2*300)=60."
+    limitations: ["Whether the changed strength helps or hurts is empirical."]
+    applicability: "Porting augmentation policies across frontends."
+    curriculum_usage: { lessons: ["2.7"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-022
+    claim: "A 2025 adaptive-PCEN paper (2510.18206, ICASSP 2026) restates PCEN as M[n,i] = s_i E[n,i] + (1-s_i) M[n-1,i] and PCEN = (E/(M+eps)^alpha_i + delta_i)^gamma_i - delta_i^gamma_i and initializes s0=0.04, alpha0=0.96, delta0=2, gamma0=0.5, stating that it does so 'following the original PCEN study'; it proposes SimpPCEN without the offset and with fixed smoothing. librosa.pcen defaults gain=0.98, bias=2, power=0.5, time_constant=0.400, eps=1e-6, b=(sqrt(1+4T^2)-1)/(2T^2) with T=time_constant*sr/hop_length, and its docstring says the defaults match the original publication for a 40-band mel input with audio scaled to [-2^31, 2^31)."
+    provenance: VERIFIED_FACT
+    domain: log_compression
+    concepts: [pcen]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Adaptive Per-Channel Energy Normalization Front-end for Robust Audio Signal Processing", authors: "Hanyu Meng et al.", year: "2025", url: "https://arxiv.org/abs/2510.18206", section: "2, Eq. 1-3", accessed_at: "2026-12-02" }
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/core/spectrum.py", symbol: "pcen (L2354-2365 and docstring)", verification_date: "2026-12-01" }
+    limitations: ["2510.18206's initial s0=0.04 and alpha0=0.96 do not match the original paper's fixed s=0.025 and alpha=0.98 (CLM-023), so its 'following the original' attribution is inaccurate for those two values; librosa's defaults do match the original.", "librosa's per-frame b equals 0.025 only when sr/hop gives 40 frames per time constant (e.g. 16 kHz, hop 160)."]
+    applicability: "Gain-robust alternative to log compression."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-023
+    claim: "The original PCEN paper (Wang et al., ICASSP 2017) defines PCEN(t,f) = (E(t,f)/(eps+M(t,f))^alpha + delta)^r - delta^r with M(t,f) = (1-s) M(t-1,f) + s E(t,f) (Eq. 1-2) and uses fixed s=0.025, alpha=0.98, delta=2, r=0.5, eps=1e-6 on 40 mel channels with 25 ms windows and 10 ms frames, where s=0.025 'translates to a 40-frame time constant'; its trainable version learns alpha, delta, r per channel and mixes smoothers s in {0.015, 0.02, 0.04, 0.08}."
+    provenance: VERIFIED_FACT
+    domain: log_compression
+    concepts: [pcen]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Trainable Frontend For Robust and Far-Field Keyword Spotting (ICASSP 2017, pp. 5670-5674, DOI 10.1109/ICASSP.2017.7953242)", authors: "Yuxuan Wang et al.", year: "2017", url: "https://arxiv.org/abs/1607.05666", section: "2 (Eq. 1-2), 4.2, 4.3", accessed_at: "2026-12-02" }
+    limitations: ["Constants were chosen for keyword spotting on int32-scale audio; they are not tuned for other tasks or float audio in [-1, 1]."]
+    applicability: "Correct attribution of PCEN defaults; reproducing the original fixed PCEN."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-024
+    claim: "Frame-rate budgets after 100 frames/s features: Conformer uses 80-channel filterbanks from a 25 ms window with 10 ms stride; Fast Conformer increases downsampling to 8x; Zipformer's Conv-Embed reduces 100 Hz features by 2 to 50 Hz; Moonshine states Whisper compresses input 320x (160x in the mel computation, 2x in the conv stem) and its own learned strides give 384x without a mel frontend."
+    provenance: VERIFIED_FACT
+    domain: frame_rate
+    concepts: [frame_rate_budget]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Conformer: Convolution-augmented Transformer for Speech Recognition", authors: "Anmol Gulati et al.", year: "2020", url: "https://arxiv.org/abs/2005.08100", section: "3.1", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Fast Conformer with Linearly Scalable Attention for Efficient Speech Recognition", authors: "Dima Rekesh et al.", year: "2023", url: "https://arxiv.org/abs/2305.05084", section: "Introduction", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Zipformer: A faster and better encoder for automatic speech recognition", authors: "Zengwei Yao et al.", year: "2023", url: "https://arxiv.org/abs/2310.11230", section: "3", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Moonshine: Speech Recognition for Live Transcription and Voice Commands", authors: "Nat Jeffries et al.", year: "2024", url: "https://arxiv.org/abs/2410.15608", section: "3", accessed_at: "2026-11-30" }
+    limitations: ["Conformer's 4x subsampling to 25 Hz is taken from Zipformer's description, not re-read in the Conformer paper."]
+    applicability: "Sequence-length budgeting."
+    curriculum_usage: { lessons: ["2.1", "2.7"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-025
+    claim: "Author-reported frontier results: learnable 2-D convolutional front-ends fall short of log Mel features, partly attributed to weak regularization (2509.10031); with regularization a learnable front-end comes within 0.1% absolute of the best log Mel results while STFT-domain SpecAugment is not beneficial for log Mel (2506.09804); without transfer learning FBank beats a raw-waveform CNN on nearly every broad phonetic class on TIMIT, and with WSJ transfer the raw-waveform CNN wins on most (2606.07030)."
+    provenance: VERIFIED_FACT
+    domain: frontier
+    concepts: [learnable_frontend]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Unified Learnable 2D Convolutional Feature Extraction for ASR (ITG Conference on Speech Communication 2025)", authors: "Peter Vieting, Benedikt Hilmes, Ralf Schlueter, Hermann Ney", year: "2025", url: "https://arxiv.org/abs/2509.10031", section: "4-5", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Regularizing Learnable Feature Extraction for Automatic Speech Recognition (Interspeech 2025, pp. 4943-4947)", authors: "Peter Vieting, Maximilian Kannen, Benedikt Hilmes, Ralf Schlueter, Hermann Ney", year: "2025", url: "https://arxiv.org/abs/2506.09804", section: "Abstract and conclusions", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Phonetic Error Analysis of Raw Waveform Acoustic Models", authors: "Erfan Loweimi et al.", year: "2026", url: "https://arxiv.org/abs/2606.07030", section: "Figure caption (TIMIT BPC analysis)", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported; specific datasets and models; not reproduced."]
+    applicability: "Calibrating claims about replacing fixed frontends."
+    curriculum_usage: { lessons: ["2.7"], labs: [], assessments: ["Mastery-02"] }
+  - id: CLM-026
+    claim: "Voxtral uses a Whisper large-v3 audio encoder with a log-Mel spectrogram of 128 Mel-bins and 160 hop-length; an encoder-free speech-LLM (Mel-LLM) extracts 80-dimensional log-Mel features with training-set MVN and reports 12.5 Hz as its best token rate and a 1.57x training speedup over an encoder baseline (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: frontier
+    concepts: [feature_contract, frame_rate_budget]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Voxtral", authors: "Alexander H. Liu et al.", year: "2025", url: "https://arxiv.org/abs/2507.13264", section: "2.1", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "LLM can Read Spectrogram: Encoder-free Speech-Language Modeling", authors: "Ruchao Fan et al.", year: "2026", url: "https://arxiv.org/abs/2606.10231", section: "III-B", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported; tech report / preprint."]
+    applicability: "Log-mel as the interface for speech-LLMs."
+    curriculum_usage: { lessons: ["2.6", "2.7"], labs: [], assessments: ["Mastery-02"] }
+  - id: CLM-027
+    claim: "Bibliography of the module's references: Whisper (2212.04356) ICML 2023, PMLR 202:28492-28518; SpecAugment (1904.08779) Interspeech 2019, pp. 2613-2617; Conformer (2005.08100) Interspeech 2020, pp. 5036-5040; Fast Conformer (2305.05084) IEEE ASRU 2023; Zipformer (2310.11230) ICLR 2024; TorchAudio (2110.15018) ICASSP 2022, pp. 6982-6986; 2506.09804 Interspeech 2025, pp. 4943-4947; 2509.10031 ITG Conference on Speech Communication 2025; 2510.18206 ICASSP 2026; 2606.07030 Interspeech 2026; 2606.10231 IEEE SLT 2026; Davis and Mermelstein, IEEE Trans. ASSP 28(4):357-366, Aug 1980, DOI 10.1109/TASSP.1980.1163420; librosa's default mel scale replicates Slaney's Auditory Toolbox (Technical Report, version 2, Interval Research Corporation, 1998), as cited in librosa's mel_frequencies docstring."
+    provenance: VERIFIED_FACT
+    domain: bibliography
+    concepts: [mel_scale, mfcc]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "Whisper (ICML 2023, PMLR 202)", url: "https://proceedings.mlr.press/v202/radford23a.html", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "SpecAugment (Interspeech 2019, DOI 10.21437/Interspeech.2019-2680)", url: "https://doi.org/10.21437/Interspeech.2019-2680", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "Conformer (Interspeech 2020, DOI 10.21437/Interspeech.2020-3015)", url: "https://doi.org/10.21437/Interspeech.2020-3015", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "Fast Conformer (IEEE ASRU 2023, DOI 10.1109/ASRU57964.2023.10389701)", url: "https://doi.org/10.1109/ASRU57964.2023.10389701", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "Zipformer (ICLR 2024; arXiv note 'published as a conference paper at ICLR 2024')", url: "https://arxiv.org/abs/2310.11230", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "TorchAudio (ICASSP 2022, DOI 10.1109/ICASSP43922.2022.9747236)", url: "https://doi.org/10.1109/ICASSP43922.2022.9747236", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "Regularizing Learnable Feature Extraction for ASR (Interspeech 2025, DOI 10.21437/Interspeech.2025-694)", url: "https://doi.org/10.21437/Interspeech.2025-694", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "Comparison of parametric representations for monosyllabic word recognition in continuously spoken sentences", authors: "Steven B. Davis, Paul Mermelstein", year: "1980", url: "https://doi.org/10.1109/TASSP.1980.1163420", accessed_at: "2026-12-02" }
+      - { source_type: source_code, tier: 1, repository: "librosa/librosa", commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369", file: "librosa/core/convert.py", symbol: "mel_frequencies docstring (L1406-1423)", verification_date: "2026-12-01" }
+    limitations: ["Davis and Mermelstein: bibliographic record (Crossref) only; the body was not read, so no MFCC formula or DCT scaling in the module is attributed to it.", "Slaney's report was not read; the Slaney-scale formulas come from librosa (CLM-011).", "Venues of 2509.10031, 2510.18206, 2606.07030 and 2606.10231 are as stated on their arXiv pages or in the papers."]
+    applicability: "Citation accuracy for §05."
+    curriculum_usage: { lessons: ["2.3", "2.5"], labs: [], assessments: [] }
+  - id: CLM-028
+    claim: "Swapping zero padding for reflect padding (or the reverse) between training and serving changes only the 2+2 edge frames per utterance and concentrates any WER change in utterance-initial and utterance-final words."
+    provenance: HYPOTHESIS
+    domain: feature_parity
+    concepts: [center_padding, feature_parity]
+    confidence: low
+    hypothesis:
+      prediction: "Edge-word error rate rises more than interior-word error rate after a pad-mode swap, while interior frames are bit-identical."
+      measurement_target: "Feature diff split by edge/interior frames and word error rate split by word position on a fixed clip set, paired across pad modes."
+      falsifying_observation: "Interior frames differ, or edge-word and interior-word error changes are statistically indistinguishable."
+    applicability: "LAB A and Incident 02.1."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-029
+    claim: "Serving a Slaney-trained Whisper checkpoint with an HTK-scale, unnormalized filter bank of the correct size runs without error but raises WER."
+    provenance: HYPOTHESIS
+    domain: feature_parity
+    concepts: [mel_filterbank, feature_parity]
+    confidence: medium
+    hypothesis:
+      prediction: "WER with the HTK/None frontend exceeds WER with the reference frontend on the same clips."
+      measurement_target: "Paired WER difference with a bootstrap interval on at least 200 utterances."
+      falsifying_observation: "The paired interval includes zero."
+    applicability: "LAB D."
+    curriculum_usage: { lessons: ["2.3", "2.6"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-030
+    claim: "Because Whisper's dynamic-range floor uses the maximum of the whole input, chunked or streaming processing of long audio with loud transients yields different features and higher WER than whole-window processing."
+    provenance: HYPOTHESIS
+    domain: log_compression
+    concepts: [dynamic_range_clamp, feature_normalization]
+    confidence: medium
+    hypothesis:
+      prediction: "Chunks containing a transient show a higher clamped-bin fraction and higher WER than the same audio processed with a shared maximum."
+      measurement_target: "Per-chunk maximum, clamped fraction, feature diff, and paired WER for chunked versus shared-statistic processing."
+      falsifying_observation: "No measurable difference in clamped fraction or WER between the two paths."
+    applicability: "LAB C and streaming designs."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-031
+    claim: "Author-reported frontier pointers: 2502.03260 (Qiquan Zhang et al., accepted to IEEE/ACM TASLP) compares an adaptive Gabor front-end (Ada-FE, Q-factors set frame by frame by a neural feedback controller, plus level-dependent adaptation) with the learnable front-ends LEAF and TD-fbanks on eight benchmarks and reports Ada-FE above LEAF on every dataset in its Table III; its baselines are learnable front-ends, not mel filter banks. 2605.29859 MELD (Sung-Lin Yeh et al., EMNLP 2026 main) models mel frames with a discrete latent variable model trained jointly with an autoregressive Transformer, using mel as a generation target for zero-shot TTS and as input for ASR, compared against codec-token baselines with a HiFi-GAN vocoder."
+    provenance: VERIFIED_FACT
+    domain: frontier
+    concepts: [learnable_frontend, log_mel]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Should Audio Front-ends be Adaptive? Comparing Learnable and Adaptive Front-ends", authors: "Qiquan Zhang et al.", year: "2025", url: "https://arxiv.org/abs/2502.03260", section: "Method; Tables II-III", accessed_at: "2026-12-02" }
+      - { source_type: paper, tier: 1, title: "MELD: Mel-Spectrogram-Based Speech Language Modeling with Discrete Latent Variables", authors: "Sung-Lin Yeh et al.", year: "2026", url: "https://arxiv.org/abs/2605.29859", section: "Method; Tables 2 and 6; Sec. 7 limitations", accessed_at: "2026-12-02" }
+    limitations: ["Author-reported; not reproduced.", "2502.03260 cannot support any mel-versus-learnable claim; its ablation (Ada-FE-S matching Ada-FE in Table II) sits in tension with its conclusion that level-dependent adaptation is essential.", "MELD's own limitations note different vocoders across baselines and an incomplete reproduction of MELLE."]
+    applicability: "Calibrating frontier claims about adaptive front-ends and mel as a generation target."
+    curriculum_usage: { lessons: ["2.7"], labs: [], assessments: [] }

@@ -1,0 +1,216 @@
+module: "09-neural-vocoders"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "two_stage_tts"
+  - "mel_conditioning"
+  - "mel_contract"
+  - "frame_accounting"
+  - "frame_rate"
+  - "stft_padding"
+  - "wavenet"
+  - "dilated_causal_convolution"
+  - "receptive_field"
+  - "mu_law"
+  - "transposed_convolution"
+  - "upsampling_contract"
+  - "mrf"
+  - "hifigan"
+  - "lsgan"
+  - "multi_period_discriminator"
+  - "feature_matching"
+  - "mel_loss"
+  - "loss_weights"
+  - "fmax"
+  - "log_floor"
+  - "slaney_norm"
+  - "htk_mel"
+  - "librosa_defaults"
+  - "torchaudio_defaults"
+  - "dependency_drift"
+  - "contract_mismatch"
+  - "bigvgan"
+  - "snake_activation"
+  - "anti_aliasing"
+  - "vocos"
+  - "istft_head"
+  - "phase"
+  - "nola"
+  - "real_time_factor"
+  - "algorithmic_latency"
+  - "streaming_vocoder"
+  - "predicted_mel_finetuning"
+  - "mos"
+
+prerequisite_concepts:
+  - "sampling_rate"
+  - "stft"
+  - "mel_filterbank"
+  - "acoustic_model"
+  - "gan_training"
+  - "convolution"
+
+first_occurrence_concepts:
+  - "mel_contract"
+  - "frame_accounting"
+  - "upsampling_contract"
+  - "mu_law"
+  - "multi_period_discriminator"
+  - "feature_matching"
+  - "log_floor"
+  - "slaney_norm"
+  - "htk_mel"
+  - "contract_mismatch"
+  - "snake_activation"
+  - "istft_head"
+  - "predicted_mel_finetuning"
+  - "algorithmic_latency"
+
+concept_dependencies:
+  - { concept: "mel_conditioning", depends_on: ["two_stage_tts", "mel_filterbank"] }
+  - { concept: "mel_contract", depends_on: ["mel_conditioning", "stft", "sampling_rate"] }
+  - { concept: "frame_accounting", depends_on: ["stft_padding", "sampling_rate"] }
+  - { concept: "frame_rate", depends_on: ["sampling_rate", "stft"] }
+  - { concept: "stft_padding", depends_on: ["stft"] }
+  - { concept: "dilated_causal_convolution", depends_on: ["convolution"] }
+  - { concept: "receptive_field", depends_on: ["dilated_causal_convolution"] }
+  - { concept: "wavenet", depends_on: ["dilated_causal_convolution", "mu_law", "receptive_field"] }
+  - { concept: "upsampling_contract", depends_on: ["transposed_convolution", "frame_accounting"] }
+  - { concept: "hifigan", depends_on: ["upsampling_contract", "mrf", "gan_training"] }
+  - { concept: "multi_period_discriminator", depends_on: ["gan_training"] }
+  - { concept: "loss_weights", depends_on: ["lsgan", "feature_matching", "mel_loss"] }
+  - { concept: "mel_loss", depends_on: ["mel_contract"] }
+  - { concept: "contract_mismatch", depends_on: ["fmax", "log_floor", "slaney_norm", "htk_mel", "stft_padding"] }
+  - { concept: "librosa_defaults", depends_on: ["slaney_norm", "dependency_drift"] }
+  - { concept: "torchaudio_defaults", depends_on: ["htk_mel"] }
+  - { concept: "bigvgan", depends_on: ["hifigan", "snake_activation", "anti_aliasing"] }
+  - { concept: "vocos", depends_on: ["istft_head", "torchaudio_defaults"] }
+  - { concept: "istft_head", depends_on: ["phase", "nola", "stft"] }
+  - { concept: "real_time_factor", depends_on: ["sampling_rate"] }
+  - { concept: "streaming_vocoder", depends_on: ["algorithmic_latency", "real_time_factor"] }
+  - { concept: "predicted_mel_finetuning", depends_on: ["acoustic_model", "contract_mismatch", "mos"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A two-stage TTS system hands mel frames from an acoustic model to a separately trained vocoder; the vocoder learned one specific mel definition (rate, n_fft, hop, window, padding, n_mels, fmin, fmax, mel scale, filter norm, magnitude/power, log base and floor), which is therefore an interface contract."
+    evidence_ids: ["CLM-002", "CLM-007", "CLM-015"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Autoregressive waveform models (WaveNet) evaluate the network once per output sample through dilated causal convolutions over mu-law-quantized samples; quality is high but sequential cost scales with the sample rate."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-029"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "GAN vocoders (HiFi-GAN, BigVGAN) upsample mel frames in parallel with transposed convolutions whose stride product equals the hop, refine with multi-receptive-field residual blocks, and are trained with least-squares adversarial, feature-matching and mel L1 losses against period discriminators (periods 2, 3, 5, 7, 11) plus a three-scale MSD in HiFi-GAN, replaced by a multi-resolution (BigVGAN) or CQT (BigVGAN v2) discriminator."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006", "CLM-010", "CLM-011", "CLM-014"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Fourier-head vocoders (Vocos) keep the frame rate throughout the network and emit a magnitude and phase per STFT bin per frame, then synthesize with an inverse STFT that requires a non-zero overlap-add window envelope; the Vocos authors report BigVGAN-level quality at about 13x HiFi-GAN GPU throughput (author-reported)."
+    evidence_ids: ["CLM-016", "CLM-026", "CLM-027"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "Vocoder latency splits into compute (RTF) and algorithmic delay (chunk plus lookahead frames); streaming adds inter-chunk dependency and parameter-loading overheads that offline RTF hides; throughput is batch- and device-specific (BigVGAN 98.61x real time on an A100 but 0.40x on an EPYC CPU in the Vocos benchmark)."
+    evidence_ids: ["CLM-022", "CLM-025", "CLM-027", "CLM-032"]
+    derived_from: ["MECH-03", "MECH-04"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Frame accounting: frames = 1 + floor((N + 2p - n_fft)/h); vocoder output = frames * h; frame rate = sr/h. Manual pad (n_fft-h)/2 versus centered pad n_fft/2 differ by one frame on the module's 10 s example (861 vs 862)."
+    evidence_ids: ["CLM-020"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Transposed-conv length (L-1)u - 2p + k with p = (k-u)/2 equals uL; stack product equals hop."
+    evidence_ids: ["CLM-019", "CLM-006", "CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-03"
+    description: "Mu-law companding f(x) = sign(x) ln(1+mu|x|)/ln(1+mu), mu = 255, 256 levels; slope mu/ln(1+mu) near zero makes small-amplitude steps about 46 times finer than linear 8-bit quantization. Dilated block receptive field 1024 samples = 64 ms at 16 kHz."
+    evidence_ids: ["CLM-001"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-04"
+    description: "HiFi-GAN generator objective L_G = sum_k [L_Adv(G;D_k) + 2 L_FM(G;D_k)] + 45 L_Mel; BigVGAN v2 config uses mel weight 15 with multi-scale mel loss."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-05"
+    description: "Mel-contract arithmetic: Slaney and HTK scales, band-centre shift from fmax 8000 to 11025, Slaney area-normalization log offset across bands, log floor gap ln(1e-5) - ln(1e-7) = 4.605 nats, power versus magnitude doubling of log values."
+    evidence_ids: ["CLM-021", "CLM-017", "CLM-018"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-06"
+    description: "RTF = compute/duration; serial stages add; first-audio delay >= (C+L) h / sr + compute of the first chunk."
+    evidence_ids: ["CLM-022", "CLM-008"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "HiFi-GAN pinned trace: config_v1.json, Generator (ConvTranspose1d padding (k-u)//2, MRF mean, tanh), MultiPeriodDiscriminator periods, feature_loss returning loss*2, train.py mel*45 and fmax_for_loss, MSD three scales and DiscriminatorP hard-coded (2,0) padding, meldataset positional librosa call and torch.stft without return_complex, manual reflect pad, magnitude, log clamp 1e-5."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-007", "CLM-030"]
+    derived_from: ["MECH-03", "MECH-01"]
+  - id: "IMPL-02"
+    description: "BigVGAN pinned trace: Snake/SnakeBeta with log-scale parameters, Activation1d anti-aliasing including activation_post before conv_post, tanh or clamp output, inference-only CUDA kernel, v2 configs with fmax null versus fmax8k, keyword librosa call, README fmax table."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-012", "CLM-013"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "Vocos pinned trace: torchaudio MelSpectrogram with power=1 and default HTK scale/no norm, safe_log 1e-7, ISTFTHead n_fft+2 outputs, exp and clip magnitude, custom ISTFT padding and envelope assert."
+    evidence_ids: ["CLM-015", "CLM-016", "CLM-017"]
+    derived_from: ["MECH-04"]
+  - id: "IMPL-04"
+    description: "A mel-contract manifest records every field of MECH-01 plus library name and version, and a harness diffs two extractors on the same waveform before any listening."
+    evidence_ids: ["CLM-007", "CLM-013", "CLM-015", "CLM-017", "CLM-018"]
+    derived_from: ["MECH-01", "MATH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "fmax mismatch (8000 versus sr/2) between acoustic model and vocoder: bands are reinterpreted at different frequencies; audio plays but timbre and high-band energy are wrong."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-021", "CLM-023"]
+    derived_from: ["MECH-01", "MATH-05"]
+  - id: "FAIL-02"
+    description: "Library-convention mismatch: librosa Slaney scale and norm versus torchaudio HTK and no norm, log floor 1e-5 versus 1e-7, power 2 default versus magnitude, centered versus manual padding."
+    evidence_ids: ["CLM-007", "CLM-015", "CLM-017", "CLM-021", "CLM-023"]
+    derived_from: ["MECH-01", "MATH-05"]
+  - id: "FAIL-03"
+    description: "Dependency drift: the positional librosa mel call in the HiFi-GAN pin fails on librosa 0.9.0 and 0.10.0 or later, and its torch.stft call without return_complex fails on PyTorch 2.0 or later (derived from source); an ad-hoc fix that swaps in another mel function silently changes the contract."
+    evidence_ids: ["CLM-018", "CLM-007", "CLM-030", "CLM-031"]
+    derived_from: ["IMPL-01"]
+  - id: "FAIL-04"
+    description: "Upsampling/hop mismatch or frame-count drift: product of rates differs from hop, or padding convention differs, giving duration errors and chunk-boundary misalignment."
+    evidence_ids: ["CLM-019", "CLM-020"]
+    derived_from: ["MATH-01", "MATH-02"]
+  - id: "FAIL-05"
+    description: "Predicted-mel gap: a vocoder trained on ground-truth mels degrades on noisy acoustic-model mels; fine-tuning on teacher-forced predictions is the usual remedy."
+    evidence_ids: ["CLM-009", "CLM-024"]
+    derived_from: ["MECH-01"]
+  - id: "FAIL-06"
+    description: "Phase and NOLA failures of Fourier-head vocoders: phasiness (argued in a 2026 preprint), possible f0 or harmonic errors on out-of-domain material such as singing (a hypothesis to measure; no reported number), and a window/hop/padding change that violates the overlap-add envelope assert."
+    evidence_ids: ["CLM-016", "CLM-026"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-07"
+    description: "Latency misreport: offline RTF quoted as streaming latency, warm-up included in timing, or CUDA-kernel speedups assumed for training."
+    evidence_ids: ["CLM-022", "CLM-025", "CLM-010"]
+    derived_from: ["MECH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Ship acoustic model and vocoder as a versioned pair with a mel-contract manifest and a CI test that recomputes a reference mel and compares it within tolerance."
+    evidence_ids: ["CLM-007", "CLM-012", "CLM-013", "CLM-015", "CLM-023"]
+    derived_from: ["IMPL-04", "FAIL-01", "FAIL-02"]
+  - id: "PROD-02"
+    description: "Budget vocoder latency by RTF and first-audio delay under the target concurrency and hardware; pin library versions."
+    evidence_ids: ["CLM-008", "CLM-022", "CLM-025", "CLM-018"]
+    derived_from: ["MATH-06", "FAIL-03", "FAIL-07"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 work targets streaming latency (MelFlow, EffVOC at 20 ms, CPU streaming comparisons), phase modelling in Fourier-head vocoders, harmonic discriminators and range-null space vocoders; all abstract-level and author-reported."
+    evidence_ids: ["CLM-025", "CLM-026", "CLM-032"]
+    derived_from: ["MECH-04", "MECH-05"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Vocos publication venue (not ICLR 2024 unless confirmed); WaveNet TTS layer configuration behind 240 ms; venues of WaveNet, Parallel WaveNet, WaveRNN, WaveGlow, MelGAN and WaveGrad."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["RESEARCH-01"]
+
+candidate_capabilities:
+  - { capability: "Write and enforce a mel contract between an acoustic model and a vocoder, and quantify a mismatch numerically before listening.", mapped_mechanisms: ["MECH-01", "MATH-05", "IMPL-04", "FAIL-01", "FAIL-02", "FAIL-03", "PROD-01"] }
+  - { capability: "Explain and verify vocoder architecture arithmetic: frame accounting, upsampling product, receptive field and mu-law.", mapped_mechanisms: ["MECH-02", "MECH-03", "MATH-01", "MATH-02", "MATH-03", "FAIL-04"] }
+  - { capability: "Read and modify GAN vocoder training objectives at pinned source.", mapped_mechanisms: ["MECH-03", "MATH-04", "IMPL-01", "IMPL-02"] }
+  - { capability: "Compare GAN and Fourier-head vocoders on quality, phase and cost, and decide on fine-tuning versus a universal checkpoint.", mapped_mechanisms: ["MECH-04", "IMPL-03", "FAIL-05", "FAIL-06", "RESEARCH-01"] }
+  - { capability: "Measure vocoder RTF and streaming latency correctly.", mapped_mechanisms: ["MECH-05", "MATH-06", "FAIL-07", "PROD-02"] }

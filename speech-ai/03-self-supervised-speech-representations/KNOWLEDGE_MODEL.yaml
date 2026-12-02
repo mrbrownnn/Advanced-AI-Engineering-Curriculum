@@ -1,0 +1,194 @@
+module: "03-self-supervised-speech-representations"
+registry_version: "1.1.0"
+
+required_concepts:
+  - "ssl_objective_families"
+  - "conv_feature_encoder"
+  - "frame_rate"
+  - "receptive_field"
+  - "span_masking"
+  - "config_traps"
+  - "contrastive_objective"
+  - "gumbel_quantizer"
+  - "diversity_loss"
+  - "masked_cluster_prediction"
+  - "iterative_pseudo_labels"
+  - "masked_denoising"
+  - "random_projection_quantizer"
+  - "ema_teacher_regression"
+  - "target_collapse"
+  - "layer_probing"
+  - "superb_protocol"
+  - "ctc_fine_tuning"
+  - "frozen_feature_encoder"
+  - "top_layer_reinit"
+  - "input_normalization"
+  - "padding_parity"
+  - "multilingual_ssl"
+  - "speaker_leakage"
+  - "discrete_units"
+
+prerequisite_concepts:
+  - "sampling_rate"
+  - "log_mel_features"
+  - "transformer_encoder"
+  - "softmax_cross_entropy"
+  - "kmeans_clustering"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "ssl_objective_families"
+  - "conv_feature_encoder"
+  - "span_masking"
+  - "contrastive_objective"
+  - "gumbel_quantizer"
+  - "diversity_loss"
+  - "masked_cluster_prediction"
+  - "iterative_pseudo_labels"
+  - "masked_denoising"
+  - "random_projection_quantizer"
+  - "ema_teacher_regression"
+  - "target_collapse"
+  - "layer_probing"
+  - "superb_protocol"
+  - "top_layer_reinit"
+  - "padding_parity"
+  - "speaker_leakage"
+
+concept_dependencies:
+  - { concept: "conv_feature_encoder", depends_on: ["sampling_rate"] }
+  - { concept: "frame_rate", depends_on: ["conv_feature_encoder"] }
+  - { concept: "receptive_field", depends_on: ["conv_feature_encoder"] }
+  - { concept: "span_masking", depends_on: ["frame_rate"] }
+  - { concept: "config_traps", depends_on: ["span_masking", "conv_feature_encoder"] }
+  - { concept: "contrastive_objective", depends_on: ["span_masking", "gumbel_quantizer", "softmax_cross_entropy"] }
+  - { concept: "diversity_loss", depends_on: ["gumbel_quantizer"] }
+  - { concept: "masked_cluster_prediction", depends_on: ["span_masking", "kmeans_clustering", "transformer_encoder"] }
+  - { concept: "iterative_pseudo_labels", depends_on: ["masked_cluster_prediction", "layer_probing"] }
+  - { concept: "masked_denoising", depends_on: ["masked_cluster_prediction"] }
+  - { concept: "random_projection_quantizer", depends_on: ["log_mel_features", "span_masking"] }
+  - { concept: "ema_teacher_regression", depends_on: ["span_masking", "transformer_encoder"] }
+  - { concept: "target_collapse", depends_on: ["diversity_loss", "random_projection_quantizer", "ema_teacher_regression"] }
+  - { concept: "superb_protocol", depends_on: ["layer_probing", "experimental_units"] }
+  - { concept: "ctc_fine_tuning", depends_on: ["frame_rate", "frozen_feature_encoder"] }
+  - { concept: "top_layer_reinit", depends_on: ["layer_probing", "ctc_fine_tuning"] }
+  - { concept: "padding_parity", depends_on: ["input_normalization", "conv_feature_encoder"] }
+  - { concept: "discrete_units", depends_on: ["masked_cluster_prediction", "superb_protocol"] }
+  - { concept: "speaker_leakage", depends_on: ["layer_probing"] }
+  - { concept: "multilingual_ssl", depends_on: ["ssl_objective_families"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "SSL pre-training turns unlabeled audio into a pretext task: encode waveform or log-mel into frames, hide spans, and predict a target for the hidden frames from context; the families differ only in the target (learned quantized latent, offline cluster id, frozen random-projection code, or EMA-teacher continuous vector)."
+    evidence_ids: ["CLM-026", "CLM-004", "CLM-010", "CLM-014", "CLM-015"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "A seven-layer strided convolution maps 16 kHz audio to frames with total stride 320 (20 ms) and receptive field 400 samples (25 ms); frame count is floor((n-400)/320)+1."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Span masking selects start frames and masks M following frames; masked fraction, span length and number of spans follow from p and M, and libraries encode p*M as mask_prob."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "Contrastive SSL (wav2vec 2.0, w2v-BERT contrastive module) learns a Gumbel product quantizer jointly with the context network and identifies the true quantized latent among same-utterance distractors, with a diversity term against codebook collapse."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-016"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "Predictive SSL fixes targets outside the student: HuBERT/WavLM use k-means ids refined across iterations (WavLM adds simulated noise/overlap at the input but clean targets), BEST-RQ uses a frozen random projection plus codebook, data2vec regresses normalized EMA-teacher layer averages; each needs a collapse guard."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-012", "CLM-013", "CLM-014", "CLM-015"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-06"
+    description: "Different layers hold different information; downstream use either probes layers, learns a softmax-weighted sum of frozen hidden states (SUPERB), or fine-tunes with a task head while freezing the conv encoder and possibly re-initializing top layers."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-019", "CLM-024"]
+    derived_from: ["MECH-04", "MECH-05"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Conv length recursion n -> floor((n-k)/s)+1; receptive field rf += (k-1)*jump, jump *= s; closed form floor((n-rf)/jump)+1 giving 49 frames per second, and a 640-sample field under the docstring kernels."
+    evidence_ids: ["CLM-002", "CLM-030"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-02"
+    description: "Masked fraction 1-(1-p)^M; span count p*T = mask_prob*T/M; 0.489 for p=0.065, M=10."
+    evidence_ids: ["CLM-006"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-03"
+    description: "Contrastive loss -log softmax(cos/kappa) over K+1 candidates with chance level ln(K+1); diversity loss (GV - sum_g exp(H(p_g)))/GV; label-alphabet bit ceilings."
+    evidence_ids: ["CLM-007", "CLM-009"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-04"
+    description: "HuBERT loss alpha*Lm + (1-alpha)*Lu; BEST-RQ argmin over unit-normalized codes equals argmax cosine; data2vec EMA tau(t) linear from 0.999 to 0.9999 over 30k updates."
+    evidence_ids: ["CLM-010", "CLM-014", "CLM-015", "CLM-030"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-05"
+    description: "SUPERB weighted sum h = sum_l softmax(w)_l h_l with uniform 1/(L+1) initialization; overall-score aggregation choices change rankings."
+    evidence_ids: ["CLM-017", "CLM-012", "CLM-027"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "fairseq Wav2Vec2Config/compute_mask_indices/compute_preds and HubertModel.compute_nce at the pinned commit; mask_prob stores p*M (0.65 in Wav2Vec2Config, 0.80 in the HuBERT pre-training recipes)."
+    evidence_ids: ["CLM-005", "CLM-008", "CLM-011", "CLM-029"]
+    derived_from: ["MECH-03", "MECH-04", "MECH-05"]
+  - id: "IMPL-02"
+    description: "transformers Wav2Vec2Config defaults vs docstring, _get_feat_extract_output_lengths, freeze_feature_encoder, feature-extractor normalization and attention-mask guidance, WavLM gated relative position bias."
+    evidence_ids: ["CLM-003", "CLM-013", "CLM-019", "CLM-020"]
+    derived_from: ["MECH-02", "MECH-06"]
+  - id: "IMPL-03"
+    description: "data2vec audio EMA teacher and target instance normalization in fairseq examples."
+    evidence_ids: ["CLM-015"]
+    derived_from: ["MECH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Config transcription errors: paper p entered as mask_prob, docstring kernels trusted over code, frame counts computed as n/320 instead of floor((n-400)/320)+1, timestamps computed at 1/49 s per frame instead of the exact 20 ms jump."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-005", "CLM-006", "CLM-030", "CLM-029"]
+    derived_from: ["MATH-01", "MATH-02", "IMPL-01", "IMPL-02"]
+  - id: "FAIL-02"
+    description: "Target collapse when diversity loss, input normalization or target normalization is removed."
+    evidence_ids: ["CLM-007", "CLM-014", "CLM-015"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "FAIL-03"
+    description: "Last-layer-only features or full top-layer initialization in low-label fine-tuning."
+    evidence_ids: ["CLM-010", "CLM-018", "CLM-028"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-04"
+    description: "Batch-dependent outputs from padding with group-norm checkpoints or mismatched input normalization; uninitialized masked_spec_embed when a checkpoint lacks it (transformers versions before PR #49386)."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["IMPL-02"]
+  - id: "FAIL-05"
+    description: "Domain and privacy limits: degraded or child speech, speaker tasks under-covered by benchmarks, speaker identity leaking through content features."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: ["MECH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "An SSL feature manifest pins checkpoint, config.json, feature-extractor normalization, padding policy, layer weights and frame-rate conversion; batched and single inference must match."
+    evidence_ids: ["CLM-002", "CLM-020", "CLM-021"]
+    derived_from: ["IMPL-02", "FAIL-04"]
+  - id: "PROD-02"
+    description: "Upstream selection uses frozen weighted-sum probes on the target slices (content, speaker, robustness, language) before committing fine-tuning compute."
+    evidence_ids: ["CLM-012", "CLM-017", "CLM-023", "CLM-027"]
+    derived_from: ["MECH-06", "MATH-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 work shows layer usefulness is task-dependent, robustness and speaker tasks are under-benchmarked, speaker identity persists in features, and continuous features beat discrete tokens as SpeechLLM input on SLU (abstract-level)."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: ["MECH-06"]
+  - id: "RESEARCH-02"
+    description: "Scaling to thousands of languages (XLS-R, MMS, XEUS) and a mechanistic view of frame content (orthogonal phonetic-context subspaces)."
+    evidence_ids: ["CLM-023", "CLM-025", "CLM-031"]
+    derived_from: ["MECH-01"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Confirm the publication venue of arXiv 2603.12642 (submitted to Interspeech 2026; acceptance unconfirmed)."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["RESEARCH-02"]
+
+candidate_capabilities:
+  - { capability: "Compute frame counts, receptive fields and masking statistics from a config and catch documentation/convention mismatches.", mapped_mechanisms: ["MECH-02", "MECH-03", "MATH-01", "MATH-02", "FAIL-01", "IMPL-02"] }
+  - { capability: "Explain and compare SSL objectives by their targets, losses and collapse guards.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-03", "MATH-04", "FAIL-02", "IMPL-01", "IMPL-03"] }
+  - { capability: "Select layers and upstreams with frozen weighted-sum probes and defend the choice per task.", mapped_mechanisms: ["MECH-06", "MATH-05", "FAIL-03", "PROD-02", "RESEARCH-01"] }
+  - { capability: "Fine-tune an SSL encoder for ASR with a reproducible, batch-invariant pipeline.", mapped_mechanisms: ["MECH-06", "FAIL-04", "FAIL-05", "PROD-01", "RESEARCH-02"] }

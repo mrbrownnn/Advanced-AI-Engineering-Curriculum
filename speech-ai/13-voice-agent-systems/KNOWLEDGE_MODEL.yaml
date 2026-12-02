@@ -1,0 +1,213 @@
+module: "13-voice-agent-systems"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "turn_latency"
+  - "critical_path"
+  - "first_response_latency"
+  - "task_completion_latency"
+  - "endpointing"
+  - "vad_debounce"
+  - "hysteresis"
+  - "dynamic_endpointing"
+  - "premature_cutoff"
+  - "learned_eot"
+  - "speculative_response"
+  - "barge_in"
+  - "false_interruption"
+  - "heard_text_truncation"
+  - "tool_call_commit"
+  - "preemptive_tool_call"
+  - "user_mute"
+  - "self_correction"
+  - "full_duplex"
+  - "acoustic_delay"
+  - "inner_monologue"
+  - "text_checkpoint"
+  - "audio_injection"
+  - "attack_success_bound"
+
+prerequisite_concepts:
+  - "vad_frame_probability"
+  - "streaming_asr"
+  - "codec_frame_rate"
+  - "ttft"
+  - "cancellation_consistency"
+  - "agent_tool_loop"
+
+first_occurrence_concepts:
+  - "first_response_latency"
+  - "task_completion_latency"
+  - "dynamic_endpointing"
+  - "learned_eot"
+  - "speculative_response"
+  - "heard_text_truncation"
+  - "tool_call_commit"
+  - "preemptive_tool_call"
+  - "user_mute"
+  - "acoustic_delay"
+  - "inner_monologue"
+  - "audio_injection"
+  - "attack_success_bound"
+
+concept_dependencies:
+  - { concept: "turn_latency", depends_on: ["critical_path", "ttft", "streaming_asr"] }
+  - { concept: "task_completion_latency", depends_on: ["turn_latency", "agent_tool_loop"] }
+  - { concept: "first_response_latency", depends_on: ["turn_latency"] }
+  - { concept: "vad_debounce", depends_on: ["vad_frame_probability", "hysteresis"] }
+  - { concept: "endpointing", depends_on: ["vad_debounce", "premature_cutoff"] }
+  - { concept: "dynamic_endpointing", depends_on: ["endpointing"] }
+  - { concept: "learned_eot", depends_on: ["endpointing"] }
+  - { concept: "speculative_response", depends_on: ["learned_eot", "cancellation_consistency"] }
+  - { concept: "barge_in", depends_on: ["vad_debounce", "false_interruption", "cancellation_consistency"] }
+  - { concept: "heard_text_truncation", depends_on: ["barge_in"] }
+  - { concept: "tool_call_commit", depends_on: ["speculative_response", "self_correction", "agent_tool_loop"] }
+  - { concept: "preemptive_tool_call", depends_on: ["tool_call_commit"] }
+  - { concept: "user_mute", depends_on: ["tool_call_commit", "barge_in"] }
+  - { concept: "full_duplex", depends_on: ["codec_frame_rate", "acoustic_delay", "inner_monologue"] }
+  - { concept: "text_checkpoint", depends_on: ["full_duplex"] }
+  - { concept: "audio_injection", depends_on: ["text_checkpoint"] }
+  - { concept: "attack_success_bound", depends_on: ["audio_injection"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A cascaded voice turn is a serial critical path after end of speech: end-of-turn decision, ASR finalization, LLM first token, first speakable chunk, TTS first audio, network, and playout; tool calls insert a call/execute/second-pass round trip; the human reference is a skewed gap distribution (Stivers: mean +208 ms, median +100 ms, mode 0 ms; 230 ms as cited by Moshi)."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-015", "CLM-022"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Endpointing stacks VAD window probabilities, debounce/hysteresis state machines, and a silence or learned end-of-turn decision; each layer adds wait and reshapes the measured pause distribution; hosted realtime APIs expose the same layers as parameters without documented numeric silence defaults."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-014", "CLM-017", "CLM-018", "CLM-031", "CLM-032"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Speculative response start runs the LLM on an eager end-of-turn guess and a gate holds its output until the turn is confirmed (release) or withdrawn (discard); side-effecting tools cannot be held and must wait for a confirmed turn."
+    evidence_ids: ["CLM-013", "CLM-014"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "Barge-in detects user speech during agent playout, guarded against echo, noise, and backchannels by AEC, minimum duration or words, false-interruption resume, or learned personalized VAD; it must cancel playout, TTS, and LLM and truncate history to the heard words."
+    evidence_ids: ["CLM-008", "CLM-011", "CLM-012", "CLM-014", "CLM-018"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-05"
+    description: "Tool calls inside a spoken turn trade first-response latency (fillers, pre-emptive calls) against action correctness under disfluency and self-correction; input policy during tool execution (mute vs cancel) decides whether corrections are heard."
+    evidence_ids: ["CLM-013", "CLM-015", "CLM-016"]
+    derived_from: ["MECH-01", "MECH-03"]
+  - id: "MECH-06"
+    description: "A full-duplex speech LM such as Moshi models user and system audio streams in parallel at a codec frame rate, with an Inner Monologue text prefix and an acoustic delay, so turn-taking is learned inside one model and latency is set by frame period and delay."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-010", "CLM-019"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-07"
+    description: "Voice agents expose an audio attack surface (narrative jailbreaks, injected audio instructions, behavioral attacks that survive access control); defenses rely on text checkpoints, access control, and red teams reported with uncertainty."
+    evidence_ids: ["CLM-009", "CLM-021"]
+    derived_from: ["MECH-05", "MECH-06"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "L_turn as a sum of critical-path stage delays; L_task replaces TTFT with call generation, tool execution, and second TTFT; filler first response excludes the LLM. Illustrative 1,440 -> 1,090 ms; tool turn 1,790 ms; filler 490 ms."
+    evidence_ids: ["CLM-022"]
+    derived_from: ["MECH-01", "MECH-05"]
+  - id: "MATH-02"
+    description: "P_cut(tau,n)=1-(1-p(tau))^n with p(tau)=Pr[pause>=tau]; EMA endpointing d_k=clip(alpha d_{k-1}+(1-alpha)x_k, d_min, d_max)."
+    evidence_ids: ["CLM-014", "CLM-023"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Debounce counts round(secs/window) with 32 ms Silero windows: 0.2 s becomes 6 windows = 192 ms."
+    evidence_ids: ["CLM-012", "CLM-024"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-04"
+    description: "Speculation value E[saved]=q(1-f)Delta and E[waste]=(1-q)+qf per eager event."
+    evidence_ids: ["CLM-026"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-05"
+    description: "L_stop=t_detect+t_cancel+t_flush; w_heard=|{i: e_i<=t_played}|."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-06"
+    description: "Acoustic delay Eq. 4; frame period 1000/r, tokens r*Q, bitrate r*Q*log2(N_A); 80 ms + tau_a*80 ms theoretical latency; 3000-step context = 240 s sliding window."
+    evidence_ids: ["CLM-003", "CLM-004", "CLM-027"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-07"
+    description: "Zero-success upper bound 1-alpha^(1/n) ~ -ln(alpha)/n for red-team reporting."
+    evidence_ids: ["CLM-007"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Silero VAD at the pinned commit: threshold/neg_threshold hysteresis, 32 ms windows, segmentation min_silence; the streaming VADIterator has no minimum speech duration."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-02", "MECH-04"]
+  - id: "IMPL-02"
+    description: "Pipecat at the pinned commit: VADAnalyzer four-state debounce, MinWords turn-start guard, SpeculationGate hold/release/discard, tool-call cancellation while speculating, FunctionCallUserMuteStrategy."
+    evidence_ids: ["CLM-012", "CLM-013"]
+    derived_from: ["MECH-02", "MECH-03", "MECH-05"]
+  - id: "IMPL-03"
+    description: "LiveKit Agents at the pinned commit: fixed and dynamic endpointing defaults with an ExpFilter, interruption defaults with false-interruption resume, preemptive generation defaults."
+    evidence_ids: ["CLM-014"]
+    derived_from: ["MECH-02", "MECH-03", "MECH-04"]
+  - id: "IMPL-04"
+    description: "Moshi at the pinned commit: 24 kHz / 12.5 Hz constants, 16 audio codebooks across two streams with per-codebook delays, depth transformer for 8 codebooks, LMGen.step returning None while delayed tokens are pending; RingKVCache with capacity = context makes temporal attention a 3000-step sliding window with no mid-session reset."
+    evidence_ids: ["CLM-010", "CLM-033"]
+    derived_from: ["MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Premature cut-off: the endpointer fires during an intra-turn pause; text-heavy EoT detectors and short timeouts raise it, and per-pause rates compound over a turn."
+    evidence_ids: ["CLM-017", "CLM-023"]
+    derived_from: ["MECH-02", "MATH-02"]
+  - id: "FAIL-02"
+    description: "False barge-in from echo, noise, backchannels, or other speakers, especially when the VAD layer has no minimum speech duration and AEC is missing."
+    evidence_ids: ["CLM-008", "CLM-011", "CLM-018"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-03"
+    description: "History stores generated rather than heard text, or cancellation misses the LLM/TTS, producing references to unheard content and orphaned generations."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-04", "MATH-05"]
+  - id: "FAIL-04"
+    description: "Stale commit: a pre-emptive or speculative tool call, or a muted correction, executes a side effect with values the user corrected."
+    evidence_ids: ["CLM-013", "CLM-016", "CLM-029"]
+    derived_from: ["MECH-05"]
+  - id: "FAIL-05"
+    description: "Released speculation: a held response for a withdrawn guess is played, behaving like a premature cut-off; or speculation waste outweighs its saving when q is low."
+    evidence_ids: ["CLM-013", "CLM-026"]
+    derived_from: ["MECH-03", "MATH-04"]
+  - id: "FAIL-06"
+    description: "Unfair architecture comparison: author best-case latency vs a cascade's measured p95, or latency definitions (first response vs task completion) mixed."
+    evidence_ids: ["CLM-002", "CLM-015", "CLM-016"]
+    derived_from: ["MECH-06", "MATH-01"]
+  - id: "FAIL-07"
+    description: "Audio-channel attacks succeed where text red teams pass; zero observed successes reported as safety."
+    evidence_ids: ["CLM-007", "CLM-021"]
+    derived_from: ["MECH-07"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Per-turn telemetry on one clock: VAD and state transitions, eager/release/withdraw events, tool-call timing relative to user end of speech, barge-in events, client t_played; alert on p95 turn latency, false barge-in, and stale commits."
+    evidence_ids: ["CLM-022", "CLM-025", "CLM-026"]
+    derived_from: ["IMPL-02", "IMPL-03"]
+  - id: "PROD-02"
+    description: "Release gates for voice agents: re-tune endpointing per deployment acoustics, replay a self-correction set for stale commits, and run an audio red team before rollout."
+    evidence_ids: ["CLM-016", "CLM-021", "CLM-028"]
+    derived_from: ["FAIL-01", "FAIL-04", "FAIL-07"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Full-duplex benchmarks (Talking Turns, Full-Duplex-Bench v1/v1.5/v2/v3) evaluate turn behavior, overlap, corrections, and tool use rather than only latency."
+    evidence_ids: ["CLM-015", "CLM-016", "CLM-019"]
+    derived_from: ["MECH-06"]
+  - id: "RESEARCH-02"
+    description: "Learned turn control (VAP, speculative EoT, acoustic-prosodic EoT, personalized VAD) and a growing set of speech-to-speech models (title-level)."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-020"]
+    derived_from: ["MECH-02", "MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Read the Stivers et al. per-language means beyond Japanese and Danish, and any numeric OpenAI Realtime server_vad defaults, before relying on them."
+    evidence_ids: ["CLM-006", "CLM-030", "CLM-031"]
+    derived_from: ["MECH-01", "MECH-02"]
+
+candidate_capabilities:
+  - { capability: "Attribute voice-turn latency to the critical path and separate first-response from task-completion latency.", mapped_mechanisms: ["MECH-01", "MATH-01", "PROD-01", "FAIL-06"] }
+  - { capability: "Set endpointing from measured pauses and predict a framework's effective wait from source.", mapped_mechanisms: ["MECH-02", "MATH-02", "MATH-03", "IMPL-01", "IMPL-03", "FAIL-01"] }
+  - { capability: "Gate speculative responses and decide from measured q, f, Delta whether they pay off.", mapped_mechanisms: ["MECH-03", "MATH-04", "IMPL-02", "FAIL-05"] }
+  - { capability: "Implement barge-in with measured stop latency and heard-text truncation.", mapped_mechanisms: ["MECH-04", "MATH-05", "FAIL-02", "FAIL-03"] }
+  - { capability: "Keep tool side effects on confirmed, corrected turns.", mapped_mechanisms: ["MECH-05", "FAIL-04", "PROD-02"] }
+  - { capability: "Explain and trace full-duplex speech LM latency and defend an architecture choice.", mapped_mechanisms: ["MECH-06", "MATH-06", "IMPL-04", "RESEARCH-01"] }
+  - { capability: "Red-team the audio channel and report results with honest bounds.", mapped_mechanisms: ["MECH-07", "MATH-07", "FAIL-07"] }

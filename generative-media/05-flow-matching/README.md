@@ -18,7 +18,7 @@ This module covers continuous normalizing flows, the conditional flow-matching o
 - Score-based diffusion and its SDE view belong to [Generative Media Module 02](../02-diffusion/README.md).
 - Latent spaces that flow models usually run in belong to [Module 03](../03-latent-diffusion/README.md).
 - Transformer backbones for the velocity network belong to [Module 04](../04-diffusion-transformers/README.md).
-- Flow-matching TTS (Voicebox, Matcha-TTS) is covered in [Speech Module 03](../../speech-ai/03-text-to-speech/README.md).
+- Flow-matching TTS (Voicebox, Matcha-TTS, F5-TTS) is covered in [Speech Module 08](../../speech-ai/08-acoustic-model-tts/README.md).
 
 **Research status:** satellite 80/20 audit revision, 2026-11-28 (first written 2026-11-26). The objective, the Euler error example, and the parameterization conversions are derived in the text. In this revision:
 - Statements attributed to Lipman et al. (arXiv 2210.02747), Liu et al. (2209.03003), and Esser et al. (2403.03206) were re-read in the ar5iv full text on 2026-11-28 and are marked with the section or equation read.

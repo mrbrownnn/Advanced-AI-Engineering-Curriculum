@@ -1,0 +1,468 @@
+module: "11-streaming-speech-systems"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "First core-format revision of Speech Module 11, split from the old satellite speech-ai/04-streaming-speech. Pinned sources and arXiv abstracts re-read 2026-11-29/30; the VibeVoice-ASR-Streaming latency definition was read in the arXiv HTML v2 full text (Appendix B and Table 7). All paper numbers are author-reported and were not reproduced. Per-update compute times in worked examples are hypothetical inputs. Review 2026-12-01: Emformer (Sec 3.1, 3.2.1, Tables 1-3) and Selective Lookahead (Sec IV-B, V) latency definitions read in full text (CLM-030); libwebrtc NetEq read at a pinned commit (CLM-031); the unsourced production-runtime settings item was dropped."
+claims:
+  - id: CLM-001
+    claim: "At ufal/whisper_streaming commit 6da90b44b7e50d79695e68166d2a2c7609c75abb, HypothesisBuffer.flush commits the longest common prefix of the two most recent inserted hypotheses (LocalAgreement-2; n is not a parameter), and HypothesisBuffer.insert drops new words whose start time is not later than last_commited_time - 0.1 s."
+    provenance: VERIFIED_FACT
+    domain: commit_policy
+    concepts: [local_agreement, commit_policy, partial_hypothesis]
+    confidence: high
+    currentness_status: "REFERENCE / SUPERSEDED BY AUTHORS (see CLM-003)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "whisper_streaming online processor"
+        repository: "https://github.com/ufal/whisper_streaming"
+        commit: "6da90b44b7e50d79695e68166d2a2c7609c75abb"
+        verification_date: "2026-11-30"
+        file: "whisper_online.py"
+        symbol: "HypothesisBuffer.flush; HypothesisBuffer.insert"
+        entry_point: "OnlineASRProcessor.process_iter"
+        execution_path: "process_iter -> asr.transcribe(audio_buffer) -> HypothesisBuffer.insert -> HypothesisBuffer.flush -> committed words"
+        url: "https://github.com/ufal/whisper_streaming/blob/6da90b44b7e50d79695e68166d2a2c7609c75abb/whisper_online.py"
+    limitations: ["Static reading; nothing executed.", "The general LocalAgreement-n definition comes from the paper (CLM-003); the code implements n = 2 only."]
+    applicability: "Commit policy for offline encoder-decoder models run on a growing audio buffer."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-002
+    claim: "At the same whisper_streaming commit, OnlineASRProcessor.__init__ defaults to buffer_trimming=(\"segment\", 15), process_iter trims completed segments once the audio buffer exceeds buffer_trimming_sec, and the --min-chunk-size argument defaults to 1.0 s (it waits up to this time before processing)."
+    provenance: VERIFIED_FACT
+    domain: buffer_management
+    concepts: [buffer_trimming, chunk_size, re_transcription]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "whisper_streaming online processor defaults"
+        repository: "https://github.com/ufal/whisper_streaming"
+        commit: "6da90b44b7e50d79695e68166d2a2c7609c75abb"
+        verification_date: "2026-11-30"
+        file: "whisper_online.py"
+        symbol: "OnlineASRProcessor.__init__; OnlineASRProcessor.process_iter; argparse --min-chunk-size, --buffer_trimming_sec"
+        url: "https://github.com/ufal/whisper_streaming/blob/6da90b44b7e50d79695e68166d2a2c7609c75abb/whisper_online.py"
+    limitations: ["Defaults change between commits; re-pin before relying on them."]
+    applicability: "Bounding re-transcription work in sliding-buffer streaming."
+    curriculum_usage: { lessons: ["11.3", "11.4"], labs: ["LAB-A", "LAB-C"], assessments: ["Incident-11.1"] }
+  - id: CLM-003
+    claim: "Turning Whisper into Real-Time Transcription System (Machacek, Dabre, Bojar; IJCNLP-AACL 2023 system demonstrations) builds Whisper-Streaming on a local agreement policy with self-adaptive latency and reports 3.3 s latency on an unsegmented long-form test set; the repository README at the pinned commit states that in 2025 it is being replaced by SimulStreaming."
+    provenance: VERIFIED_FACT
+    domain: streaming_asr
+    concepts: [local_agreement, whisper_streaming]
+    confidence: high
+    currentness_status: "REFERENCE / LEGACY IMPLEMENTATION"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Turning Whisper into Real-Time Transcription System", authors: "Dominik Machacek, Raj Dabre, Ondrej Bojar", year: "2023", url: "https://arxiv.org/abs/2307.14743", section: "Abstract only; venue from the ACL Anthology citation in the repository README", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "whisper_streaming README"
+        repository: "https://github.com/ufal/whisper_streaming"
+        commit: "6da90b44b7e50d79695e68166d2a2c7609c75abb"
+        verification_date: "2026-11-30"
+        file: "README.md"
+        symbol: "README header note on replacement by SimulStreaming"
+    limitations: ["3.3 s is author-reported on the authors' test set and model; the test set and model were not checked in the PDF."]
+    applicability: "Historical baseline for Whisper streaming policies."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-004
+    claim: "At ufal/SimulStreaming commit 077ea37d5ab4ff98bc567e4507f140dc4e5d5ad6, the README documents the AlignAtt option --frame_threshold (decode only until this number of frames from the end of audio; one frame is 0.02 s for large-v3), the Simul-Whisper CIF truncation of the last decoded word (no CIF model for large-v3; without a CIF model the last word is always trimmed), --vac as recommended, and an author claim of being about 5 times faster than WhisperStreaming."
+    provenance: VERIFIED_FACT
+    domain: commit_policy
+    concepts: [alignatt, frame_threshold, truncation_detection]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (Whisper-family streaming)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "SimulStreaming README"
+        repository: "https://github.com/ufal/SimulStreaming"
+        commit: "077ea37d5ab4ff98bc567e4507f140dc4e5d5ad6"
+        verification_date: "2026-11-30"
+        file: "README.md"
+        symbol: "simulstreaming_whisper.py usage: --frame_threshold, --cif_ckpt_path, --never_fire, --vac, --min-chunk-size"
+        url: "https://github.com/ufal/SimulStreaming/blob/077ea37d5ab4ff98bc567e4507f140dc4e5d5ad6/README.md"
+    limitations: ["The 5x speed claim is author-reported and was not reproduced.", "README reading only; the decoding loop source was not traced."]
+    applicability: "Attention-guided commit policy for Whisper-family models."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-005
+    claim: "Simul-Whisper (Interspeech 2024) uses the time alignment in Whisper's cross-attention to guide autoregressive decoding for chunk-based streaming without fine-tuning, adds an integrate-and-fire truncation detector for words cut at chunk boundaries, and reports an average absolute WER degradation of 1.46% at a 1 s chunk; AlignAtt (Papi et al., 2023) introduced the attention-alignment policy for simultaneous speech translation."
+    provenance: VERIFIED_FACT
+    domain: commit_policy
+    concepts: [alignatt, truncation_detection]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Simul-Whisper: Attention-Guided Streaming Whisper with Truncation Detection", authors: "Haoyu Wang, Guoqiang Hu, Guodong Lin, Wei-Qiang Zhang, Jian Li", year: "2024", url: "https://arxiv.org/abs/2406.10052", section: "Abstract and arXiv comment (Interspeech 2024)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "AlignAtt: Using Attention-based Audio-Translation Alignments as a Guide for Simultaneous Speech Translation", authors: "Sara Papi, Marco Turchi, Matteo Negri", year: "2023", url: "https://arxiv.org/abs/2305.11408", section: "Title and policy idea only (dossier); body not opened", accessed_at: "2026-11-29" }
+    limitations: ["1.46% is author-reported, averaged over the authors' languages and Whisper sizes."]
+    applicability: "Streaming Whisper without retraining."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-006
+    claim: "Committed-word latency measured from the end of the spoken word lies in [A + (n-1)C + t_c + t_n, C + A + (n-1)C + t_c + t_n], with mean C/2 + A + (n-1)C + t_c + t_n under uniform word end times; with C=1.0, A=0, n=2, t_c=0.30, t_n=0.05 s the interval is [1.35, 2.35] s, and with C=0.64, A=0.32, n=1 it is [0.67, 1.31] s."
+    provenance: DERIVED
+    domain: latency
+    concepts: [algorithmic_latency, chunk_size, lookahead, commit_policy]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Updates happen at fixed chunk boundaries every C seconds.", "Word end times are uniform within a chunk for the mean.", "Compute t_c and transport t_n are constant per update (hypothetical values)."]
+    derivation: "A word ending at a boundary waits A; one ending just after waits C + A. Agreement across n updates adds (n-1)C. Then compute and transport add t_c + t_n. Mean of a uniform wait on [0, C] is C/2."
+    limitations: ["Compute time under load is not constant (see CLM-015)."]
+    applicability: "Latency budgets for any chunked streaming recognizer."
+    curriculum_usage: { lessons: ["11.1"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-007
+    claim: "VibeVoice-ASR-Streaming reports its own latency as the expected algorithmic delay C/2 + T_lookahead, with chunk and lookahead in latent frames of 133.3 ms; 22-frame (2.9 s) and 15-frame (2.0 s) chunks with a 4-frame lookahead give 2.00 s and 1.53 s, a 0/2/4-frame lookahead sweep at 22 frames gives 1.47/1.73/2.00 s, and the 7B 15-frame configuration measured a per-chunk decode cost of 146-208 ms (RTF at most 0.104) on one A100 at batch size one."
+    provenance: VERIFIED_FACT
+    domain: latency
+    concepts: [algorithmic_latency, lookahead, rtf]
+    confidence: high
+    currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "VibeVoice-ASR-Streaming Technical Report", authors: "Yujie Tu, Zhiliang Peng, Jianwei Yu, Li Dong, et al.", year: "2026", url: "https://arxiv.org/abs/2609.02812v2", section: "Sec. 3.1 frame rate; Sec. 5 'Lookahead depth' and 'Real-time factor'; Appendix B 'Latency'", table: "Table 5, Table 7, Table 8", accessed_at: "2026-11-30" }
+    limitations: ["Algorithmic delay only, excluding compute and transport; cloud baselines in the same paper use a different, measured definition.", "Serving numbers are for one GPU at batch one; concurrency was not measured."]
+    applicability: "Worked instance of the C/2 + A expected latency in a 2026 LLM-based streaming recognizer."
+    curriculum_usage: { lessons: ["11.1", "11.4"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-008
+    claim: "At wenet-e2e/wenet commit be6ad97fdb512589df113042f7ff3a29d392fb38, subsequent_chunk_mask lets frame i attend from a start bounded by num_left_chunks up to the end of its own chunk, min((i // chunk_size + 1) * chunk_size, size); add_optional_chunk_mask samples a random chunk size per batch during training (full context with probability tied to chunk_size > max_len // 2 when enable_full_context), uses a fixed decoding_chunk_size > 0 at decoding, and its comment states max_chunk_size=25 corresponds to 1 s (100 frames) after 4x subsampling."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [chunk_mask, dynamic_chunk_training, lookahead]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (chunked Conformer training)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "WeNet attention masks"
+        repository: "https://github.com/wenet-e2e/wenet"
+        commit: "be6ad97fdb512589df113042f7ff3a29d392fb38"
+        verification_date: "2026-11-30"
+        file: "wenet/utils/mask.py"
+        symbol: "subsequent_chunk_mask; add_optional_chunk_mask"
+        entry_point: "encoder forward (mask construction)"
+        execution_path: "encoder.forward -> add_optional_chunk_mask -> subsequent_chunk_mask -> masks & chunk_masks"
+        url: "https://github.com/wenet-e2e/wenet/blob/be6ad97fdb512589df113042f7ff3a29d392fb38/wenet/utils/mask.py"
+    limitations: ["Static reading of mask.py only; the encoder call site and convolution caching were not traced."]
+    applicability: "Training one encoder for several decoding chunk sizes."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-009
+    claim: "U2 (Zhang et al., 2020) unifies streaming and non-streaming ASR with dynamic chunk-based attention in a hybrid CTC/attention Conformer, streams CTC n-best hypotheses and rescores them with the attention decoder, and reports 5.42% CER with 640 ms latency on AISHELL-1."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [dynamic_chunk_training, two_pass_rescoring]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Unified Streaming and Non-streaming Two-pass End-to-end Model for Speech Recognition", authors: "Binbin Zhang, Di Wu, Zhuoyuan Yao, et al.", year: "2020", url: "https://arxiv.org/abs/2012.05481", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported on one Mandarin dataset; latency definition not checked in the body."]
+    applicability: "Chunk-size-controllable streaming ASR."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-010
+    claim: "Emformer distills long-range history into an augmented memory bank, caches left-context keys and values, and uses parallelized block processing in training with a hard copy of each segment's look-ahead block so the right context does not leak across layers; for its 120M-parameter 36-layer hybrid model with sMBR training the authors report LibriSpeech WER 2.50%/5.62% (test-clean/test-other) at 960 ms EIL (look-ahead 320 ms, center block 1280 ms) and 3.01%/7.09% at 80 ms EIL (look-ahead 40 ms, center block 80 ms, memory bank length 0)."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [memory_bank, left_context_cache, lookahead]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Emformer: Efficient Memory Transformer Based Acoustic Model For Low Latency Streaming Speech Recognition", authors: "Yangyang Shi, Yongqiang Wang, Chunyang Wu, et al.", year: "2020", url: "https://arxiv.org/abs/2010.10759", section: "Abstract; Sec 2.2.4; Sec 3.1; Tables 2 and 3", accessed_at: "2026-12-01" }
+    limitations: ["Author-reported, hybrid (not transducer) systems; latency definition in CLM-030.", "The paper's relative WER-reduction percentages disagree between abstract and body, and its AM-TRF-to-Emformer RTF numbers disagree between text and Table 1, so neither is quoted."]
+    applicability: "Bounded per-chunk compute for transformer streaming encoders."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-011
+    claim: "If each of L layers sees r future frames of duration f_s, the encoder's future receptive field is L r f_s, so 12 layers with r=2 at 40 ms give 960 ms; a chunk mask instead bounds every layer's future to the end of the current chunk, so the worst-case lookahead is (K-1) f_s for a K-frame chunk independent of depth (600 ms for K=16 at 40 ms, mean 300 ms), and the chunk itself adds K f_s of waiting (640 ms)."
+    provenance: DERIVED
+    domain: streaming_encoder
+    concepts: [lookahead, receptive_field, chunk_mask]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Right context is the same at every layer and nothing else (such as non-causal convolution) adds future frames.", "40 ms encoder frames follow from 10 ms features with 4x subsampling, as in the WeNet comment (CLM-008); layer counts are hypothetical.", "Mean over frame positions inside a chunk is uniform."]
+    derivation: "Composition of L layers each reaching r frames ahead reaches L r frames ahead. Under subsequent_chunk_mask every frame of chunk c attends only up to the last frame of chunk c in every layer, so composition cannot cross the chunk end; position j sees K-1-j future frames, maximum K-1, mean (K-1)/2."
+    limitations: ["Non-causal depthwise convolution in Conformer adds future frames per layer unless it is also chunk-bounded (see CLM-012)."]
+    applicability: "Checking a streaming encoder's real lookahead before quoting latency."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-012
+    claim: "Selective Lookahead for Attention-Based Streaming ASR (Jia, Tamm, Van hamme; accepted to IEEE SLT 2026) states that per-layer future context makes lookahead grow with the number of layers, caps each chunk's future receptive field at a constant number of chunks via one age-selection rule shared by self-attention and depthwise convolution, and reports on LibriSpeech test-clean that dynamic future-chunk decoding matches the best static-lookahead WER (6.5%) at 306 ms median latency versus 860 ms for one-chunk static lookahead (R=1, 813 ms mean), with 48 ms encoder frames (8 ms mel hop, 6x subsampling) and an operating chunk of S=16 frames (768 ms)."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [lookahead, receptive_field, adaptive_lookahead]
+    confidence: high
+    currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Selective Lookahead for Attention-Based Streaming ASR", authors: "Yichen Jia, Bastiaan Tamm, Hugo Van hamme", year: "2026", url: "https://arxiv.org/abs/2609.37611", section: "Abstract; arXiv comment (accepted to IEEE SLT 2026); Sec V-A, V-B; Table V", accessed_at: "2026-12-01" }
+    limitations: ["Author-reported; the latency is per-word emission delay over correctly recognized words only (definition in CLM-030), not end-to-end latency."]
+    applicability: "Lookahead design for attention-based streaming encoders."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-013
+    claim: "Le and Chau (arXiv 2502.15158, comment Interspeech 2024) propose Time-Shifted Contextual Attention and Dynamic Right Context masking for chunk-based streaming ASR and report a 10 to 13.9% relative WER reduction on LibriSpeech from in-context future information."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [lookahead, chunk_mask]
+    confidence: medium
+    currentness_status: "FRONTIER (2025) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Improving Streaming Speech Recognition With Time-Shifted Contextual Attention And Dynamic Right Context Masking", authors: "Khanh Le, Duc Chau", year: "2025", url: "https://arxiv.org/abs/2502.15158", section: "Abstract and arXiv comment", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported relative numbers; baseline and latency cost not read."]
+    applicability: "Right-context options for chunked encoders."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"] }
+  - id: CLM-014
+    claim: "For a sliding-window loop RTF_stream = (t_e + t_d)/C and, without batching, admitting N_max = floor(u_max / RTF_stream) streams keeps device utilization at most u_max < 1; with t_e + t_d = 0.20 s and u_max = 0.8 this gives 4, 2 and 1 streams at C = 1.0, 0.5 and 0.25 s. Without trimming or padding, k updates of a buffer growing by C re-process C k(k+1)/2 audio seconds (465 s for 30 s at C=1)."
+    provenance: DERIVED
+    domain: capacity
+    concepts: [rtf, re_transcription, stream_capacity]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Updates of different streams are served one at a time on one device.", "Per-update times are hypothetical, not measured.", "u_max = 0.8 is a chosen headroom target, not a universal constant."]
+    derivation: "One update per C seconds costs t_e + t_d device seconds; device seconds per audio second is their ratio; N streams load the device N RTF_stream; solve N RTF_stream <= u_max. Buffer growth sums C(1 + 2 + ... + k)."
+    limitations: ["Batching, GPU kernel concurrency and variable token counts change the arithmetic; measure under load."]
+    applicability: "Admission control for live captioning and voice agents."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-C"], assessments: ["Incident-11.1", "Mastery-11"] }
+  - id: CLM-015
+    claim: "When the total RTF R of all streams on a device exceeds 1, queued work grows by (R - 1) seconds per wall-clock second, so a caption lag rising from 2 s to 40 s over 20 minutes implies R of about 1.032."
+    provenance: DERIVED
+    domain: capacity
+    concepts: [stream_capacity, queueing, rtf]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Work-conserving server, constant offered load over the interval, no dropping or chunk-size adaptation."]
+    derivation: "Arriving work per second is R device-seconds; service is 1 per second; backlog slope is R - 1. (40 - 2) / 1200 = 0.0317."
+    limitations: ["Lag that grows for a single stream alone indicates per-stream growth (untrimmed buffer), not aggregate saturation."]
+    applicability: "Diagnosing lag that grows over time."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-C"], assessments: ["Incident-11.1"] }
+  - id: CLM-016
+    claim: "At snakers4/silero-vad commit 446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4, OnnxWrapper.__call__ requires 512 samples at 16 kHz or 256 at 8 kHz (32 ms either way) and get_speech_timestamps defaults to threshold 0.5, min_speech_duration_ms 250, min_silence_duration_ms 100 and speech_pad_ms 30."
+    provenance: VERIFIED_FACT
+    domain: vad
+    concepts: [vad, endpointing]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "Silero VAD utilities"
+        repository: "https://github.com/snakers4/silero-vad"
+        commit: "446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4"
+        verification_date: "2026-11-30"
+        file: "src/silero_vad/utils_vad.py"
+        symbol: "OnnxWrapper.__call__; get_speech_timestamps; VADIterator"
+        url: "https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/src/silero_vad/utils_vad.py"
+    limitations: ["Defaults are a segmenter starting point, not an endpointing policy."]
+    applicability: "VAD gating of streaming ASR."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-017
+    claim: "At wiseman/py-webrtcvad commit e283ca41df3a84b0e87fb1f5cb9b21580a286b09, the README states the VAD accepts only 16-bit mono PCM at 8000, 16000, 32000 or 48000 Hz in frames of 10, 20 or 30 ms, with aggressiveness modes 0 to 3 (3 most aggressive)."
+    provenance: VERIFIED_FACT
+    domain: vad
+    concepts: [vad]
+    confidence: high
+    currentness_status: "CURRENT / LIGHTWEIGHT BASELINE"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "py-webrtcvad README"
+        repository: "https://github.com/wiseman/py-webrtcvad"
+        commit: "e283ca41df3a84b0e87fb1f5cb9b21580a286b09"
+        verification_date: "2026-11-30"
+        file: "README.rst"
+        symbol: "README usage: Vad(mode), is_speech(frame, sample_rate)"
+    limitations: ["README reading only."]
+    applicability: "Frame-size and rate constraints for VAD gating."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"] }
+  - id: CLM-018
+    claim: "End-of-turn latency with a fixed silence timeout is L_end = T_s + f + t_f; with T_s = 0.50 s, a 30 ms VAD frame and t_f = 0.15 s it is 0.68 s, of which the timeout is 74%."
+    provenance: DERIVED
+    domain: endpointing
+    concepts: [endpointing, silence_timeout]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["The timer starts after one non-speech frame; final ASR runs only after the endpoint; t_f is hypothetical."]
+    derivation: "Sum of waiting for the timeout, for one frame to be labelled non-speech, and for final processing; 0.50/0.68 = 0.735."
+    limitations: ["Learned endpointers replace T_s with a model decision (CLM-019, CLM-020)."]
+    applicability: "Endpoint latency budgets."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-019
+    claim: "Udupa et al. (arXiv 2506.07081) propose streaming endpointing from low-bitrate neural audio codec features with label-delay training and report, at a fixed median latency of 160 ms, relative cutoff error reductions of 42.7% (single-stream) and 37.5% (two-stream) against their baselines, plus a 1200 ms median response-time improvement and 35% cutoff reduction when integrated with a codec-based speech LLM."
+    provenance: VERIFIED_FACT
+    domain: endpointing
+    concepts: [endpointing, learned_endpointer]
+    confidence: medium
+    currentness_status: "FRONTIER (2025) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Streaming Endpointer for Spoken Dialogue using Neural Audio Codecs and Label-Delayed Training", authors: "Sathvik Udupa, Shinji Watanabe, Petr Schwarz, Jan Cernocky", year: "2025", url: "https://arxiv.org/abs/2506.07081v2", section: "Abstract (v2)", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported; baselines and datasets not read in the body."]
+    applicability: "Replacing fixed silence timeouts."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"] }
+  - id: CLM-020
+    claim: "Endpoint Anticipation (Udupa et al., accepted at Interspeech 2026) forecasts end-of-turn up to 2.56 s in advance so LLM and TTS can run speculatively, and in the Unmute framework reports a 505 ms average latency reduction with a 28.4% increase in speculative computation."
+    provenance: VERIFIED_FACT
+    domain: endpointing
+    concepts: [endpointing, speculative_execution]
+    confidence: medium
+    currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Endpoint Anticipation for Low-Latency Spoken Dialogue", authors: "Sathvik Udupa, Shinji Watanabe, Petr Schwarz, Jan Cernocky", year: "2026", url: "https://arxiv.org/abs/2606.13450", section: "Abstract and arXiv comment", accessed_at: "2026-11-30" }
+    limitations: ["Author-reported in one framework; the compute trade-off is workload-dependent."]
+    applicability: "Latency-compute trade-off for speculative response generation."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-021
+    claim: "Chattopadhyay, Erdmann and Ostendorf (arXiv 2608.22101) report that streaming ASR in voice agents is hurt by long silences and backchannels, that resetting state each turn discards context and impairs turn onsets, and that their best cross-utterance state-management strategy gives an average 15-21% relative WER reduction at utterance onsets."
+    provenance: VERIFIED_FACT
+    domain: streaming_asr
+    concepts: [stream_state, endpointing]
+    confidence: medium
+    currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Beyond Fresh Starts: Stateful Inference for Streaming ASR in Conversational Voice Agents", authors: "Sameep Chattopadhyay, Alexander Erdmann, Mari Ostendorf", year: "2026", url: "https://arxiv.org/abs/2608.22101", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["Two models and two benchmarks; abstract-level reading."]
+    applicability: "Session state policy for streaming recognizers in multi-turn dialogue."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-D"] }
+  - id: CLM-022
+    claim: "Delayed Streams Modeling (Zeghidour et al., 2025) models already time-aligned text and audio streams with a decoder-only model where delays between streams give streaming inference (ASR delays text, TTS delays audio); the kyutai-labs/delayed-streams-modeling README at commit 4c4f65e147df056adf3346290d64c7b9649b18c9 lists stt-1b-en_fr with a 0.5 s delay and stt-2.6b-en with a 2.5 s delay."
+    provenance: VERIFIED_FACT
+    domain: streaming_asr
+    concepts: [delayed_streams, lookahead]
+    confidence: high
+    currentness_status: "FRONTIER (2025) / CURRENT OPEN MODELS"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Streaming Sequence-to-Sequence Learning with Delayed Streams Modeling", authors: "Neil Zeghidour, Eugene Kharitonov, Manu Orsini, et al.", year: "2025", url: "https://arxiv.org/abs/2509.08753", section: "Abstract", accessed_at: "2026-11-30" }
+      - source_type: source_code
+        tier: 1
+        title: "delayed-streams-modeling README"
+        repository: "https://github.com/kyutai-labs/delayed-streams-modeling"
+        commit: "4c4f65e147df056adf3346290d64c7b9649b18c9"
+        verification_date: "2026-11-30"
+        file: "README.md"
+        symbol: "README model list (kyutai/stt-1b-en_fr, kyutai/stt-2.6b-en)"
+    limitations: ["State-of-the-art claims are author-reported."]
+    applicability: "Fixed-delay streaming ASR and TTS without a confirmation policy."
+    curriculum_usage: { lessons: ["11.1", "11.6"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-023
+    claim: "Moshi (Defossez et al., 2024) describes cascaded VAD-ASR-LLM-TTS pipelines as having a latency of several seconds between interactions and reports a full-duplex speech-text model with a theoretical latency of 160 ms and 200 ms in practice."
+    provenance: VERIFIED_FACT
+    domain: full_duplex
+    concepts: [full_duplex, algorithmic_latency]
+    confidence: medium
+    currentness_status: "FRONTIER / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Moshi: a speech-text foundation model for real-time dialogue", authors: "Alexandre Defossez, Laurent Mazare, Manu Orsini, et al.", year: "2024", url: "https://arxiv.org/abs/2410.00037", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["How the 160 ms decomposes into frames was not read in the body; full-duplex design belongs to Speech Module 13."]
+    applicability: "Lower bound comparison for cascaded latency budgets."
+    curriculum_usage: { lessons: ["11.1"], assessments: ["Mastery-11"] }
+  - id: CLM-024
+    claim: "A playout delay B avoids underrun iff B >= max over tau of (a(tau) - tau) + J; under a constant-rate model a(tau) = t_0 + rho tau this becomes B >= t_0 + max(0, (rho - 1) U) + J, giving 0.25 s for rho=0.5 and 2.25 s for rho=1.25 with U=8, t_0=0.15, J=0.10 s, and 2.0 s of startup buffer for rho=1.2 over a 10 s utterance ignoring t_0 and J."
+    provenance: DERIVED
+    domain: playout
+    concepts: [playout_delay, underrun, tts_rtf]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Continuous playout at 1x once started; chunk availability a(tau) measured from start of synthesis; jitter bounded by J and additive.", "All timings are hypothetical inputs."]
+    derivation: "Audio for utterance time tau is needed at B + tau, so a(tau) <= B + tau for all tau. Substituting a constant rate gives t_0 + (rho - 1) tau, maximized at tau = U if rho > 1 and at tau = 0 otherwise."
+    limitations: ["Real chunk arrival is bursty; use the measured a(tau) form."]
+    applicability: "Sizing a client playout buffer for streaming TTS."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-025
+    claim: "Streaming TTS that consumes streaming text is an active 2025-2026 research target: SpeakStream trains a decoder-only TTS on interleaved text-speech data to synthesize while absorbing streaming LLM text and reports state-of-the-art first-token latency; VoXtream (accepted to ICASSP 2026) maps incoming phonemes to audio tokens with a monotonic alignment and a limited look-ahead that does not delay onset and reports a 102 ms initial delay on GPU."
+    provenance: VERIFIED_FACT
+    domain: streaming_tts
+    concepts: [streaming_tts, text_lookahead, ttfa]
+    confidence: medium
+    currentness_status: "FRONTIER / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "SpeakStream: Streaming Text-to-Speech with Interleaved Data", authors: "Richard He Bai, Zijin Gu, Tatiana Likhomanenko, Navdeep Jaitly", year: "2025", url: "https://arxiv.org/abs/2505.19206", section: "Abstract", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "VoXtream: Full-Stream Text-to-Speech with Extremely Low Latency", authors: "Nikita Torgashov, Gustav Eje Henter, Gabriel Skantze", year: "2025", url: "https://arxiv.org/abs/2509.15969", section: "Abstract and arXiv comment (ICASSP 2026)", accessed_at: "2026-11-30" }
+    limitations: ["Latency definitions and hardware not read in the body; quality claims are author-reported."]
+    applicability: "Choosing a streaming-text TTS design."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"] }
+  - id: CLM-026
+    claim: "Liu et al. (arXiv 2603.06444) name two challenges for LLM-based TTS with streaming text, unnatural prosody from missing lookahead and long-form collapse from unbounded context, propose boundary-aware early stopping with limited future text plus a sliding-window prompt, and report a long-form WER drop from 71.0% for a CosyVoice-style interleaved baseline to 4.8%."
+    provenance: VERIFIED_FACT
+    domain: streaming_tts
+    concepts: [streaming_tts, text_lookahead]
+    confidence: medium
+    currentness_status: "FRONTIER (2026) / AUTHOR-REPORTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Prosodic Boundary-Aware Streaming Generation for LLM-Based TTS with Streaming Text Input", authors: "Changsong Liu, Tianrui Wang, Ye Ni, Yizhou Peng, Eng Siong Chng", year: "2026", url: "https://arxiv.org/abs/2603.06444", section: "Abstract", accessed_at: "2026-11-30" }
+    limitations: ["One baseline family; abstract-level reading."]
+    applicability: "Bounding text lookahead and context in streaming TTS."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"] }
+  - id: CLM-027
+    claim: "At aiortc/aiortc commit 5f9b0d96bfe5acd80b132d36281bbebb4ef4699c, JitterBuffer puts RTP packets back in sequence order and assembles them into frames: capacity is a packet count that must be a power of 2, a frame is released once prefetch frames are complete (keeping max(prefetch - 1, 0) complete frames back), packets more than MAX_MISORDER=100 behind reset the buffer unless retransmitted, overflow beyond capacity force-releases frames, and only video has a time-based give-up (MAX_VIDEO_WAIT); RTCRtpReceiver constructs JitterBuffer(capacity=16, prefetch=4) for audio. It contains no adaptive playout-delay estimator."
+    provenance: VERIFIED_FACT
+    domain: transport
+    concepts: [jitter_buffer, packet_reordering, playout_delay]
+    confidence: high
+    currentness_status: "REFERENCE IMPLEMENTATION (not adaptive)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "aiortc jitter buffer and RTP receiver"
+        repository: "https://github.com/aiortc/aiortc"
+        commit: "5f9b0d96bfe5acd80b132d36281bbebb4ef4699c"
+        verification_date: "2026-11-30"
+        file: "src/aiortc/jitterbuffer.py; src/aiortc/rtcrtpreceiver.py"
+        symbol: "JitterBuffer.__init__; JitterBuffer.add; JitterBuffer._remove_frames; JitterBuffer.smart_remove; RTCRtpReceiver.__init__"
+        entry_point: "RTCRtpReceiver RTP packet handling"
+        execution_path: "RTP packet -> JitterBuffer.add -> _remove_frames(keep) -> JitterFrame list -> decoder"
+        url: "https://github.com/aiortc/aiortc/blob/5f9b0d96bfe5acd80b132d36281bbebb4ef4699c/src/aiortc/jitterbuffer.py"
+    limitations: ["Static reading; contrast with libwebrtc's adaptive NetEq in CLM-031."]
+    applicability: "Separating packet reordering from playout-delay control."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-028
+    claim: "With the aiortc audio settings (capacity=16, prefetch=4) and one packet per audio frame of duration p, the buffer holds 3 complete frames back (3p of added steady delay) and can wait for a missing packet for at most about 16 packets (16p) before overflow forces release; at an assumed p = 20 ms these are 60 ms and 320 ms."
+    provenance: DERIVED
+    domain: transport
+    concepts: [jitter_buffer, playout_delay]
+    confidence: medium
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["One RTP packet per audio frame with distinct timestamps; packets arrive at the frame rate.", "p = 20 ms is a hypothetical packet duration, not read from aiortc."]
+    derivation: "keep = max(4 - 1, 0) = 3 complete frames are retained after each release, so each frame leaves about 3 frame intervals after it completes. A missing packet blocks release until it arrives or a packet with delta >= capacity arrives, which happens about 16 packet intervals later."
+    limitations: ["Fixed in packets, not seconds; does not adapt to measured jitter."]
+    applicability: "Converting a packet-count buffer into a time budget."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"] }
+  - id: CLM-029
+    claim: "Hypothesis for LAB C: on a sliding-window Whisper-family loop whose encoder pads to a fixed window, measured sustainable concurrency scales roughly in proportion to chunk size C, and per-update latency stays flat at N_max streams but grows linearly over time at N_max + 1."
+    provenance: HYPOTHESIS
+    domain: capacity
+    concepts: [stream_capacity, rtf]
+    confidence: medium
+    currentness_status: "TO BE MEASURED"
+    hypothesis:
+      prediction: "N_max(C) is within one stream of floor(u_max C / (t_e + t_d)) using single-stream per-update times, and lag slope at N_max + 1 matches total RTF - 1 within 20%."
+      measurement_target: "Per-update t_e, t_d, queue depth and caption lag over 20 minutes at C in {0.25, 0.5, 1.0, 2.0} s and N in {N_max, N_max + 1}."
+      falsifying_observation: "Lag grows at N_max, or concurrency does not change with C, indicating batching, GPU concurrency, or decoder growth dominates the fixed-window model."
+    limitations: ["Hardware- and runtime-specific."]
+    applicability: "LAB C pre-registration."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-C"] }
+  - id: CLM-030
+    claim: "Emformer defines algorithmic latency induced by the encoder (EIL) as the mean latency over the frames of a center block: the leftmost frame waits center block plus look-ahead, the rightmost waits look-ahead, so EIL = look-ahead + 0.5 x center block (320 + 0.5 x 1280 = 960 ms; 320 + 0.5 x 640 = 640 ms; 40 + 0.5 x 80 = 80 ms), excluding compute. Selective Lookahead defines its latency as per-word emission delay: time from the word's acoustic end (Montreal Forced Aligner on the reference) to the end of the audio buffer consumed when the word is committed, credited to the slowest sub-word token, measured only over correctly recognized words (92.7%, 94.0%, 94.2% of reference words for static R=0, R=1 and dynamic), without compute time; each deferred chunk adds 48 x S ms (768 ms at S=16)."
+    provenance: VERIFIED_FACT
+    domain: streaming_encoder
+    concepts: [algorithmic_latency, lookahead, chunk_size]
+    confidence: high
+    currentness_status: "REFERENCE (Emformer) / FRONTIER (2026) AUTHOR-REPORTED (Selective Lookahead)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Emformer: Efficient Memory Transformer Based Acoustic Model For Low Latency Streaming Speech Recognition", authors: "Yangyang Shi, Yongqiang Wang, Chunyang Wu, et al.", year: "2020", url: "https://arxiv.org/abs/2010.10759", section: "Sec 3.2.1 (EIL); Sec 3.1; Tables 1-3 captions", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "Selective Lookahead for Attention-Based Streaming ASR", authors: "Yichen Jia, Bastiaan Tamm, Hugo Van hamme", year: "2026", url: "https://arxiv.org/abs/2609.37611", section: "Sec IV-B (Latency Definition); Sec V-A", accessed_at: "2026-12-01" }
+    limitations: ["Both are algorithmic or emission delays without compute or transport; Selective Lookahead censors wrongly recognized words, which can hide long-latency errors.", "Emformer Table 1 (80M models) uses left context 640 ms, center 1280 ms, right context 320 ms; RTF was measured on an Intel Xeon D-2191A CPU with 10 utterances decoded concurrently."]
+    applicability: "Mapping paper latency numbers onto the committed-word latency formula of Lesson 11.1."
+    curriculum_usage: { lessons: ["11.1", "11.2"], labs: ["LAB-B"] }
+  - id: CLM-031
+    claim: "In libwebrtc, NetEq is the audio jitter buffer and packet-loss concealer and is documented as an adaptive jitter buffer whose buffering delay is continuously optimized from network conditions: InsertPacket discards packets too late for playout and updates inter-arrival statistics that set a new target playout delay; GetAudio returns 10 ms per call and time-stretches (accelerate or preemptive expand) when the filtered buffer level is above or below target, or conceals loss (expand). DelayManager combines a histogram-based UnderrunOptimizer (Config quantile = 0.95, so underrun probability below 1 - quantile) with a ReorderOptimizer."
+    provenance: VERIFIED_FACT
+    domain: transport
+    concepts: [jitter_buffer, playout_delay, underrun]
+    confidence: high
+    currentness_status: "PRODUCTION IMPLEMENTATION (audio only, libwebrtc)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "libwebrtc NetEq design doc and delay manager"
+        repository: "https://webrtc.googlesource.com/src"
+        commit: "c7c03645e85d88b79aec39b7ab93cec18fd61f59"
+        verification_date: "2026-12-01"
+        file: "modules/audio_coding/neteq/g3doc/index.md; modules/audio_coding/neteq/delay_manager.h; modules/audio_coding/neteq/underrun_optimizer.h; modules/audio_coding/neteq/reorder_optimizer.h"
+        symbol: "DelayManager::Config; DelayManager::Update; UnderrunOptimizer; ReorderOptimizer"
+        execution_path: "InsertPacket -> DelayManager::Update(arrival_delay_ms, reordered) -> UnderrunOptimizer/ReorderOptimizer -> target level; GetAudio -> compare filtered buffer level with target -> normal/accelerate/preemptive expand/expand"
+        url: "https://webrtc.googlesource.com/src/+/c7c03645e85d88b79aec39b7ab93cec18fd61f59/modules/audio_coding/neteq/g3doc/index.md"
+    limitations: ["Static reading of the design doc and headers; audio path only. Which browsers ship this code was not checked (Firefox and Safari not read)."]
+    applicability: "Contrasting an adaptive playout controller with a fixed packet-count reorder buffer."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"] }

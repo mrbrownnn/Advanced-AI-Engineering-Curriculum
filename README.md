@@ -101,7 +101,7 @@ Intensive AI Engineer/
 │   └── ENGINEERING-LEARNING-PROTOCOL.md ← The rigorous loops used to execute modules
 │
 ├── vision-language-models/         ← SATELLITE: VLM 80/20
-├── speech-ai/                      ← SATELLITE: Speech 80/20
+├── speech-ai/                      ← SATELLITE: Speech, 13 modules in core format
 ├── generative-media/               ← SATELLITE: Generative media 80/20
 ├── world-models-embodied-ai/       ← SATELLITE: World models 80/20
 │

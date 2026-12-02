@@ -1,0 +1,200 @@
+module: "01-digital-audio-signals"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "waveform_contract"
+  - "sample_rate"
+  - "nyquist_frequency"
+  - "aliasing"
+  - "anti_alias_filter"
+  - "quantization"
+  - "sqnr"
+  - "dither"
+  - "resampling"
+  - "bandwidth_mismatch"
+  - "sample_format"
+  - "channel_layout"
+  - "data_rate"
+  - "lossy_codec"
+  - "peak_normalization"
+  - "loudness_lufs"
+  - "gating"
+  - "true_peak"
+  - "clipping"
+  - "toolkit_parity"
+  - "audio_data_pipeline"
+
+prerequisite_concepts:
+  - "sinusoids"
+  - "logarithms_decibels"
+  - "variance"
+  - "experimental_units"
+  - "data_lineage"
+
+first_occurrence_concepts:
+  - "waveform_contract"
+  - "nyquist_frequency"
+  - "aliasing"
+  - "anti_alias_filter"
+  - "sqnr"
+  - "dither"
+  - "resampling"
+  - "bandwidth_mismatch"
+  - "loudness_lufs"
+  - "gating"
+  - "true_peak"
+  - "audio_data_pipeline"
+
+concept_dependencies:
+  - { concept: "nyquist_frequency", depends_on: ["sample_rate", "sinusoids"] }
+  - { concept: "aliasing", depends_on: ["nyquist_frequency"] }
+  - { concept: "anti_alias_filter", depends_on: ["aliasing"] }
+  - { concept: "sqnr", depends_on: ["quantization", "variance", "logarithms_decibels"] }
+  - { concept: "dither", depends_on: ["quantization", "variance"] }
+  - { concept: "resampling", depends_on: ["anti_alias_filter", "sample_rate"] }
+  - { concept: "bandwidth_mismatch", depends_on: ["resampling", "nyquist_frequency"] }
+  - { concept: "data_rate", depends_on: ["sample_rate", "sample_format", "channel_layout"] }
+  - { concept: "lossy_codec", depends_on: ["data_rate"] }
+  - { concept: "loudness_lufs", depends_on: ["logarithms_decibels", "gating"] }
+  - { concept: "true_peak", depends_on: ["peak_normalization", "resampling"] }
+  - { concept: "clipping", depends_on: ["peak_normalization", "quantization"] }
+  - { concept: "toolkit_parity", depends_on: ["dither", "resampling", "loudness_lufs"] }
+  - { concept: "waveform_contract", depends_on: ["sample_rate", "sample_format", "channel_layout", "peak_normalization"] }
+  - { concept: "audio_data_pipeline", depends_on: ["waveform_contract", "data_lineage", "experimental_units"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A waveform contract fixes sample rate, true bandwidth, sample format and scale, channel layout and downmix rule, level convention, container/codec, and the resampler that produced it. A model is trained against one contract; serving must reproduce it."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-017"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Sampling folds every frequency into [0, f_s/2]; only an anti-alias low-pass before sampling or decimation prevents out-of-band energy from landing in band."
+    evidence_ids: ["CLM-003", "CLM-004"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Quantization adds error of variance q^2/12 for busy signals; dither trades a known noise increase for signal-independent error and preserves sub-LSB content. Toolkits also add dither before log features, in input units."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-007"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Rational resampling reduces the ratio by the gcd and applies a windowed-sinc low-pass at a roll-off fraction of the lower Nyquist; it cannot restore missing bandwidth, and resamplers differ in their transition bands."
+    evidence_ids: ["CLM-009", "CLM-011", "CLM-012"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-05"
+    description: "Level normalization comes in three kinds that are not interchangeable: peak (max |x|), RMS/dBFS, and gated K-weighted loudness (BS.1770 LUFS); a later peak division undoes any earlier level target."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-024", "CLM-025"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-06"
+    description: "An audio data pipeline turns heterogeneous sources into one contract through decode, resample, downmix, level, segment, and filter stages; each stage changes both the signal and the surviving hours."
+    evidence_ids: ["CLM-019", "CLM-024", "CLM-026"]
+    derived_from: ["MECH-01", "MECH-04", "MECH-05"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Alias frequency f_a = |f - round(f/f_s) f_s|; rate-mismatch stretch f_true/f_assumed and pitch factor f_assumed/f_true."
+    evidence_ids: ["CLM-003", "CLM-004"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-02"
+    description: "SQNR = 1.76 + 6.02 N dB for a full-scale sine; LSB = 20 log10(2^(1-N)) dBFS; TPDF dither raises noise power from q^2/12 to q^2/4 (+4.77 dB)."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-03"
+    description: "Resampler arithmetic: ratio = (f_in/g):(f_out/g) with g = gcd; torchaudio width = ceil(w x orig / (min(orig,new) x rolloff)), taps = 2 width + orig, cutoff = rolloff x min(f_in, f_out)/2."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-04"
+    description: "Data rate R = f_s b c; storage per hour = 3600 f_s b c / 8 bytes."
+    evidence_ids: ["CLM-016"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-05"
+    description: "Gated loudness L = -0.691 + 10 log10(sum_i G_i mean_{j in J} z_ij) with 400 ms blocks, 75% overlap, absolute gate -70 LKFS and relative gate (absolutely gated loudness - 10); gain to target = target - measured, amplitude factor 10^(dB/20)."
+    evidence_ids: ["CLM-020", "CLM-023"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "Peak-division invariance: (g x)/max|g x| = x/max|x| for g > 0, so any gain before a peak division is a no-op except for saturation."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Whisper load_audio: ffmpeg decode to s16le mono at 16 kHz (libswresample defaults: Kaiser sinc beta 9, filter_size 32, cutoff 0.97, no dither; stereo downmix effectively (L+R)/2 for s16), then int16 / 32768 to float32; 30 s chunks of 480,000 samples."
+    evidence_ids: ["CLM-002", "CLM-030", "CLM-031"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "torchaudio.functional.resample (width 6, rolloff 0.99, Hann-windowed sinc, gcd phases) and resampy (kaiser_best: 50 zeros, roll 0.917347, -120 dB) as two pinned resamplers with different transition bands."
+    evidence_ids: ["CLM-009", "CLM-011"]
+    derived_from: ["MECH-04"]
+  - id: "IMPL-03"
+    description: "Kaldi FrameExtractionOptions (dither 1.0 on int16-scale samples) versus torchaudio.compliance.kaldi (dither 0.0 at input scale)."
+    evidence_ids: ["CLM-007", "CLM-008"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-04"
+    description: "pyloudnorm Meter.integrated_loudness and torchaudio.functional.loudness: BS.1770 gating with biquad K-weighting approximation, float-only and minimum-length checks, clipping warnings."
+    evidence_ids: ["CLM-020", "CLM-022"]
+    derived_from: ["MECH-05"]
+  - id: "IMPL-05"
+    description: "Amphion Emilia-Pipe standardization: 24 kHz mono 16-bit, clamped -20 dBFS gain, then peak division."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: ["MECH-05", "MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Wrong declared sample rate: audio is stretched and pitch-shifted, with no exception."
+    evidence_ids: ["CLM-004"]
+    derived_from: ["MATH-01"]
+  - id: "FAIL-02"
+    description: "Scale error: int16 fed as float (32768x, +90.3 dB) or float fed to a dither constant tuned for int16 scale (noise at full scale)."
+    evidence_ids: ["CLM-002", "CLM-007", "CLM-008", "CLM-029"]
+    derived_from: ["MECH-03", "IMPL-03"]
+  - id: "FAIL-03"
+    description: "Aliasing from decimation without a low-pass, and transition-band differences between resamplers that break feature parity."
+    evidence_ids: ["CLM-003", "CLM-012", "CLM-030", "CLM-031"]
+    derived_from: ["MECH-02", "MECH-04"]
+  - id: "FAIL-04"
+    description: "Bandwidth mismatch: narrowband audio upsampled to a wideband model's rate stays out of distribution; learned scorers trained at one rate give biased scores at another."
+    evidence_ids: ["CLM-012", "CLM-013", "CLM-014", "CLM-015", "CLM-027"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-05"
+    description: "Channel errors: interleaved stereo read as mono (2x duration), antiphase downmix cancellation, and an implicit library downmix (ffmpeg -ac 1 averages stereo to (L+R)/2) that mixes two call speakers."
+    evidence_ids: ["CLM-016", "CLM-030", "CLM-031"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-06"
+    description: "Level errors: loudness gain that clips, peak division that undoes a target, meters that reject short or integer input, ungated measurement dominated by silence."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-025", "CLM-028"]
+    derived_from: ["MATH-05", "MATH-06"]
+  - id: "FAIL-07"
+    description: "Lossy or mixed-source storage silently shifts the contract (MP3/Opus artefacts, many source rates in one corpus)."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-019"]
+    derived_from: ["MECH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Ingestion guard: compare duration against container metadata, check peak, RMS, clipped fraction, channel count, declared versus estimated bandwidth, and LUFS; reject or route on violation."
+    evidence_ids: ["CLM-004", "CLM-016", "CLM-022", "CLM-023"]
+    derived_from: ["FAIL-01", "FAIL-02", "FAIL-05", "FAIL-06"]
+  - id: "PROD-02"
+    description: "Pin the resampler, dither, and loudness meter by library and commit in the data manifest, and re-run parity checks when any is upgraded."
+    evidence_ids: ["CLM-009", "CLM-011", "CLM-007", "CLM-020"]
+    derived_from: ["IMPL-02", "IMPL-03", "IMPL-04"]
+  - id: "PROD-03"
+    description: "Corpus build records source rate and codec per file, the standardization stage outputs, and the hours removed at each filter."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-024", "CLM-026"]
+    derived_from: ["MECH-06", "FAIL-07"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 work moves from 'resample everything' toward rate-aware models (MSR-HuBERT, TF-Restormer, HighRateMOS) and noisy-kernel resampling; abstract-level evidence only."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015"]
+    derived_from: ["FAIL-04"]
+  - id: "RESEARCH-02"
+    description: "Data-pipeline papers (Emilia, Granary, preprocessing-pipeline evaluation) treat processing choices as a measured variable rather than a fixed preamble."
+    evidence_ids: ["CLM-024", "CLM-026"]
+    derived_from: ["MECH-06"]
+
+todo_verify: []
+
+candidate_capabilities:
+  - { capability: "Predict and detect sampling, aliasing, and rate-mismatch errors from first principles and array statistics.", mapped_mechanisms: ["MECH-02", "MATH-01", "FAIL-01", "FAIL-03", "PROD-01"] }
+  - { capability: "Quantify quantization noise and choose dither, including toolkit dither parity.", mapped_mechanisms: ["MECH-03", "MATH-02", "IMPL-03", "FAIL-02"] }
+  - { capability: "Specify and audit a resampler, and reason about bandwidth mismatch.", mapped_mechanisms: ["MECH-04", "MATH-03", "IMPL-02", "FAIL-04", "RESEARCH-01"] }
+  - { capability: "Measure and normalize level with BS.1770 loudness without clipping or undoing the target.", mapped_mechanisms: ["MECH-05", "MATH-05", "MATH-06", "IMPL-04", "IMPL-05", "FAIL-06"] }
+  - { capability: "Build an audio data pipeline with a declared waveform contract, per-stage lineage, and ingestion guards.", mapped_mechanisms: ["MECH-01", "MECH-06", "MATH-04", "IMPL-01", "FAIL-05", "FAIL-07", "PROD-02", "PROD-03", "RESEARCH-02"] }

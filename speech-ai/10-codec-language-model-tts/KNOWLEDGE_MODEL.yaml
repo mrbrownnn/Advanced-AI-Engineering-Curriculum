@@ -1,0 +1,185 @@
+module: "10-codec-language-model-tts"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "codec_token_grid"
+  - "rvq_codebook_hierarchy"
+  - "ar_nar_factorization"
+  - "acoustic_prompt"
+  - "zero_shot_cloning"
+  - "sampling_decoding"
+  - "repetition_aware_sampling"
+  - "length_guards"
+  - "grouped_code_modeling"
+  - "token_rate"
+  - "supervised_semantic_tokens"
+  - "fsq"
+  - "text_speech_lm"
+  - "streaming_interleave"
+  - "flow_matching_token_to_mel"
+  - "speaker_similarity"
+  - "round_trip_wer"
+  - "voice_consent"
+  - "audio_watermarking"
+  - "watermark_threat_model"
+
+prerequisite_concepts:
+  - "neural_audio_codec"
+  - "residual_vector_quantization"
+  - "transformer_decoder_lm"
+  - "nucleus_sampling"
+  - "flow_matching_tts"
+  - "neural_vocoder"
+  - "wer_metric"
+
+first_occurrence_concepts:
+  - "ar_nar_factorization"
+  - "acoustic_prompt"
+  - "zero_shot_cloning"
+  - "repetition_aware_sampling"
+  - "length_guards"
+  - "grouped_code_modeling"
+  - "supervised_semantic_tokens"
+  - "fsq"
+  - "text_speech_lm"
+  - "streaming_interleave"
+  - "audio_watermarking"
+  - "watermark_threat_model"
+  - "voice_consent"
+
+concept_dependencies:
+  - { concept: "codec_token_grid", depends_on: ["neural_audio_codec", "residual_vector_quantization"] }
+  - { concept: "rvq_codebook_hierarchy", depends_on: ["residual_vector_quantization"] }
+  - { concept: "ar_nar_factorization", depends_on: ["codec_token_grid", "rvq_codebook_hierarchy", "transformer_decoder_lm"] }
+  - { concept: "acoustic_prompt", depends_on: ["ar_nar_factorization"] }
+  - { concept: "zero_shot_cloning", depends_on: ["acoustic_prompt", "speaker_similarity", "round_trip_wer"] }
+  - { concept: "round_trip_wer", depends_on: ["wer_metric"] }
+  - { concept: "sampling_decoding", depends_on: ["transformer_decoder_lm", "nucleus_sampling"] }
+  - { concept: "repetition_aware_sampling", depends_on: ["sampling_decoding"] }
+  - { concept: "length_guards", depends_on: ["sampling_decoding", "token_rate"] }
+  - { concept: "grouped_code_modeling", depends_on: ["ar_nar_factorization", "token_rate"] }
+  - { concept: "token_rate", depends_on: ["codec_token_grid"] }
+  - { concept: "supervised_semantic_tokens", depends_on: ["token_rate"] }
+  - { concept: "fsq", depends_on: ["supervised_semantic_tokens"] }
+  - { concept: "text_speech_lm", depends_on: ["supervised_semantic_tokens", "transformer_decoder_lm"] }
+  - { concept: "streaming_interleave", depends_on: ["text_speech_lm"] }
+  - { concept: "flow_matching_token_to_mel", depends_on: ["flow_matching_tts", "neural_vocoder", "supervised_semantic_tokens"] }
+  - { concept: "audio_watermarking", depends_on: ["voice_consent"] }
+  - { concept: "watermark_threat_model", depends_on: ["audio_watermarking"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A codec LM treats TTS as next-token prediction over a frames x codebooks grid of codec tokens; VALL-E generates codebook 1 autoregressively over time and codebooks 2..Q non-autoregressively one codebook per pass, conditioned on phonemes and an acoustic prompt."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-013"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Zero-shot cloning is in-context conditioning: the enrolled recording's codes are the AR prefix and (summed over codebooks) the NAR prompt; prompt transcript, length and noise travel into the output; transcript-free and speaker-encoder variants remove the transcript dependency."
+    evidence_ids: ["CLM-002", "CLM-004", "CLM-024", "CLM-029"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "AR decoding has no alignment constraint; repetition, skipping and runaway length come from the same stop decision. Sampling instead of beam search, repetition-aware resampling and min/max length guards bound these failures."
+    evidence_ids: ["CLM-003", "CLM-005", "CLM-006", "CLM-009", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Sequential AR cost is set by token rate times duration divided by group size; lowering the rate (grouping, 25 Hz semantic tokens, sub-10 Hz tokenizers) is the main latency lever, traded against per-step difficulty."
+    evidence_ids: ["CLM-007", "CLM-015", "CLM-027", "CLM-029"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "CosyVoice-style systems split TTS into an LLM over ASR-supervised single-codebook speech tokens (VQ then FSQ) and a flow-matching token-to-mel model plus vocoder; streaming interleaves text and speech tokens at a fixed N:M ratio with a fill token."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-017", "CLM-018", "CLM-019"]
+    derived_from: ["MECH-01", "MECH-04"]
+  - id: "MECH-06"
+    description: "Provenance for cloned speech combines a consent protocol with an additive learned watermark whose detector localises it per sample and carries a short message; detector secrecy is part of the security model."
+    evidence_ids: ["CLM-008", "CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-02"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "VALL-E factorisation p(C|x,P) = prod_t p(c_t1 | c_<t,1, x, P) * prod_{j=2..Q} p(c_:,j | c_:,<j, x, P): T AR passes (+1 EOS step) plus Q-1 NAR passes; 10 s at 75 Hz, Q=8 gives 751 + 7 = 758 sequential passes versus 6,000 for a flat sequence."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-026"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Bit and token budgets: bits/s = rate x codebooks x log2(V) (6,000 for EnCodec 6 kbps; 317 for 25 Hz FSQ-6561); grouped AR steps = ceil(T/G)."
+    evidence_ids: ["CLM-007", "CLM-015", "CLM-026"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-03"
+    description: "Repetition-aware sampling trigger r = (1/K) sum_{k=0..K} 1[c_t = c_{t-k}] > t_r; at K=10, t_r=0.1 it fires iff at least one of the previous 10 codes equals the draw, identical to the code's rep_num >= win_size*tau_r test; resample sets differ. Uniform null trigger probability 1-(1-1/V)^W."
+    evidence_ids: ["CLM-006", "CLM-009", "CLM-010", "CLM-026"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Length guards min = floor(2 n_text), max = floor(20 n_text) speech tokens; at 25 Hz, 40 new text tokens bound audio to 3.2-32 s."
+    evidence_ids: ["CLM-011", "CLM-026"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-05"
+    description: "FSQ index mu = sum_j h_j (2K+1)^j over D dims gives (2K+1)^D codes (CosyVoice 2: K=1, D=8, 3^8 = 6,561 per the third-party S3Tokenizer reimplementation; the paper states only the scheme); utilisation caps per-token entropy at log2(used codes) (log2 963 = 9.91 vs log2 6561 = 12.68 bits)."
+    evidence_ids: ["CLM-015", "CLM-016"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "lifeiteng/vall-e (unofficial) at 9c69096d: 1024-entry audio vocab with PAD/EOS and BOS ids, random NAR stage per step, AR loop stop on EOS or 16 frames per text token, SyntaxError on immediate EOS."
+    evidence_ids: ["CLM-013"]
+    derived_from: ["MECH-01", "MECH-03"]
+  - id: "IMPL-02"
+    description: "CosyVoice at 074ca6dc: ras_sampling (>=, mask-then-resample), TransformerLM.inference length guards with EOS masked below min_len, Qwen2LM special tokens and N:M mix ratio, vLLM path using top_k only because CosyVoiceModel.llm_job passes no sampling argument."
+    evidence_ids: ["CLM-009", "CLM-011", "CLM-012", "CLM-018"]
+    derived_from: ["MECH-03", "MECH-05"]
+  - id: "IMPL-03"
+    description: "AudioSeal at 1496f766: additive x + alpha*wm generator at 16 kHz, 16-bit message, detect_prob = fraction of frames above detection_threshold 0.5, message bits thresholded at 0.5."
+    evidence_ids: ["CLM-021"]
+    derived_from: ["MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Repetition, skipped words and runaway or truncated length from unconstrained AR attention and the EOS decision."
+    evidence_ids: ["CLM-003", "CLM-005", "CLM-006"]
+    derived_from: ["MECH-03"]
+  - id: "FAIL-02"
+    description: "Serving-path drift: an accelerated engine path silently drops RAS (or other decoding guards) configured for the reference path."
+    evidence_ids: ["CLM-012", "CLM-025", "CLM-031"]
+    derived_from: ["IMPL-02"]
+  - id: "FAIL-03"
+    description: "Prompt-induced failure: short, noisy, mismatched-language or mis-transcribed prompts lower similarity and raise WER; environment and emotion of the prompt are copied."
+    evidence_ids: ["CLM-004", "CLM-024"]
+    derived_from: ["MECH-02"]
+  - id: "FAIL-04"
+    description: "Cross-paper metric confusion: SIM/WER compared across papers with different SV/ASR pipelines and prompt protocols."
+    evidence_ids: ["CLM-004", "CLM-007"]
+    derived_from: ["MECH-02"]
+  - id: "FAIL-05"
+    description: "Watermark failure: removal by filtering or noise, false positives on human speech, attribution errors at large N, detector-weight leakage enabling forgery; cloning without consent."
+    evidence_ids: ["CLM-008", "CLM-020", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-06"
+    description: "Tokenizer codebook under-use (VQ collapse) lowers usable token entropy."
+    evidence_ids: ["CLM-015"]
+    derived_from: ["MECH-05", "MATH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Release gates for a codec-LM voice: round-trip WER and repetition/length-hit rates per slice, per-segment SIM, decoding-config parity across serving paths, max_len and min_len guards logged per request."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-024", "CLM-025"]
+    derived_from: ["FAIL-01", "FAIL-02", "FAIL-03"]
+  - id: "PROD-02"
+    description: "Voice-cloning governance: consent record bound to the voice ID, watermark on every output, calibrated detector threshold with measured FPR, private detector weights, audit log."
+    evidence_ids: ["CLM-008", "CLM-021", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-06", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 directions: single-codebook LLM-aligned AR (Llasa, Spark-TTS), explicit duration control (IndexTTS2), continuous next-token diffusion at 7.5 Hz (VibeVoice), fully NAR masked/diffusion LMs (MaskGCT, OmniVoice), RL post-training (CosyVoice 3 DiffRO, Audio8-TTS), transcript-free prompting (Confucius4-TTS), sub-10 Hz tokenizers (TaDiCodec)."
+    evidence_ids: ["CLM-019", "CLM-027", "CLM-028", "CLM-029", "CLM-030"]
+    derived_from: ["MECH-04", "MECH-05"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Check whether released CosyVoice 2/3 checkpoints ship inference configs (sampler, RAS constants, mix ratio) equal to the pinned LibriTTS training recipe."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["IMPL-02"]
+
+candidate_capabilities:
+  - { capability: "Count sequential passes, context length and bit rate for any codec-LM TTS from its token contract.", mapped_mechanisms: ["MECH-01", "MECH-04", "MATH-01", "MATH-02"] }
+  - { capability: "Diagnose and bound AR decoding failures with RAS and length guards, and prove serving-path parity.", mapped_mechanisms: ["MECH-03", "MATH-03", "MATH-04", "IMPL-01", "IMPL-02", "FAIL-01", "FAIL-02", "PROD-01"] }
+  - { capability: "Evaluate zero-shot cloning with fixed SIM/WER pipelines and prompt-length controls.", mapped_mechanisms: ["MECH-02", "FAIL-03", "FAIL-04"] }
+  - { capability: "Explain the semantic-token LM plus flow-matching architecture and its tokenizer choices.", mapped_mechanisms: ["MECH-05", "MATH-05", "FAIL-06", "RESEARCH-01"] }
+  - { capability: "Design and test a consent and watermark provenance system with a stated threat model.", mapped_mechanisms: ["MECH-06", "IMPL-03", "FAIL-05", "PROD-02"] }

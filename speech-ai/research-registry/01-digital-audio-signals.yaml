@@ -1,0 +1,411 @@
+module: "01-digital-audio-signals"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "First registry for the split speech-ai Module 01 (waveform contract only). Sources come from dossier 01 (verified 2026-11-29). On 2026-11-30 the author also opened ITU-R BS.1770-5 (11/2023) and EBU R128 V5 (November 2023) from the publishers' PDFs, read the resampy filter docstring and Kaldi WaveData::Read at pinned commits, and re-read the Whisper, pyloudnorm, torchaudio, and Kaldi files listed below. No audio was decoded; arithmetic was checked in Python. 2025-2026 papers were read at abstract level only. On 2026-12-01 a verification pass read FFmpeg libswresample and librosa at pinned commits, resolving CLM-030 and adding the code-derived CLM-031, and raised CLM-021 to high confidence using the EBU publication page."
+out_of_scope_candidates:
+  - "STFT framing, mel filter banks, MFCC, and feature-extractor parity belong to Speech Module 02."
+  - "Neural audio codecs and RVQ token rates belong to Speech Module 04."
+  - "WER normalization and quality metrics (MOS, DNSMOS) as evaluation tools belong to Speech Module 12."
+claims:
+  - id: CLM-001
+    claim: "Whisper's paper states that all audio is re-sampled to 16,000 Hz before an 80-channel log-magnitude Mel spectrogram is computed on 25 ms windows with a 10 ms stride, and that the input is globally scaled to lie between -1 and 1 with approximately zero mean across the pre-training dataset."
+    provenance: VERIFIED_FACT
+    domain: waveform_contract
+    concepts: [sample_rate, waveform_contract]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Robust Speech Recognition via Large-Scale Weak Supervision", authors: "Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, Ilya Sutskever", year: "2022", url: "https://arxiv.org/abs/2212.04356", section: "Section 2.2 Model", accessed_at: "2026-11-29" }
+    limitations: ["The paper does not state which resampler or downmix rule was used; the reference code delegates both to ffmpeg (CLM-002, CLM-030)."]
+    applicability: "Defining the waveform a Whisper-family model expects."
+    curriculum_usage: { lessons: ["1.3", "1.6"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-002
+    claim: "At the pinned commit, whisper/audio.py hard-codes SAMPLE_RATE = 16000, CHUNK_LENGTH = 30 and N_SAMPLES = 480000, and load_audio runs the ffmpeg CLI with '-f s16le -ac 1 -acodec pcm_s16le -ar <sr>' then returns np.frombuffer(out, np.int16).astype(np.float32) / 32768.0. Decoding therefore passes through 16-bit integers, and resampling and downmixing are delegated to ffmpeg."
+    provenance: VERIFIED_FACT
+    domain: waveform_contract
+    concepts: [sample_rate, quantization, channel_layout, waveform_contract]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "load_audio; SAMPLE_RATE; CHUNK_LENGTH; N_SAMPLES", verification_date: "2026-11-30" }
+    limitations: ["Static reading only; ffmpeg's default resampler, downmix matrix, and s16 dither behaviour are not specified in this file; they are read from libswresample in CLM-030."]
+    applicability: "Reference ingestion path for Whisper; any reimplementation must reproduce rate, channel count, and scale."
+    curriculum_usage: { lessons: ["1.2", "1.3", "1.4", "1.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-003
+    claim: "A real tone at frequency f sampled at rate f_s is indistinguishable from a tone at f_a = |f - round(f/f_s) f_s|, which lies in [0, f_s/2]. Content above the Nyquist frequency f_s/2 is therefore folded, not removed, unless a low-pass filter acts before sampling or decimation: 5 kHz at 8 kHz appears at 3 kHz, 30 kHz at 44.1 kHz at 14.1 kHz, 7 kHz at 8 kHz at 1 kHz, 12 kHz at 16 kHz at 4 kHz, and 9 kHz at 16 kHz at 7 kHz."
+    provenance: DERIVED
+    domain: sampling
+    concepts: [nyquist_frequency, aliasing, sample_rate]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Ideal instantaneous sampling of a real sinusoid.", "No anti-alias filter before sampling or rate reduction.", "Tie case f = (k+1/2) f_s is ignored."]
+    derivation: "Sampling at t = n/f_s gives cos(2 pi f n / f_s). Since cos is 2 pi periodic in its argument, f and f - k f_s give identical samples for every integer k; and cos is even, so f and -f do too. Choosing k = round(f/f_s) puts f - k f_s in [-f_s/2, f_s/2], and its absolute value is the folded frequency. Arithmetic checked in Python (Section 06 block)."
+    limitations: ["Real converters have finite anti-alias filters; aliasing is attenuated, not always eliminated, in the transition band."]
+    applicability: "Predicting where out-of-band energy lands after sampling or naive decimation."
+    curriculum_usage: { lessons: ["1.1"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-004
+    claim: "If samples recorded at rate f_true are interpreted at rate f_assumed, durations scale by f_true/f_assumed and every frequency by f_assumed/f_true: 44.1 kHz audio read as 16 kHz is 2.75625 times too long and a 200 Hz fundamental appears at 72.56 Hz. No exception is raised because the array is valid."
+    provenance: DERIVED
+    domain: sampling
+    concepts: [sample_rate, waveform_contract]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Samples are unchanged; only the declared rate differs."]
+    derivation: "Duration = N / f_assumed with N = f_true x T, so the duration is T x f_true / f_assumed. A tone with period P_true samples is reinterpreted with the same sample period, so its frequency becomes f x f_assumed / f_true. 44100/16000 = 2.75625; 200 x 16000/44100 = 72.562."
+    limitations: ["Some loaders resample silently; others do not. The loader contract decides which failure occurs."]
+    applicability: "Detecting a wrong declared rate from duration against container metadata."
+    curriculum_usage: { lessons: ["1.1"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-005
+    claim: "For an N-bit uniform quantizer over [-1, 1) with step q = 2^(1-N) and error modelled as uniform on [-q/2, q/2], the noise power is q^2/12 and a full-scale sine gives SQNR = 10 log10(1.5) + 20 N log10(2) = 1.76 + 6.02 N dB: 98.09 dB at 16 bits, 146.26 dB at 24 bits, 49.93 dB at 8 bits. One 16-bit LSB is 2^-15 of full scale, -90.31 dBFS, and the undithered 16-bit noise floor is -101.10 dBFS RMS."
+    provenance: DERIVED
+    domain: quantization
+    concepts: [quantization, sqnr]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Quantization error is uniform, zero mean, and independent of the signal (valid for busy signals well above 1 LSB; fails for low-level or periodic signals, which is why dither exists).", "Full scale is 1.0 and the sine has amplitude 1.0."]
+    derivation: "Variance of U(-q/2, q/2) is q^2/12. Sine power is A^2/2 = 1/2. SQNR = (1/2)/(q^2/12) = 6/q^2 = 6/(4 x 2^-2N) = 1.5 x 2^2N. In dB: 10 log10 1.5 + 20 N log10 2 = 1.761 + 6.0206 N. Noise RMS = q/sqrt(12) = 2^-15/sqrt(12) for N=16, i.e. -90.309 - 10.792 = -101.10 dBFS. Values checked in Python."
+    limitations: ["Speech RMS is far below full scale; effective SNR is lower by the crest factor and the recording level."]
+    applicability: "Choosing storage bit depth and reasoning about requantization noise."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-S01"] }
+  - id: CLM-006
+    claim: "Without dither, a signal whose amplitude stays below q/2 rounds to all zeros and periodic low-level signals produce signal-correlated (harmonic) error. Adding rectangular (RPDF, one uniform of width q) dither before rounding makes the mean error independent of the signal at a noise cost of q^2/12; triangular (TPDF, sum of two independent uniforms) dither also makes the error variance signal-independent at a cost of q^2/6, so total noise rises from q^2/12 to q^2/4, i.e. 4.77 dB."
+    provenance: DERIVED
+    domain: quantization
+    concepts: [dither, quantization]
+    confidence: medium
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Dither is independent of the signal and added before rounding.", "The independence of the first and second error moments for RPDF and TPDF dither is the standard non-subtractive dither result; it is stated here as a teaching derivation, not checked against a primary dither paper in this registry."]
+    derivation: "Sub-LSB case: if |x| < q/2 for all samples, round(x/q) = 0 for all samples, so the signal is erased. Noise power: variances of independent terms add. Undithered error var q^2/12; RPDF adds Var(U)=q^2/12; TPDF is U1+U2 with variance 2 x q^2/12 = q^2/6; total q^2/12 + q^2/6 = q^2/4, ratio 3, 10 log10 3 = 4.771 dB."
+    limitations: ["No primary dither-theory source was opened for this module; the moment-independence statement is medium confidence.", "Noise shaping is not covered."]
+    applicability: "Deciding whether requantization (float to int16, 24 to 16 bit) needs dither, and why toolkits add noise before log features."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-S01"] }
+  - id: CLM-007
+    claim: "Kaldi's FrameExtractionOptions default to dither 1.0, preemph_coeff 0.97, remove_dc_offset true, snip_edges true, and Dither() adds RandGauss x dither_value to every sample; Kaldi's WaveData::Read stores 16-bit samples as their integer values (no division by 32768). torchaudio.compliance.kaldi defaults to dither 0.0, adds randn x dither to the input at whatever scale it receives, and its docstring says to set energy_floor if dither is turned off."
+    provenance: VERIFIED_FACT
+    domain: quantization
+    concepts: [dither, quantization, toolkit_parity]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/feature-window.h", symbol: "FrameExtractionOptions::FrameExtractionOptions", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/feature-window.cc", symbol: "Dither", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/kaldi-asr/kaldi", commit: "e02e35f0254bb033fab73d1df99fc34123e31d56", file: "src/feat/wave-reader.cc", symbol: "WaveData::Read", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/compliance/kaldi.py", symbol: "spectrogram; fbank; _get_window", verification_date: "2026-11-30" }
+    limitations: ["Static reading; nothing executed. Defaults can change across versions."]
+    applicability: "Feature parity between Kaldi-trained models and Python reimplementations."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-S01"] }
+  - id: CLM-008
+    claim: "Because both Kaldi and torchaudio add dither in the units of the waveform they receive, dither 1.0 means Gaussian noise of 1 LSB RMS (-90.31 dBFS) on Kaldi's int16-scale samples but noise of RMS 1.0, i.e. 0 dBFS, on a float waveform in [-1, 1). The float-scale equivalent of Kaldi's default is 1/32768 = 3.05e-5."
+    provenance: DERIVED
+    domain: quantization
+    concepts: [dither, toolkit_parity]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Kaldi input is int16-scale per WaveData::Read (CLM-007).", "The torchaudio caller passes a float waveform normalized by 32768."]
+    derivation: "Noise RMS equals the dither constant in input units. On int16 scale, 1.0 is one LSB = 2^-15 of full scale, 20 log10(2^-15) = -90.31 dBFS. On float scale, 1.0 equals full scale (0 dBFS). Matching Kaldi therefore needs dither = 1/32768 on float input or rescaling the input by 32768."
+    limitations: ["Dither is random; exact feature equality also needs a fixed seed or dither 0 on both sides."]
+    applicability: "Choosing the dither constant when porting Kaldi recipes to float pipelines."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-S01"] }
+  - id: CLM-009
+    claim: "At the pinned commit, torchaudio.functional.resample defaults to lowpass_filter_width=6, rolloff=0.99 and resampling_method='sinc_interp_hann'. The kernel divides both rates by their gcd, sets base_freq = min(orig, new) x rolloff for both up- and down-sampling (the code comment says upsampling without it gives edge artifacts), and uses width = ceil(lowpass_filter_width x orig / base_freq). The repository README states that TorchAudio has transitioned into a maintenance phase."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [resampling, anti_alias_filter, toolkit_parity]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/functional/functional.py", symbol: "resample; _get_sinc_resample_kernel", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "README.md", symbol: "maintenance-phase NOTE", verification_date: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "TorchAudio: Building Blocks for Audio and Speech Processing", authors: "Yao-Yuan Yang et al.", year: "2021", url: "https://arxiv.org/abs/2110.15018", section: "Section 4 (SoX effects ported, I/O backends); metadata and section read via dossier", accessed_at: "2026-11-29" }
+    limitations: ["Defaults are library choices, not standards."]
+    applicability: "Reproducing a resampling step bit-for-bit across environments."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-010
+    claim: "For 44,100 to 16,000 Hz, gcd = 100 so the ratio is 441:160. With torchaudio defaults, base_freq = 160 x 0.99 = 158.4, width = ceil(6 x 441 / 158.4) = 17, each of the 160 phase filters spans 2 x 17 + 441 = 475 input taps, and the cutoff is 0.99 x 8000 = 7920 Hz. For 48,000 to 16,000 (3:1) width = 19 and taps = 41; for 22,050 to 16,000 (441:320) width = 9 and taps = 459."
+    provenance: DERIVED
+    domain: resampling
+    concepts: [resampling, anti_alias_filter]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["torchaudio defaults per CLM-009.", "The kernel index range arange(-width, width + orig) defines the per-phase tap count."]
+    derivation: "gcd(44100,16000)=100; 44100/100=441; 16000/100=160. base_freq=min(441,160) x 0.99 = 158.4; 6 x 441/158.4 = 16.70 -> 17; taps = 2 x 17 + 441 = 475. Cutoff in Hz = rolloff x min(f_in, f_out)/2 = 0.99 x 8000. 48k: gcd 16000 -> 3:1, ceil(18/0.99)=19, 2 x 19 + 3 = 41. 22.05k: gcd 50 -> 441:320, ceil(2646/316.8)=9, 2 x 9 + 441 = 459. Checked in Python."
+    limitations: ["Tap count is the kernel tensor length; many taps are near zero for unbalanced ratios, as the code comment notes."]
+    applicability: "Predicting resampler cost and pass-band edge before running it."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-011
+    claim: "At the pinned commit, resampy.resample defaults to filter='kaiser_best'. The filters module docstring lists kaiser_best as beta 12.9846, roll 0.917347, 50 zeros, precision 13, attenuation -120.0, and kaiser_fast as beta 9.90322, roll 0.868212, 24 zeros, precision 9, attenuation -93.0; core.py scales the interpolation window by the sample ratio when downsampling."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [resampling, anti_alias_filter, toolkit_parity]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/bmcfee/resampy", commit: "67263d6fc03028d24b69e775a77d12265c7295d9", file: "resampy/filters.py", symbol: "module docstring; sinc_window; get_filter", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/bmcfee/resampy", commit: "67263d6fc03028d24b69e775a77d12265c7295d9", file: "resampy/core.py", symbol: "resample", verification_date: "2026-11-30" }
+    limitations: ["The precomputed filter tables (.npz) were not opened; parameters come from the docstring.", "librosa at the pinned commit defaults to soxr_hq, not resampy (CLM-030)."]
+    applicability: "Explaining why two 'correct' resamplers produce different arrays."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-012
+    claim: "Upsampling cannot create content above the source Nyquist frequency: 8 kHz telephony resampled to 16 kHz has an empty 4-8 kHz band. Resamplers with different roll-offs also differ in the transition band: for 44.1 to 16 kHz, torchaudio's pass-band edge is near 7920 Hz while resampy kaiser_best's is near 0.917347 x 8000 = 7339 Hz, so the 7.3-7.9 kHz region differs between them."
+    provenance: DERIVED
+    domain: resampling
+    concepts: [resampling, nyquist_frequency, bandwidth_mismatch]
+    confidence: medium
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Band-limited interpolation; source content is zero above its Nyquist.", "resampy's roll-off is applied relative to the lower of the two Nyquist frequencies, as the min(1, sample_ratio) scaling in core.py suggests."]
+    derivation: "Interpolation is a linear filter of the source samples; the output spectrum is the source spectrum times the filter response, so no frequency absent from the source appears except imaging residue suppressed by the filter. Edge estimates: 0.99 x 8000 = 7920; 0.917347 x 8000 = 7338.8."
+    limitations: ["The resampy edge is an estimate; measure the response in LAB A."]
+    applicability: "Explaining why narrowband audio stays out of distribution after resampling and why resampler choice changes features."
+    curriculum_usage: { lessons: ["1.3", "1.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-013
+    claim: "Imamura et al. (ICASSP 2026) report that networks trained at one sampling frequency degrade under resampling when the input rate is lower than the trained rate, hypothesize that the missing high-frequency components introduced by up-sampling cause this, and find that noisy-kernel and trainable-kernel resampling alleviate it in music source separation."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [bandwidth_mismatch, resampling]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Dissecting Performance Degradation in Audio Source Separation under Sampling Frequency Mismatch", authors: "Imamura et al.", year: "2026", url: "https://arxiv.org/abs/2601.14684", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; music separation, not ASR; author-reported."]
+    applicability: "Analogy for narrowband speech fed to wideband models."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-014
+    claim: "MSR-HuBERT (2026) states that speech SSL methods typically assume a single sampling rate and struggle with mixed-rate data, and replaces HuBERT's downsampling CNN with a multi-rate CNN that maps 16-48 kHz waveforms to a shared temporal resolution without resampling; the authors report gains over HuBERT on ASR and full-band reconstruction. TF-Restormer (ICML 2026) similarly argues that matched-rate restoration models apply redundant resampling and models decoupled input-output rates."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [sample_rate, bandwidth_mismatch]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "MSR-HuBERT: Self-supervised Pre-training for Adaptation to Multiple Sampling Rates", authors: "Huang et al.", year: "2026", url: "https://arxiv.org/abs/2603.23048", section: "Abstract only", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Query-Based Asymmetric Modeling with Decoupled Input-Output Rates for Speech Restoration", authors: "Shin et al.", year: "2025", url: "https://arxiv.org/abs/2509.21003", section: "Abstract only (arXiv comment: accepted to ICML 2026)", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; no numbers imported."]
+    applicability: "Frontier alternative to 'resample everything to 16 kHz'."
+    curriculum_usage: { lessons: ["1.3"], labs: [], assessments: [] }
+  - id: CLM-015
+    claim: "HighRateMOS (2025) states that speech-quality predictors trained on audio resampled to one rate can produce biased scores on higher-rate audio at test time, and adds a learnable sampling-rate embedding; the authors report first place on five of eight metrics in AudioMOS 2025 Track 3."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [sample_rate, bandwidth_mismatch]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "HighRateMOS: Sampling-Rate Aware Modeling for Speech Quality Assessment", authors: "Ren et al.", year: "2025", url: "https://arxiv.org/abs/2506.21951", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level; venue not verified; challenge ranking is author-reported."]
+    applicability: "Data-filter thresholds based on learned quality scores inherit the scorer's rate contract."
+    curriculum_usage: { lessons: ["1.3", "1.6"], labs: [], assessments: [] }
+  - id: CLM-016
+    claim: "Raw PCM data rate is R = f_s x b x c: 256,000 bit/s for 16 kHz 16-bit mono and 1,411,200 bit/s for 44.1 kHz 16-bit stereo (5.5125x). One hour of 16 kHz int16 mono is 115.2 MB, 30 s is 960,000 bytes, and 10,000 h is 1,152 GB. Interleaved stereo read as mono doubles the sample count, so at the same declared rate duration doubles and pitch halves; an average downmix of antiphase channels (L = -R) is silence."
+    provenance: DERIVED
+    domain: formats
+    concepts: [data_rate, channel_layout, sample_format]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Uncompressed PCM; headers ignored; MB = 10^6 bytes."]
+    derivation: "Bits per second = samples/s x bits/sample x channels. 16000 x 16 = 256000. 44100 x 16 x 2 = 1411200; ratio 5.5125. Bytes per hour = 3600 x 16000 x 2 = 115.2e6. Interleaving LRLR... gives 2N samples for N frames; read as mono at f_s the duration is 2N/f_s and each period spans twice as many samples. (L + R)/2 = 0 when R = -L."
+    limitations: ["Compressed formats break the proportionality; see CLM-018."]
+    applicability: "Storage, bandwidth, and channel-layout checks at ingestion."
+    curriculum_usage: { lessons: ["1.4"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-017
+    claim: "Public speech corpora fix the waveform contract differently: Common Voice releases mono 16-bit MPEG-3 at 48 kHz, chosen for web collection; MLS downsamples all audio from 48 kHz to 16 kHz; Libri-Light converts downloads to 16 kHz FLAC before filtering."
+    provenance: VERIFIED_FACT
+    domain: formats
+    concepts: [sample_format, lossy_codec, sample_rate]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Common Voice: A Massively-Multilingual Speech Corpus", authors: "Rosana Ardila et al.", year: "2019", url: "https://arxiv.org/abs/1912.06670", section: "Corpus description (release format paragraph)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "MLS: A Large-Scale Multilingual Dataset for Speech Research", authors: "Vineel Pratap et al.", year: "2020", url: "https://arxiv.org/abs/2012.03411", section: "Section 3.1", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Libri-Light: A Benchmark for ASR with Limited or No Supervision", authors: "Jacob Kahn et al.", year: "2019", url: "https://arxiv.org/abs/1912.07875", section: "Dataset construction paragraph", accessed_at: "2026-11-30" }
+    limitations: ["Release formats can change between corpus versions."]
+    applicability: "Declaring the source contract before mixing corpora."
+    curriculum_usage: { lessons: ["1.4", "1.6"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-018
+    claim: "GigaSpeech converts audio to 16 kHz single-channel 16-bit before Opus compression and reports (Table 3, M subset, WER %) an Opus-trained model at 19.0/18.7 (DEV Opus/Wav) and 18.5/18.3 (TEST Opus/Wav), and a Wav-trained model at 18.8/18.5 and 18.3/18.2."
+    provenance: VERIFIED_FACT
+    domain: formats
+    concepts: [lossy_codec, sample_format]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "GigaSpeech: An Evolving, Multi-domain ASR Corpus with 10,000 Hours of Transcribed Audio", authors: "Guoguo Chen et al.", year: "2021", url: "https://arxiv.org/abs/2106.06909", section: "Section 2.4 Audio Format", table: "Table 3", accessed_at: "2026-11-30" }
+    numeric_metadata: { numeric_type: measured_behavior, workload: "GigaSpeech M subset, DEV and TEST", model: "authors' ASR baseline", metric_definition: "WER %", measurement_method: "author-reported" }
+    limitations: ["One codec, bitrate, and model; no confidence intervals reported in the table."]
+    applicability: "Estimating the order of magnitude of lossy-storage cost before measuring your own."
+    curriculum_usage: { lessons: ["1.4"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-019
+    claim: "The People's Speech reports source audio at many sampling rates inside one corpus (Figure 4, hours): 48 kHz 17,733; 44.1 kHz 23,503; 24 kHz 1,084; 22.05 kHz 8,459; 16 kHz 988; 12 kHz 0.5; 11.025 kHz 40; 8 kHz 182."
+    provenance: VERIFIED_FACT
+    domain: data_pipeline
+    concepts: [sample_rate, audio_data_pipeline]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "The People's Speech: A Large-Scale Diverse English Speech Recognition Dataset for Commercial Usage", authors: "Daniel Galvez et al.", year: "2021", url: "https://arxiv.org/abs/2111.09344", figure: "Figure 4", accessed_at: "2026-11-30" }
+    limitations: ["Rates describe source files; they do not say how much true bandwidth each file carries."]
+    applicability: "Planning per-source resampling and bandwidth checks."
+    curriculum_usage: { lessons: ["1.6"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-020
+    claim: "ITU-R BS.1770-5 (11/2023) defines gated loudness with gating blocks of T_g = 400 ms, 75% overlap, channel weights 1.0 for L/R/C and 1.41 (~+1.5 dB) for the surround channels, the constant -0.691 in the loudness equation which 'cancels out the K-weighting gain for 997 Hz', an absolute threshold of -70 LKFS, and a relative threshold computed from the absolutely gated loudness minus 10. pyloudnorm and torchaudio implement the same constants."
+    provenance: VERIFIED_FACT
+    domain: loudness
+    concepts: [loudness_lufs, gating]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT"
+    evidence:
+      - { source_type: specification, tier: 1, title: "Recommendation ITU-R BS.1770-5: Algorithms to measure audio programme loudness and true-peak audio level", authors: "ITU-R", year: "2023", url: "https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf", section: "Annex 1, equations (2)-(7), Table 3 and Note 1", accessed_at: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/csteinmetz1/pyloudnorm", commit: "b8d67bfd3ce5deef872f688fcfa491a0ca69fddd", file: "pyloudnorm/meter.py", symbol: "Meter.integrated_loudness", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/functional/functional.py", symbol: "loudness", verification_date: "2026-11-30" }
+    limitations: ["The spec PDF was read through stdlib text extraction; equations were reconstructed from extracted glyphs and the minus signs on -70 and -0.691 were confirmed against the code, not the rendered page.", "K-filter coefficients in the spec are given for 48 kHz; implementations at other rates design their own filters."]
+    applicability: "Measuring programme loudness consistently across tools."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
+  - id: CLM-021
+    claim: "EBU R128 V5 (November 2023) says Programme Loudness shall be normalised to a Target Level of -23.0 LUFS, permits a tolerance of +-1.0 LU where the target is not achievable practically (for example live programmes), requires measurement with a BS.1770 meter including its level gating, and sets a maximum True Peak Level of -1 dBTP in production; its revision table records a tolerance change to +-0.5 LU (except live) in V3, June 2014."
+    provenance: VERIFIED_FACT
+    domain: loudness
+    concepts: [loudness_lufs, true_peak]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (broadcast)"
+    evidence:
+      - { source_type: specification, tier: 1, title: "EBU R 128: Loudness normalisation and permitted maximum level of audio signals", authors: "EBU", year: "2023", version: "V5, November 2023", url: "https://tech.ebu.ch/docs/r/r128.pdf", section: "Recommends h), i), k), m); revision history", accessed_at: "2026-12-01" }
+      - { source_type: specification, tier: 1, title: "EBU R 128 publication page", authors: "EBU", year: "2023", url: "https://tech.ebu.ch/publications/r128", section: "Summary ('average programme loudness of -23 LUFS'; V5.0, 21 Nov 2023)", accessed_at: "2026-12-01" }
+    limitations: ["Stdlib PDF text extraction drops minus glyphs; -23 LUFS is confirmed by the EBU publication page, while -1 dBTP rests on the PDF text plus the dBTP convention (the rendered glyph was not seen).", "V5 also allows +-0.2 LU in QC/workflow implementations and a deliberately lower target; neither is used in this module's arithmetic.", "R128 is a broadcast recommendation, not a speech-ML standard."]
+    applicability: "Choosing a loudness target with a documented origin rather than folklore."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
+  - id: CLM-022
+    claim: "pyloudnorm's Meter defaults to block_size 0.400 and overlap 0.75, approximates K-weighting with a 4 dB high shelf at 1500 Hz (Q 1/sqrt(2)) and a 38 Hz high pass (Q 0.5), uses >= for the first absolute gate; util.valid_audio raises unless the input is floating point, has at most five channels, and is at least one block long; normalize.peak and normalize.loudness warn 'Possible clipped samples in output.' torchaudio.functional.loudness uses the same biquad parameters and raises for more than five channels."
+    provenance: VERIFIED_FACT
+    domain: loudness
+    concepts: [loudness_lufs, gating, toolkit_parity]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/csteinmetz1/pyloudnorm", commit: "b8d67bfd3ce5deef872f688fcfa491a0ca69fddd", file: "pyloudnorm/meter.py", symbol: "Meter.__init__; Meter.filter_class", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/csteinmetz1/pyloudnorm", commit: "b8d67bfd3ce5deef872f688fcfa491a0ca69fddd", file: "pyloudnorm/util.py", symbol: "valid_audio", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/csteinmetz1/pyloudnorm", commit: "b8d67bfd3ce5deef872f688fcfa491a0ca69fddd", file: "pyloudnorm/normalize.py", symbol: "peak; loudness", verification_date: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/pytorch/audio", commit: "efaadd2ab0a31d871c9bb6b05262e302d07d4fe8", file: "src/torchaudio/functional/functional.py", symbol: "loudness", verification_date: "2026-11-30" }
+    limitations: ["Whether the biquad approximation matches the spec's 48 kHz coefficients within a stated tolerance was not measured."]
+    applicability: "Library behaviour on short clips, int16 arrays, and gain that clips."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
+  - id: CLM-023
+    claim: "Loudness arithmetic under BS.1770 gating: a full-scale 997 Hz sine has mean square 0.5, so 10 log10(0.5) = -3.01 and, with -0.691 cancelling the K-filter gain, reads -3.01 LKFS on one front channel. At 16 kHz a 400 ms block is 6,400 samples with a 1,600-sample hop; a 10 s clip has 97 blocks. For 30 blocks at -20, 20 at -35 and 47 at -80 LUFS, the absolute gate keeps 50 blocks, the relative gate is -32.13, the -35 blocks are dropped, and the integrated loudness is -20.00 LUFS, against -25.01 for an ungated energy mean. Moving -20 to -23 LUFS is -3 dB (x0.7079); +8.4 dB is x2.630 and pushes a -6 dBFS peak to +2.4 dBFS."
+    provenance: DERIVED
+    domain: loudness
+    concepts: [loudness_lufs, gating, clipping]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Block loudness values are given (the K-filter is not simulated).", "Block overlap is ignored in the gating example; each listed block counts once.", "The K-filter gain at 997 Hz equals +0.691 dB, per BS.1770 Note 1 (CLM-020)."]
+    derivation: "Mean of sin^2 is 1/2. Block counts: 0.4 x 16000 = 6400, 0.1 x 16000 = 1600, (10 - 0.4)/0.1 + 1 = 97. Gated loudness = 10 log10(mean of 10^(l_j/10)) over kept blocks (the -0.691 offsets cancel). Kept energy (30 x 10^-2 + 20 x 10^-3.5)/50 -> -22.128; minus 10 -> -32.128; -35 < -32.128 so only the -20 blocks remain -> -20.00. Ungated: (0.306325 + 47 x 10^-8)/97 -> -25.006. 10^(-3/20) = 0.7079; 10^(8.4/20) = 2.6303; -6 + 8.4 = 2.4. Checked in Python."
+    limitations: ["Synthetic block values; real meters filter, overlap, and average per channel."]
+    applicability: "Hand-checking a loudness meter and a normalization gain before trusting a library."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
+  - id: CLM-024
+    claim: "Emilia-Pipe standardizes audio to WAV, mono, 24 kHz, 16-bit, adjusts toward -20 dBFS with the gain clamped to [-3, +3] dB, then divides each sample by the maximum amplitude (paper Section 2.1; Amphion preprocessors/Emilia/main.py standardization with config SAMPLE_RATE 24000). It later keeps segments of 3-30 s with DNSMOS P.835 OVRL above 3.0 and language confidence of at least 80%; on a ~600 h sample, Table 2 reports 598.87 h raw, 340.54 h (56.86%) processed without filtering, and 176.22 h (29.43%) after filtering."
+    provenance: VERIFIED_FACT
+    domain: data_pipeline
+    concepts: [audio_data_pipeline, peak_normalization, loudness_lufs]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Emilia: An Extensive, Multilingual, and Diverse Speech Dataset for Large-Scale Speech Generation", authors: "Haorui He et al.", year: "2024", url: "https://arxiv.org/abs/2407.05361", section: "Sections 2.1 and 2.6", table: "Table 2", accessed_at: "2026-11-30" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/open-mmlab/Amphion", commit: "26f6883110181f1dbfe95c70a7c7dbaf4de5f42a", file: "preprocessors/Emilia/main.py", symbol: "standardization", verification_date: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Overview of the Amphion Toolkit (v0.2)", authors: "Li et al.", year: "2025", url: "https://arxiv.org/abs/2501.15442", section: "Abstract only (Emilia-Pipe released as a data preparation pipeline)", accessed_at: "2026-11-30" }
+    limitations: ["Yield is for one sampled subset; filter thresholds are pipeline choices."]
+    applicability: "Reference design for a TTS-oriented in-the-wild data pipeline."
+    curriculum_usage: { lessons: ["1.5", "1.6"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-025
+    claim: "In Emilia's standardization, the clamped dBFS gain has no effect on the returned waveform apart from integer saturation and rounding, because multiplying x by any g > 0 and then dividing by max|g x| returns x / max|x|. The output is peak-normalized to 1.0, so neither the -20 dBFS target nor a loudness target is preserved; a clip at -32 dBFS and one at -12 dBFS with the same shape leave identical."
+    provenance: DERIVED
+    domain: loudness
+    concepts: [peak_normalization, loudness_lufs]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["apply_gain is a pure multiplication by g = 10^(gain/20) except where 16-bit samples saturate.", "max|x| > 0 (a silent clip would divide by zero)."]
+    derivation: "(g x) / max|g x| = g x / (g max|x|) = x / max|x| for g > 0. So the output depends only on the waveform shape. Clamp example: wanted +12 dB at -32 dBFS is clamped to +3 dB (x1.4125), giving -29 dBFS, but the final division sets the peak to 0 dBFS either way."
+    limitations: ["Behaviour under saturation (gain +3 dB on a clip already near full scale) changes the shape and is not a no-op."]
+    applicability: "Auditing any pipeline that chains a level target with a peak division."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-S01"] }
+  - id: CLM-026
+    claim: "Recent data-pipeline work treats processing as the dominant variable: Granary (Interspeech 2025) uses segmentation, two-pass inference, hallucination filtering and punctuation restoration and reports similar performance with approximately 50% less data; Di Bernardo et al. (2025) compare 24 denoising x quality-filtering configurations for an in-the-wild TTS corpus with PESQ, SI-SDR, SNR, T30, C50, F0-STD and MCD and report trade-offs between dataset size, signal quality and voice preservation."
+    provenance: VERIFIED_FACT
+    domain: data_pipeline
+    concepts: [audio_data_pipeline]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Granary: Speech Recognition and Translation Dataset in 25 European Languages", authors: "Koluguri et al.", year: "2025", url: "https://arxiv.org/abs/2505.13404", section: "Abstract only (arXiv comment: accepted at Interspeech 2025)", accessed_at: "2026-11-30" }
+      - { source_type: paper, tier: 1, title: "Evaluation of preprocessing pipelines in the creation of in-the-wild TTS datasets", authors: "Di Bernardo et al.", year: "2025", url: "https://arxiv.org/abs/2510.03111", section: "Abstract only", accessed_at: "2026-11-30" }
+    limitations: ["Abstract-level reading; author-reported; no numbers beyond the abstracts imported."]
+    applicability: "Justifying pipeline ablations instead of raw-hours scaling."
+    curriculum_usage: { lessons: ["1.6"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-027
+    claim: "Hypothesis: for a fixed 16 kHz ASR model, WER on 8 kHz telephony upsampled to 16 kHz is higher than on the same utterances captured at 16 kHz, and low-passing the native 16 kHz audio at 4 kHz reproduces most of that gap."
+    provenance: HYPOTHESIS
+    domain: resampling
+    concepts: [bandwidth_mismatch, resampling]
+    confidence: medium
+    currentness_status: "HYPOTHESIS"
+    hypothesis:
+      prediction: "WER(upsampled 8k) > WER(native 16k), and WER(native 16k low-passed at 4 kHz) is within the paired confidence interval of WER(upsampled 8k)."
+      measurement_target: "Paired per-utterance WER with bootstrap intervals on >= 200 utterances that exist in both captures (or a synthetic 8 kHz copy made with a declared resampler)."
+      falsifying_observation: "No WER gap, or a gap that low-passing does not reproduce (pointing to codec or channel effects instead of bandwidth)."
+    limitations: ["Synthetic narrowband copies miss real telephony codecs and channel noise."]
+    applicability: "LAB D bandwidth arm and Incident 01.1."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-D"], assessments: ["Mastery-S01"] }
+  - id: CLM-028
+    claim: "Hypothesis: within +-6 dB of the training level, gain changes alter ASR WER far less than clipping does; clipping 1% of samples raises WER more than a 6 dB gain change without clipping."
+    provenance: HYPOTHESIS
+    domain: loudness
+    concepts: [clipping, loudness_lufs]
+    confidence: low
+    currentness_status: "HYPOTHESIS"
+    hypothesis:
+      prediction: "|delta WER| for gains in [-6, +6] dB without clipping is smaller than delta WER at a gain that clips 1% of samples."
+      measurement_target: "Paired WER over a fixed set at gains -12..+12 dB in 3 dB steps, logging clipped-sample fraction and integrated LUFS per condition."
+      falsifying_observation: "Gain-only conditions move WER as much as or more than the clipping condition."
+    limitations: ["Model-specific; log-mel frontends with relative clamps respond differently to gain."]
+    applicability: "Deciding whether loudness normalization or clipping guards matter more for an ASR pipeline."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-029
+    claim: "Hypothesis: computing Kaldi-style fbank features with dither 0 instead of the recipe's dither changes features mainly in near-silent frames, where log energy otherwise collapses to the floor, and a Kaldi-trained model shows its largest per-frame posterior changes there."
+    provenance: HYPOTHESIS
+    domain: quantization
+    concepts: [dither, toolkit_parity]
+    confidence: medium
+    currentness_status: "HYPOTHESIS"
+    hypothesis:
+      prediction: "Per-frame feature difference (dither on vs off, fixed seed) is concentrated in frames whose RMS is below -60 dBFS."
+      measurement_target: "Feature L2 difference binned by frame RMS on clips with digital silence and low-level noise."
+      falsifying_observation: "Differences are uniform across RMS bins, or silent frames differ no more than speech frames."
+    limitations: ["Depends on energy_floor and digital-silence prevalence in the data."]
+    applicability: "LAB B parity arm."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: [] }
+  - id: CLM-030
+    claim: "At FFmpeg commit f45a79f, libswresample defaults to the swr engine with a Kaiser-windowed sinc filter (kaiser_beta 9, filter_size 32, phase_shift 10, linear_interp and exact_rational on); option cutoff 0 becomes 0.97 in resample_init, with factor = min(out x cutoff / in, 1) and filter_length = ceil(filter_size / factor). dither_method defaults to 0 (none) and swresample.c dithers only when a method is set. For stereo to mono, swr_build_matrix2 assigns sqrt(1/2) to each of L and R, and auto_matrix divides the matrix by its largest row sum when that exceeds maxval, which is 1.0 for s16 output. Whisper's load_audio passes '-ac 1 -ar 16000 -f s16le' with no -af, resampler, or dither option. At librosa commit 9557810, librosa.load and librosa.resample default to res_type='soxr_hq'."
+    provenance: VERIFIED_FACT
+    domain: resampling
+    concepts: [resampling, channel_layout, dither, toolkit_parity]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/options.c", symbol: "options[] (engine, filter_type, kaiser_beta, filter_size, phase_shift, cutoff, dither_method, rematrix_maxval, clev, slev, lfe_mix_level)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/resample.c", symbol: "resample_init (double cutoff = cutoff0? cutoff0 : 0.97)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/rematrix.c", symbol: "swr_build_matrix2; auto_matrix", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/FFmpeg/FFmpeg", commit: "f45a79f62997ee2ee23611a121ec67325e8a7395", file: "libswresample/swresample.c", symbol: "swr_convert_internal (if(s->dither.method))", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/openai/whisper", commit: "86098128c0b4f24f0e2aa2994de830614b474227", file: "whisper/audio.py", symbol: "load_audio (cmd list)", verification_date: "2026-12-01" }
+      - { source_type: source_code, tier: 1, repository: "https://github.com/librosa/librosa", commit: "955781026f49db10587292bc213653e919c97f63", file: "librosa/core/audio.py", symbol: "load; resample (res_type default)", verification_date: "2026-12-01" }
+    limitations: ["Static reading; ffmpeg was not run.", "These are libswresample library defaults; the ffmpeg CLI inserts the resampler through its filter graph (fftools, libavfilter), which was not read.", "Whether float-to-s16 conversion rounds or truncates was not checked; soxr_hq filter parameters were not read."]
+    applicability: "Reproducing Whisper's ingestion path outside ffmpeg, and naming the resampler behind 'librosa' or 'ffmpeg' in a manifest."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }
+  - id: CLM-031
+    claim: "Derived from the CLM-030 code, not from running ffmpeg: Whisper's '-ac 1' on stereo input with s16 output gives coefficients sqrt(1/2)/1.414 = 0.5 each, i.e. mono = (L + R)/2, which cannot clip and puts a speaker present on only one channel at -6.02 dB. swr filter lengths for conversion to 16 kHz are ceil(32/factor) with factor = 16000 x 0.97 / f_in: 91 taps from 44.1 kHz (factor 0.3519), 99 from 48 kHz (0.3233), 46 from 22.05 kHz (0.7039); the pass-band edge is near 0.97 x 8000 = 7760 Hz, between torchaudio's 7920 Hz and resampy kaiser_best's 7339 Hz. Kaiser's design rule beta = 0.1102 (A - 8.7) maps beta 9 to roughly 90 dB of stop-band attenuation."
+    provenance: DERIVED
+    domain: resampling
+    concepts: [resampling, channel_layout, anti_alias_filter]
+    confidence: medium
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["The rematrix runs in an swr instance whose output format is s16 (maxval 1.0); for float or int32 output maxval is INT_MAX and the 0.7071 coefficients stay.", "Defaults in CLM-030 are not overridden by the ffmpeg CLI filter graph.", "The edge is cutoff x the lower Nyquist frequency, as factor = out x cutoff / in implies for downsampling.", "Kaiser's empirical rule describes the window, not the exact filter response."]
+    derivation: "Row abs-sum 2 x 0.70711 = 1.41421 > 1.0, so divide by 1.41421 -> 0.5 each; 20 log10 0.5 = -6.02. factor = 16000 x 0.97 / 44100 = 0.35193 -> 32 / 0.35193 = 90.93 -> 91; / 48000 = 0.32333 -> 98.97 -> 99; / 22050 = 0.70385 -> 45.46 -> 46. Edge 0.97 x 8000 = 7760. A = 9 / 0.1102 + 8.7 = 90.4. Checked in Python (Section 06 block)."
+    limitations: ["Not measured; LAB A measures the edge and the -6.02 dB single-channel level."]
+    applicability: "Predicting what Whisper's ingestion does to stereo calls and the top of the speech band."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-A"], assessments: ["Mastery-S01"] }

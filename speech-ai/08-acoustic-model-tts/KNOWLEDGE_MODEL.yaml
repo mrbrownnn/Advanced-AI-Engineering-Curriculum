@@ -1,0 +1,206 @@
+module: "08-acoustic-model-tts"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "text_normalization"
+  - "g2p"
+  - "phonemizer_contract"
+  - "blank_interspersing"
+  - "frame_budget"
+  - "location_sensitive_attention"
+  - "stop_token"
+  - "decoder_cap"
+  - "duration_prediction"
+  - "length_regulator"
+  - "variance_adaptor"
+  - "monotonic_alignment_search"
+  - "stochastic_duration"
+  - "vits"
+  - "conditional_flow_matching"
+  - "euler_sampler"
+  - "nfe"
+  - "classifier_free_guidance"
+  - "sway_sampling"
+  - "filler_token_infilling"
+  - "total_length_rule"
+  - "flow_distillation"
+
+prerequisite_concepts:
+  - "sample_rate_and_hop"
+  - "log_mel_features"
+  - "softmax_attention"
+  - "dynamic_programming"
+  - "gaussian_log_likelihood"
+  - "ode_integration"
+  - "real_time_factor"
+  - "vocoder_contract"
+
+first_occurrence_concepts:
+  - "phonemizer_contract"
+  - "blank_interspersing"
+  - "location_sensitive_attention"
+  - "stop_token"
+  - "decoder_cap"
+  - "length_regulator"
+  - "variance_adaptor"
+  - "monotonic_alignment_search"
+  - "stochastic_duration"
+  - "conditional_flow_matching"
+  - "nfe"
+  - "classifier_free_guidance"
+  - "sway_sampling"
+  - "filler_token_infilling"
+  - "total_length_rule"
+  - "flow_distillation"
+
+concept_dependencies:
+  - { concept: "g2p", depends_on: ["text_normalization"] }
+  - { concept: "phonemizer_contract", depends_on: ["g2p"] }
+  - { concept: "blank_interspersing", depends_on: ["phonemizer_contract"] }
+  - { concept: "frame_budget", depends_on: ["sample_rate_and_hop"] }
+  - { concept: "location_sensitive_attention", depends_on: ["softmax_attention"] }
+  - { concept: "stop_token", depends_on: ["location_sensitive_attention"] }
+  - { concept: "decoder_cap", depends_on: ["stop_token", "frame_budget"] }
+  - { concept: "length_regulator", depends_on: ["duration_prediction", "frame_budget"] }
+  - { concept: "variance_adaptor", depends_on: ["length_regulator", "log_mel_features"] }
+  - { concept: "monotonic_alignment_search", depends_on: ["dynamic_programming", "gaussian_log_likelihood"] }
+  - { concept: "duration_prediction", depends_on: ["frame_budget"] }
+  - { concept: "stochastic_duration", depends_on: ["duration_prediction", "monotonic_alignment_search"] }
+  - { concept: "vits", depends_on: ["monotonic_alignment_search", "stochastic_duration", "vocoder_contract"] }
+  - { concept: "conditional_flow_matching", depends_on: ["ode_integration"] }
+  - { concept: "euler_sampler", depends_on: ["conditional_flow_matching"] }
+  - { concept: "nfe", depends_on: ["euler_sampler", "real_time_factor"] }
+  - { concept: "classifier_free_guidance", depends_on: ["conditional_flow_matching"] }
+  - { concept: "sway_sampling", depends_on: ["euler_sampler"] }
+  - { concept: "filler_token_infilling", depends_on: ["conditional_flow_matching", "frame_budget"] }
+  - { concept: "total_length_rule", depends_on: ["filler_token_infilling"] }
+  - { concept: "flow_distillation", depends_on: ["nfe", "classifier_free_guidance"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "The text front-end deterministically maps raw text to symbol IDs (normalization, G2P via an eSpeak-backed phonemizer, punctuation and stress policy, optional blank interspersing); its output must match the checkpoint's training symbol inventory."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-023", "CLM-024"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "An attention AR decoder (Tacotron 2) emits one frame per step using location-sensitive attention over encoder states and stops at the first positive gate logit, or at a hard cap of max_decoder_steps."
+    evidence_ids: ["CLM-001", "CLM-002"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "An explicit-duration model (FastSpeech 2) predicts per-phoneme durations trained on aligner targets and expands hidden states with a length regulator; pitch and energy predictors address the one-to-many problem."
+    evidence_ids: ["CLM-004", "CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Monotonic alignment search finds the maximum-likelihood hard monotonic non-skipping alignment during training; its durations train the predictor used at inference (Glow-TTS, VITS, Matcha-TTS)."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "VITS couples a conditional VAE, a flow prior, a stochastic duration predictor and a HiFi-GAN-style decoder trained adversarially on short windows; training sums loss_gen + loss_fm + loss_mel (x c_mel 45) + loss_dur + loss_kl (x c_kl 1.0) in one generator objective, with the default stochastic duration predictor trained by negative log-likelihood of the MAS durations; inference knobs control length (length_scale, noise_scale_w) and latent variation (noise_scale)."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-030"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Flow-matching acoustic decoders regress the velocity of a straight noise-to-mel path and sample with a fixed-step ODE solver; length and alignment are fixed beforehand by durations (Matcha) or a total-length rule (F5-TTS)."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-013", "CLM-014", "CLM-018"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-07"
+    description: "F5-TTS infills masked mel frames from filler-padded characters and a prompt, with classifier-free guidance computed as a doubled-batch call per step, a sway-warped or EPSS time grid, and a byte-ratio total-length rule outside the network."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-016", "CLM-019"]
+    derived_from: ["MECH-06"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Frame budget N = ceil(D f_s / h), frame rate f_s/h, encoder length 2L+1 with blanks, mean frames per symbol N/L; Tacotron 2 repository cap 1000 x 256 / 22050 = 11.61 s versus paper framing at 80 frames/s."
+    evidence_ids: ["CLM-003", "CLM-009"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "MATH-02"
+    description: "Location-sensitive attention energy e = v^T tanh(W q + V h + U f) with f a convolution over previous and cumulative weights; stop rule N = min{i : gate logit > 0} capped at N_max."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "FastSpeech 2 inference durations n_k = int(max(0, round(exp(l_k) - 1) * c)); rounding before scaling plus truncation shrinks control and drops zero-duration phonemes (34 vs requested 36 frames in the module example)."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "MAS recurrence Q[i,j] = max(Q[i-1,j-1], Q[i,j-1]) + log N(z_j; mu_i, sigma_i) with backtracking; VITS n_k = ceil(exp(l_k) s) versus Matcha ceil(exp(l_k)) s, whose fractional values generate_path discretizes cumulatively (symbol k gets ceil(c_k) - ceil(c_{k-1}) frames for cumulative sum c) before the truncated total y_lengths masks the tail; hop = product of upsampling rates; 8192-sample windows are 32 frames."
+    evidence_ids: ["CLM-007", "CLM-009", "CLM-010", "CLM-012"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "MATH-05"
+    description: "Conditional OT flow-matching path x_t = (1 - (1 - sigma_min) t) x_0 + t x_1, velocity x_1 - (1 - sigma_min) x_0, MSE regression, Euler sampling with N calls; one step from the noise mean averages modes."
+    evidence_ids: ["CLM-011", "CLM-012", "CLM-017"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-06"
+    description: "Guided velocity v = v_c + w (v_c - v_u); NFE = steps x predictions per step; sway warp t' = t + s (cos(pi t/2) - 1 + t), equal to 1 - cos(pi t/2) at s = -1; F5 total frames = F_r + int(F_r / B_r x B_g / rho) in UTF-8 bytes with rho = 0.3 x speed under 10 bytes."
+    evidence_ids: ["CLM-015", "CLM-016", "CLM-017"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "NVIDIA tacotron2 at 185cd24: hparams (22050/256, cap 1000, gate 0.5), Decoder.inference gate break and cap warning, Prenet dropout active at inference."
+    evidence_ids: ["CLM-002"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-02"
+    description: "ming024 FastSpeech2 at d4e79eb: VarianceAdaptor duration rounding and control, LengthRegulator int() expansion, log(d+1) targets, phoneme-level energy using p_control."
+    evidence_ids: ["CLM-005"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "VITS at 2e561ba: SynthesizerTrn.infer length and noise knobs, maximum_path training, intersperse blanks, english_cleaners2 with convert_to_ascii and eSpeak; Matcha at bd4d90d: CFM Euler solver, compute_loss, ceil-then-scale durations."
+    evidence_ids: ["CLM-009", "CLM-012", "CLM-024"]
+    derived_from: ["MECH-01", "MECH-04", "MECH-05", "MECH-06"]
+  - id: "IMPL-04"
+    description: "F5-TTS at e37d184: CFM.sample defaults, doubled-batch CFG, EPSS table with linspace fallback, sway warp, duration floor, prompt-frame restoration; utils_infer defaults (NFE 32, CFG 2, sway -1, Euler) and byte-ratio length rule."
+    evidence_ids: ["CLM-015", "CLM-016"]
+    derived_from: ["MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Front-end errors (normalization, G2P, transliteration, eSpeak version drift, punctuation policy) are deterministic and cannot be repaired by the acoustic model."
+    evidence_ids: ["CLM-024", "CLM-027", "CLM-032"]
+    derived_from: ["MECH-01"]
+  - id: "FAIL-02"
+    description: "Attention AR decoders skip, repeat, or never stop; outputs are truncated at the cap (11.61 s in the pinned repository) or babble to it; inference dropout breaks reproducibility."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-026", "CLM-028"]
+    derived_from: ["MECH-02", "MATH-02"]
+  - id: "FAIL-03"
+    description: "Duration rounding drops phonemes and makes speed control nonlinear; a control flag may be silently ignored (phoneme-level energy)."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MECH-03", "MATH-03"]
+  - id: "FAIL-04"
+    description: "Few-step or guidance-heavy flow sampling flattens prosody or erodes speaker similarity while WER looks unchanged."
+    evidence_ids: ["CLM-013", "CLM-022", "CLM-025"]
+    derived_from: ["MECH-06", "MATH-05"]
+  - id: "FAIL-05"
+    description: "A total-length rule outside the network mis-sizes short replies (local_speed = speed x 0.3 under 10 bytes at the pin) and cross-script prompt/target pairs (byte ratios), and depends on a correct prompt transcript."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-028"]
+    derived_from: ["MECH-07", "MATH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Log normalized text, symbol counts, requested and produced frames, frames per symbol, length-rule inputs, cap hits and sampler settings per request; alarm on out-of-range frames per symbol."
+    evidence_ids: ["CLM-002", "CLM-016", "CLM-017"]
+    derived_from: ["FAIL-02", "FAIL-05"]
+  - id: "PROD-02"
+    description: "Choose steps, guidance and schedule from paired latency, round-trip WER and speaker similarity on stated hardware, accounting NFE x per-call cost including the CFG doubling."
+    evidence_ids: ["CLM-013", "CLM-015", "CLM-019", "CLM-022"]
+    derived_from: ["MATH-06", "FAIL-04"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Few-step flow TTS: training-free schedules (EPSS), distillation removing CFG (ZipVoice), MeanFlow-style 1-3 NFE (IntMeanFlow), and guidance placement at the first step (Lee et al. 2026)."
+    evidence_ids: ["CLM-019", "CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-07"]
+  - id: "RESEARCH-02"
+    description: "LLM-based text normalization (PolyNorm, EMNLP 2025 Industry) as an alternative to rule-based front-ends: author-reported GPT-4o WER 4.17-7.88% vs a 9.72-17.49% rule-based production baseline on eight languages, while GPT-4o-mini does not beat the baseline on Lithuanian; neural normalizer errors can convey completely the wrong message (Sproat and Jaitly)."
+    evidence_ids: ["CLM-023", "CLM-031", "CLM-032"]
+    derived_from: ["MECH-01"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Open the search-seen 2025-2026 papers (Shallow Flow Matching 2505.12226, F5R-TTS 2504.02407, DriftTTS, a user-generated-text G2P benchmark) before citing any of them; nothing in the module depends on them."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["RESEARCH-01", "RESEARCH-02"]
+
+candidate_capabilities:
+  - { capability: "Audit a TTS front-end against a checkpoint's symbol contract and separate deterministic from acoustic errors.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-03", "FAIL-01"] }
+  - { capability: "Predict and detect length failures of attention decoders from the stop rule and cap.", mapped_mechanisms: ["MECH-02", "MATH-02", "IMPL-01", "FAIL-02"] }
+  - { capability: "Compute exact frame counts and control behavior for duration and MAS-trained models from code.", mapped_mechanisms: ["MECH-03", "MECH-04", "MECH-05", "MATH-03", "MATH-04", "IMPL-02", "IMPL-03", "FAIL-03"] }
+  - { capability: "Derive flow-matching training and sampling, account NFE under guidance, and select few-step settings on WER and similarity.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-05", "MATH-06", "IMPL-04", "FAIL-04", "PROD-02", "RESEARCH-01"] }
+  - { capability: "Diagnose total-length-rule regressions and instrument length decisions in production.", mapped_mechanisms: ["IMPL-04", "FAIL-05", "PROD-01"] }

@@ -1,0 +1,180 @@
+module: "02-spectral-features"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "feature_contract"
+  - "framing"
+  - "window_function"
+  - "stft"
+  - "frequency_resolution"
+  - "center_padding"
+  - "snip_edges"
+  - "frame_count"
+  - "preemphasis"
+  - "dither"
+  - "mel_scale"
+  - "mel_filterbank"
+  - "filter_normalization"
+  - "log_mel"
+  - "log_compression"
+  - "dynamic_range_clamp"
+  - "feature_normalization"
+  - "pcen"
+  - "dct"
+  - "mfcc"
+  - "liftering"
+  - "feature_parity"
+  - "frame_rate_budget"
+  - "specaugment"
+  - "learnable_frontend"
+
+prerequisite_concepts:
+  - "sampling_rate"
+  - "sample_scaling"
+  - "fourier_transform"
+  - "logarithms"
+  - "attention_cost"
+  - "paired_comparison"
+
+first_occurrence_concepts:
+  - "feature_contract"
+  - "stft"
+  - "center_padding"
+  - "snip_edges"
+  - "frame_count"
+  - "mel_scale"
+  - "mel_filterbank"
+  - "filter_normalization"
+  - "log_mel"
+  - "dynamic_range_clamp"
+  - "pcen"
+  - "mfcc"
+  - "liftering"
+  - "feature_parity"
+  - "frame_rate_budget"
+  - "specaugment"
+
+concept_dependencies:
+  - { concept: "framing", depends_on: ["sampling_rate"] }
+  - { concept: "stft", depends_on: ["framing", "window_function", "fourier_transform"] }
+  - { concept: "frequency_resolution", depends_on: ["stft"] }
+  - { concept: "frame_count", depends_on: ["framing", "center_padding", "snip_edges"] }
+  - { concept: "preemphasis", depends_on: ["sampling_rate"] }
+  - { concept: "dither", depends_on: ["sample_scaling"] }
+  - { concept: "mel_filterbank", depends_on: ["mel_scale", "stft", "filter_normalization"] }
+  - { concept: "log_mel", depends_on: ["mel_filterbank", "log_compression"] }
+  - { concept: "dynamic_range_clamp", depends_on: ["log_compression", "logarithms"] }
+  - { concept: "feature_normalization", depends_on: ["log_mel"] }
+  - { concept: "pcen", depends_on: ["mel_filterbank"] }
+  - { concept: "mfcc", depends_on: ["log_mel", "dct", "liftering"] }
+  - { concept: "feature_parity", depends_on: ["feature_contract", "frame_count", "mel_filterbank", "dynamic_range_clamp", "paired_comparison"] }
+  - { concept: "frame_rate_budget", depends_on: ["frame_count", "attention_cost"] }
+  - { concept: "specaugment", depends_on: ["log_mel", "frame_rate_budget"] }
+  - { concept: "learnable_frontend", depends_on: ["log_mel", "specaugment"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Framing and STFT: windowed frames of n_fft samples every hop samples are transformed to an n_fft/2+1-bin power spectrum; window variant, pre-emphasis, and FFT size are contract fields."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-006", "CLM-008", "CLM-019"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Padding convention fixes the frame grid: center with reflect (torch, HF, torchaudio), center with zeros (librosa), or no padding (Kaldi snip_edges); counts and edge-frame values follow."
+    evidence_ids: ["CLM-003", "CLM-006", "CLM-007", "CLM-008"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "A mel filter bank maps power bins to n_mels channels with triangles whose edges are equally spaced on a declared mel scale (HTK, Kaldi 1127-ln, or Slaney) and whose heights follow a declared normalization."
+    evidence_ids: ["CLM-004", "CLM-011", "CLM-012", "CLM-013"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Log compression with absolute and relative floors and affine scaling (Whisper log10, clamp 1e-10, max-8, (x+4)/4) or PCEN (original fixed s 0.025, alpha 0.98, delta 2, r 0.5, eps 1e-6, matched by librosa defaults) produces model input; relative floors and MVN depend on statistics of the processed span."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-016", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "MFCCs apply an orthonormal DCT-II to log mel energies and keep n_mfcc coefficients, optionally liftered; log flavor, count, c0 policy, and DCT norm are contract fields."
+    evidence_ids: ["CLM-013", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Feature frames become encoder positions through a subsampling stem, and training-time augmentation (SpecAugment) acts in frame and channel units on the log-mel matrix."
+    evidence_ids: ["CLM-002", "CLM-020", "CLM-024", "CLM-026"]
+    derived_from: ["MECH-01", "MECH-04"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Resolution and rate: delta_f = fs/N, B = N/2+1, r = fs/h; 40 Hz, 201 bins, 100 frames/s for Whisper; 257 bins at 31.25 Hz for Kaldi's 512 FFT."
+    evidence_ids: ["CLM-010"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Frame count T_center = 1 + floor(L/h), T_snip = 1 + floor((L-N)/h); 731 versus 728 for 7.3 s; edge frames {0,1,729,730}; Kaldi grid offset 1.25 frames."
+    evidence_ids: ["CLM-006", "CLM-009"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Mel scales (2595 log10(1+f/700) = 1127 ln(1+f/700); Slaney piecewise with f_sp=200/3, logstep ln(6.4)/27) and filter-bank properties (centers below 1 kHz, edge spacing, minimum peak weight, enorm)."
+    evidence_ids: ["CLM-011", "CLM-014", "CLM-027"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Log/floor arithmetic: gain adds 2log10(g) before scaling; dB = 4.343 ln; error budget 0.4343 rho / 4; PCEN gain term scales by c^(1-alpha); librosa's per-frame smoothing b depends on sr/hop."
+    evidence_ids: ["CLM-015", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Orthonormal DCT-II, energy preservation, offset only in c0, lifter weights."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "Sequence and augmentation budget: positions = frames / stem stride; attention cost ratio (T2/T1)^2; SpecAugment masks in frames and channels."
+    evidence_ids: ["CLM-010", "CLM-021"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Whisper reference frontend at a pinned commit: torch.stft with default center/reflect, power, last-frame trim, librosa-saved Slaney filters (80 or 128), log10/clamp/max-8/(x+4)/4; conv1 channel count from the checkpoint."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-006"]
+    derived_from: ["MECH-02", "MECH-03", "MECH-04"]
+  - id: "IMPL-02"
+    description: "Library defaults that differ: HF reimplements Whisper with explicit Slaney settings; torchaudio MelSpectrogram defaults to HTK, norm None, 128 bins; torchaudio's hop defaults to win_length // 2 (200) and librosa melspectrogram's to 512, never Whisper's 160; librosa pads with zeros and uses dB for MFCC; Kaldi compliance uses Povey, pre-emphasis, snip_edges, 512 FFT, ln."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-012", "CLM-013", "CLM-016", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-02", "MECH-03", "MECH-04", "MECH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Padding or trim mismatch: same count with different edge frames (zeros vs reflect), or different count and offset grid (snip_edges), misaligning labels and edge words."
+    evidence_ids: ["CLM-007", "CLM-009", "CLM-028"]
+    derived_from: ["MECH-02", "MATH-02"]
+  - id: "FAIL-02"
+    description: "Filter-bank mismatch: wrong n_mels fails on shape; wrong scale or normalization runs and degrades silently."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-013", "CLM-029"]
+    derived_from: ["MECH-03", "IMPL-02"]
+  - id: "FAIL-03"
+    description: "Statistic mismatch: per-input maxima or MVN computed over different spans in chunked, batched, or streaming paths change the floor and the features."
+    evidence_ids: ["CLM-003", "CLM-016", "CLM-030"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-04"
+    description: "Definition mismatch: dB versus ln logs, MFCC count, DCT norm, lifter, dither, and pre-emphasis differ under one feature name."
+    evidence_ids: ["CLM-008", "CLM-015", "CLM-017", "CLM-018"]
+    derived_from: ["MECH-05", "MATH-04"]
+  - id: "FAIL-05"
+    description: "Augmentation drift: SpecAugment policies copied across hops or n_mels change effective mask duration and frequency coverage."
+    evidence_ids: ["CLM-020", "CLM-021"]
+    derived_from: ["MECH-06", "MATH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Ship a contract manifest and a stage-wise parity test (padded signal, power, filters, mel, log, output; edge and interior frames separate) in CI, with n_mels loaded from the checkpoint configuration."
+    evidence_ids: ["CLM-005", "CLM-016", "CLM-028", "CLM-029"]
+    derived_from: ["IMPL-01", "IMPL-02", "FAIL-01", "FAIL-02"]
+  - id: "PROD-02"
+    description: "Streaming and batched paths compute normalization statistics over the same span as offline, verified by a feature diff, and telemetry reports clamped-bin fraction and contract hash."
+    evidence_ids: ["CLM-003", "CLM-030"]
+    derived_from: ["FAIL-03"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Learnable and adaptive frontends (regularized 2-D conv, PCEN variants, raw waveform, adaptive Gabor) are competitive only with regularization or transfer in author-reported results, and adaptive-versus-learnable comparisons do not settle mel versus learnable; log-mel remains the interface for speech-LLMs and a generation target (MELD)."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-025", "CLM-026", "CLM-027", "CLM-031"]
+    derived_from: ["MECH-04", "MECH-06"]
+
+candidate_capabilities:
+  - { capability: "Predict frame counts, edge frames, resolution, and grid offsets for any framing contract.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "FAIL-01"] }
+  - { capability: "Reconstruct mel filter banks and explain which fields fail loudly or silently.", mapped_mechanisms: ["MECH-03", "MATH-03", "FAIL-02"] }
+  - { capability: "Reproduce log, floor, normalization, and MFCC steps and predict gain, chunking, and definition effects.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-04", "MATH-05", "FAIL-03", "FAIL-04"] }
+  - { capability: "Prove cross-library parity stage by stage and operate it in production.", mapped_mechanisms: ["IMPL-01", "IMPL-02", "PROD-01", "PROD-02"] }
+  - { capability: "Budget encoder sequence length and port augmentation across frontends; evaluate frontier frontends.", mapped_mechanisms: ["MECH-06", "MATH-06", "FAIL-05", "RESEARCH-01"] }

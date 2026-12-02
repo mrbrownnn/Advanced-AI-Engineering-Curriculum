@@ -1,0 +1,195 @@
+module: "06-encoder-decoder-asr"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "encoder_decoder"
+  - "fixed_window"
+  - "encoder_positions"
+  - "padding_cost"
+  - "conv_stem"
+  - "alignment_freedom"
+  - "special_tokens"
+  - "prompt_budget"
+  - "language_id"
+  - "detect_once"
+  - "timestamp_tokens"
+  - "constrained_decoding"
+  - "word_timestamps"
+  - "dtw_alignment"
+  - "alignment_heads"
+  - "sequential_seek"
+  - "condition_on_previous_text"
+  - "vad_presegmentation"
+  - "batched_decoding"
+  - "temperature_fallback"
+  - "compression_ratio"
+  - "avg_logprob"
+  - "nospeech_token"
+  - "hallucination"
+  - "suppression_deletion_tradeoff"
+  - "runtime_parity"
+
+prerequisite_concepts:
+  - "log_mel_frontend"
+  - "byte_bpe"
+  - "autoregressive_decoding"
+  - "cross_attention"
+  - "ctc_alignment"
+  - "weak_supervision"
+  - "wer"
+
+first_occurrence_concepts:
+  - "fixed_window"
+  - "padding_cost"
+  - "special_tokens"
+  - "prompt_budget"
+  - "detect_once"
+  - "timestamp_tokens"
+  - "constrained_decoding"
+  - "dtw_alignment"
+  - "alignment_heads"
+  - "sequential_seek"
+  - "condition_on_previous_text"
+  - "temperature_fallback"
+  - "compression_ratio"
+  - "nospeech_token"
+  - "suppression_deletion_tradeoff"
+  - "runtime_parity"
+
+concept_dependencies:
+  - { concept: "encoder_decoder", depends_on: ["cross_attention", "autoregressive_decoding"] }
+  - { concept: "alignment_freedom", depends_on: ["encoder_decoder", "ctc_alignment"] }
+  - { concept: "fixed_window", depends_on: ["log_mel_frontend"] }
+  - { concept: "encoder_positions", depends_on: ["fixed_window", "conv_stem"] }
+  - { concept: "padding_cost", depends_on: ["fixed_window", "encoder_positions"] }
+  - { concept: "special_tokens", depends_on: ["byte_bpe"] }
+  - { concept: "prompt_budget", depends_on: ["special_tokens", "autoregressive_decoding"] }
+  - { concept: "language_id", depends_on: ["special_tokens", "weak_supervision"] }
+  - { concept: "detect_once", depends_on: ["language_id", "fixed_window"] }
+  - { concept: "timestamp_tokens", depends_on: ["special_tokens", "encoder_positions"] }
+  - { concept: "constrained_decoding", depends_on: ["timestamp_tokens", "autoregressive_decoding"] }
+  - { concept: "word_timestamps", depends_on: ["dtw_alignment", "alignment_heads"] }
+  - { concept: "dtw_alignment", depends_on: ["cross_attention"] }
+  - { concept: "alignment_heads", depends_on: ["cross_attention"] }
+  - { concept: "sequential_seek", depends_on: ["timestamp_tokens", "fixed_window"] }
+  - { concept: "condition_on_previous_text", depends_on: ["prompt_budget", "sequential_seek"] }
+  - { concept: "vad_presegmentation", depends_on: ["fixed_window"] }
+  - { concept: "batched_decoding", depends_on: ["vad_presegmentation"] }
+  - { concept: "temperature_fallback", depends_on: ["compression_ratio", "avg_logprob", "nospeech_token"] }
+  - { concept: "nospeech_token", depends_on: ["special_tokens", "weak_supervision"] }
+  - { concept: "hallucination", depends_on: ["alignment_freedom", "condition_on_previous_text"] }
+  - { concept: "suppression_deletion_tradeoff", depends_on: ["hallucination", "wer"] }
+  - { concept: "runtime_parity", depends_on: ["temperature_fallback", "vad_presegmentation"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Whisper is an attention encoder-decoder over a fixed 30 s log-mel window: 3000 frames, a stride-2 conv stem, 1500 encoder positions of 20 ms, and an autoregressive decoder that cross-attends to all positions with no monotonic alignment constraint."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-005", "CLM-008"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Task, language, timestamps, voice activity and context are all decoder tokens: a prefix of <|startofprev|> context, <|startoftranscript|>, language, task and optional <|notimestamps|>, followed by text interleaved with 20 ms timestamp tokens."
+    evidence_ids: ["CLM-004", "CLM-006", "CLM-009", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Long-form audio is decoded window by window; the window start (seek) moves to the last complete predicted timestamp, previous text is fed as a prompt, and per-window signals (compression ratio, average log-probability, no-speech probability) drive temperature fallback and window skipping."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "MECH-04"
+    description: "Because the decoder is an audio-conditional language model, low-evidence inputs (silence, noise, music) and its own previous output can produce fluent unsupported text; mitigations act at input (VAD), decoding (guards, contrastive decoding), model (head fine-tuning, projection) or output (phrase filters) and each trades suppression against deletion."
+    evidence_ids: ["CLM-005", "CLM-023", "CLM-024", "CLM-025"]
+    derived_from: ["MECH-02", "MECH-03"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Window geometry: N_frames = W*f_s/hop = 3000, N_pos = N_frames/2 = 1500, delta = W/N_pos = 0.02 s; padding fraction 1 - d/W; windows per hour >= 3600/W."
+    evidence_ids: ["CLM-002", "CLM-003"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Token-id accounting: specials = 2 + L + 6 + 1501; id(lang_k) = sot + 1 + k; timestamp id = timestamp_begin + t/0.02; vocabulary 51865 (L=99) or 51866 (L=100); prompt cap n_ctx/2 - 1 and the n_ctx stop rule with n_text_ctx=448."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-008", "CLM-030"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Language ID as a masked softmax over language-token logits at the first decoder step."
+    evidence_ids: ["CLM-010", "CLM-012"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-04"
+    description: "Timestamp sampling rule: if logsumexp of timestamp log-probabilities exceeds the maximum text-token log-probability, text is masked; initial timestamp index <= round(1.0/0.02) = 50."
+    evidence_ids: ["CLM-013"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-05"
+    description: "Seek update seek += 2 * (last timestamp index) mel frames; overlap = W - t_last; timestamp error maps one-to-one into re-decoded or skipped audio."
+    evidence_ids: ["CLM-017", "CLM-018"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-06"
+    description: "Guard signals: rho = |b|/|zlib(b)| on UTF-8 bytes (token-id bytes in transformers); avg_logprob = sum log p / (n+1); fallback and skip predicates and their implication relation."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-07"
+    description: "DTW over the negated, normalized, median-filtered cross-attention matrix: C(i,j) = x(i,j) + min(C(i-1,j-1), C(i-1,j), C(i,j-1)); word start = first frame of the token / 50."
+    evidence_ids: ["CLM-014", "CLM-015"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-08"
+    description: "Mitigation scoring with HR (non-speech emission rate) and DR (speech deletion rate) on disjoint sets."
+    evidence_ids: ["CLM-024", "CLM-027"]
+    derived_from: ["MECH-04"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "openai/whisper at 86098128: audio.py constants, tokenizer.get_encoding special order, DecodingTask prompt/no-speech/avg_logprob, ApplyTimestampRules, detect_language, transcribe window loop and decode_with_fallback, timing.find_alignment."
+    evidence_ids: ["CLM-002", "CLM-006", "CLM-009", "CLM-010", "CLM-013", "CLM-014", "CLM-017"]
+    derived_from: ["MECH-01", "MECH-02", "MECH-03"]
+  - id: "IMPL-02"
+    description: "Runtime variants: transformers generate (guards off by default, token-byte compression ratio), faster-whisper WhisperModel vs BatchedInferencePipeline (VAD and timestamp defaults differ), whisperX VAD cut-and-merge with batched decoding and forced alignment."
+    evidence_ids: ["CLM-019", "CLM-022"]
+    derived_from: ["MECH-03"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Non-speech hallucination: fluent text on silence, noise or music, including confident single phrases that pass every default guard."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-04", "MATH-06"]
+  - id: "FAIL-02"
+    description: "Repetition loops and cross-window propagation through previous-text conditioning; the guard path can silently delete a 30 s window instead."
+    evidence_ids: ["CLM-016", "CLM-021", "CLM-025", "CLM-031"]
+    derived_from: ["MECH-03", "MATH-06"]
+  - id: "FAIL-03"
+    description: "Timestamp and seek drift: wrong last timestamp re-decodes or skips audio; missing first or last words; word times off by more than the evaluation tolerance."
+    evidence_ids: ["CLM-013", "CLM-015", "CLM-016", "CLM-018"]
+    derived_from: ["MATH-04", "MATH-05", "MATH-07"]
+  - id: "FAIL-04"
+    description: "Language fixed from the first 30 s mis-labels code-switched or late-starting speech for the whole file."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-012"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-05"
+    description: "Runtime and checkpoint parity: same-named thresholds with different definitions or defaults; hard-coded token ids or 80-bin features broken by a 128-bin, 51866-token checkpoint."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-022", "CLM-029", "CLM-030"]
+    derived_from: ["IMPL-02", "MATH-02"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Log per-window signals (seek, temperature, compression ratio, avg_logprob, no_speech_prob, skip) and release only with HR, DR, silent-region insertions and WER on pinned runtime, checkpoint and parameters."
+    evidence_ids: ["CLM-017", "CLM-027", "CLM-028"]
+    derived_from: ["MECH-03", "FAIL-01", "FAIL-02"]
+  - id: "PROD-02"
+    description: "Runtime migration checklist: explicit VAD, timestamps, beam, temperatures, thresholds and compression-ratio definition; replay diff on a fixed audio set before switching."
+    evidence_ids: ["CLM-022", "CLM-029", "CLM-031"]
+    derived_from: ["IMPL-02", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 work localizes hallucination in decoder heads and subspaces, uses null-token abstention and contrastive negatives, and argues for joint suppression/recovery benchmarks."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: ["MECH-04"]
+  - id: "RESEARCH-02"
+    description: "Alternatives move away from the 30 s AED recipe: distillation, open reproductions, encoder-only CTC multitask models, data-efficient FastConformer AED, and long-context audio LMs."
+    evidence_ids: ["CLM-026"]
+    derived_from: ["MECH-01"]
+
+todo_verify: []
+
+candidate_capabilities:
+  - { capability: "Derive window, position, timestamp and token-id arithmetic and detect checkpoint mismatches.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "FAIL-05"] }
+  - { capability: "Control and audit language ID and timestamp decoding.", mapped_mechanisms: ["MATH-03", "MATH-04", "MATH-07", "FAIL-03", "FAIL-04"] }
+  - { capability: "Trace long-form seek and guard decisions at a pinned commit and predict which failures they miss.", mapped_mechanisms: ["MECH-03", "MATH-05", "MATH-06", "IMPL-01", "FAIL-02"] }
+  - { capability: "Evaluate hallucination mitigations on suppression and deletion together.", mapped_mechanisms: ["MECH-04", "MATH-08", "FAIL-01", "PROD-01", "RESEARCH-01"] }
+  - { capability: "Migrate between Whisper runtimes without silent behavior change.", mapped_mechanisms: ["IMPL-02", "PROD-02", "RESEARCH-02"] }
