@@ -97,19 +97,19 @@ mechanisms:
     derived_from: []
   - id: "MECH-02"
     description: "Autoregressive waveform models (WaveNet) evaluate the network once per output sample through dilated causal convolutions over mu-law-quantized samples; quality is high but sequential cost scales with the sample rate."
-    evidence_ids: ["CLM-001", "CLM-003"]
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-029"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
-    description: "GAN vocoders (HiFi-GAN, BigVGAN) upsample mel frames in parallel with transposed convolutions whose stride product equals the hop, refine with multi-receptive-field residual blocks, and are trained with least-squares adversarial, feature-matching and mel L1 losses against period and scale/sub-band discriminators."
+    description: "GAN vocoders (HiFi-GAN, BigVGAN) upsample mel frames in parallel with transposed convolutions whose stride product equals the hop, refine with multi-receptive-field residual blocks, and are trained with least-squares adversarial, feature-matching and mel L1 losses against period discriminators (periods 2, 3, 5, 7, 11) plus a three-scale MSD in HiFi-GAN, replaced by a multi-resolution (BigVGAN) or CQT (BigVGAN v2) discriminator."
     evidence_ids: ["CLM-004", "CLM-005", "CLM-006", "CLM-010", "CLM-011", "CLM-014"]
     derived_from: ["MECH-01"]
   - id: "MECH-04"
-    description: "Fourier-head vocoders (Vocos) keep the frame rate throughout the network and emit a magnitude and phase per STFT bin per frame, then synthesize with an inverse STFT that requires a non-zero overlap-add window envelope."
-    evidence_ids: ["CLM-016", "CLM-026"]
+    description: "Fourier-head vocoders (Vocos) keep the frame rate throughout the network and emit a magnitude and phase per STFT bin per frame, then synthesize with an inverse STFT that requires a non-zero overlap-add window envelope; the Vocos authors report BigVGAN-level quality at about 13x HiFi-GAN GPU throughput (author-reported)."
+    evidence_ids: ["CLM-016", "CLM-026", "CLM-027"]
     derived_from: ["MECH-01"]
   - id: "MECH-05"
-    description: "Vocoder latency splits into compute (RTF) and algorithmic delay (chunk plus lookahead frames); streaming adds inter-chunk dependency and parameter-loading overheads that offline RTF hides."
-    evidence_ids: ["CLM-022", "CLM-025"]
+    description: "Vocoder latency splits into compute (RTF) and algorithmic delay (chunk plus lookahead frames); streaming adds inter-chunk dependency and parameter-loading overheads that offline RTF hides; throughput is batch- and device-specific (BigVGAN 98.61x real time on an A100 but 0.40x on an EPYC CPU in the Vocos benchmark)."
+    evidence_ids: ["CLM-022", "CLM-025", "CLM-027", "CLM-032"]
     derived_from: ["MECH-03", "MECH-04"]
 
 mathematical_models:
@@ -140,11 +140,11 @@ mathematical_models:
 
 implementation_mechanisms:
   - id: "IMPL-01"
-    description: "HiFi-GAN pinned trace: config_v1.json, Generator (ConvTranspose1d padding (k-u)//2, MRF mean, tanh), MultiPeriodDiscriminator periods, feature_loss returning loss*2, train.py mel*45 and fmax_for_loss, meldataset positional librosa call, manual reflect pad, magnitude, log clamp 1e-5."
-    evidence_ids: ["CLM-005", "CLM-006", "CLM-007"]
+    description: "HiFi-GAN pinned trace: config_v1.json, Generator (ConvTranspose1d padding (k-u)//2, MRF mean, tanh), MultiPeriodDiscriminator periods, feature_loss returning loss*2, train.py mel*45 and fmax_for_loss, MSD three scales and DiscriminatorP hard-coded (2,0) padding, meldataset positional librosa call and torch.stft without return_complex, manual reflect pad, magnitude, log clamp 1e-5."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-007", "CLM-030"]
     derived_from: ["MECH-03", "MECH-01"]
   - id: "IMPL-02"
-    description: "BigVGAN pinned trace: Snake/SnakeBeta with log-scale parameters, Activation1d anti-aliasing, inference-only CUDA kernel, v2 configs with fmax null versus fmax8k, keyword librosa call, README fmax table."
+    description: "BigVGAN pinned trace: Snake/SnakeBeta with log-scale parameters, Activation1d anti-aliasing including activation_post before conv_post, tanh or clamp output, inference-only CUDA kernel, v2 configs with fmax null versus fmax8k, keyword librosa call, README fmax table."
     evidence_ids: ["CLM-010", "CLM-011", "CLM-012", "CLM-013"]
     derived_from: ["MECH-03"]
   - id: "IMPL-03"
@@ -166,8 +166,8 @@ failure_modes:
     evidence_ids: ["CLM-007", "CLM-015", "CLM-017", "CLM-021", "CLM-023"]
     derived_from: ["MECH-01", "MATH-05"]
   - id: "FAIL-03"
-    description: "Dependency drift: the positional librosa mel call in the HiFi-GAN pin fails on librosa 0.9.0 and 0.10.0 or later; an ad-hoc fix that swaps in another mel function silently changes the contract."
-    evidence_ids: ["CLM-018", "CLM-007"]
+    description: "Dependency drift: the positional librosa mel call in the HiFi-GAN pin fails on librosa 0.9.0 and 0.10.0 or later, and its torch.stft call without return_complex fails on PyTorch 2.0 or later (derived from source); an ad-hoc fix that swaps in another mel function silently changes the contract."
+    evidence_ids: ["CLM-018", "CLM-007", "CLM-030", "CLM-031"]
     derived_from: ["IMPL-01"]
   - id: "FAIL-04"
     description: "Upsampling/hop mismatch or frame-count drift: product of rates differs from hop, or padding convention differs, giving duration errors and chunk-boundary misalignment."
@@ -178,7 +178,7 @@ failure_modes:
     evidence_ids: ["CLM-009", "CLM-024"]
     derived_from: ["MECH-01"]
   - id: "FAIL-06"
-    description: "Phase and NOLA failures of Fourier-head vocoders: phasiness, f0 errors on out-of-domain material, and a window/hop/padding change that violates the overlap-add envelope assert."
+    description: "Phase and NOLA failures of Fourier-head vocoders: phasiness (argued in a 2026 preprint), possible f0 or harmonic errors on out-of-domain material such as singing (a hypothesis to measure; no reported number), and a window/hop/padding change that violates the overlap-add envelope assert."
     evidence_ids: ["CLM-016", "CLM-026"]
     derived_from: ["MECH-04"]
   - id: "FAIL-07"
@@ -198,14 +198,14 @@ production_connections:
 
 research_connections:
   - id: "RESEARCH-01"
-    description: "2025-2026 work targets streaming latency (MelFlow, CPU streaming comparisons), phase modelling in Fourier-head vocoders, harmonic discriminators and range-null space vocoders; all abstract-level and author-reported."
-    evidence_ids: ["CLM-025", "CLM-026"]
+    description: "2025-2026 work targets streaming latency (MelFlow, EffVOC at 20 ms, CPU streaming comparisons), phase modelling in Fourier-head vocoders, harmonic discriminators and range-null space vocoders; all abstract-level and author-reported."
+    evidence_ids: ["CLM-025", "CLM-026", "CLM-032"]
     derived_from: ["MECH-04", "MECH-05"]
 
 todo_verify:
   - id: "TODO-01"
-    description: "Vocos quality and speed numbers and venue; BigVGAN MOS; HiFi-GAN MSD scale count; venues; torch.stft return_complex break version; QHARMA-GAN and EffVOC details."
-    evidence_ids: ["CLM-027", "CLM-028"]
+    description: "Vocos publication venue (not ICLR 2024 unless confirmed); WaveNet TTS layer configuration behind 240 ms; venues of WaveNet, Parallel WaveNet, WaveRNN, WaveGlow, MelGAN and WaveGrad."
+    evidence_ids: ["CLM-028"]
     derived_from: ["RESEARCH-01"]
 
 candidate_capabilities:

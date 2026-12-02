@@ -1,7 +1,7 @@
 module: "09-neural-vocoders"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "First core-format revision of the neural vocoder module, split from speech-ai/03-text-to-speech (Lesson SP3.4). The HiFi-GAN (2010.05646) and WaveNet (1609.03499) PDFs were read in full on 2026-11-30 for the sections cited. Source files were read at the pinned commits on 2026-11-29/30. BigVGAN, Vocos and 2025-2026 frontier papers are cited at abstract or repository-README level only, as stated per claim. Worked numbers are checked by the README python block. Items marked TODO_VERIFY were not opened and are left for a follow-up research pass."
+change_reason: "First core-format revision of the neural vocoder module, split from speech-ai/03-text-to-speech (Lesson SP3.4). The HiFi-GAN (2010.05646) and WaveNet (1609.03499) PDFs were read in full on 2026-11-30 for the sections cited. Source files were read at the pinned commits on 2026-11-29/30. BigVGAN, Vocos and 2025-2026 frontier papers are cited at abstract or repository-README level only, as stated per claim. Worked numbers are checked by the README python block. Items marked TODO_VERIFY were not opened and are left for a follow-up research pass. Review pass 2026-12-01: CLM-027 resolved with Vocos Tables 1, 2, 6 (venue still unconfirmed, not ICLR 2024); HiFi-GAN MSD scale count and DiscriminatorP padding read at the pin (CLM-004, CLM-006); BigVGAN Tables 1-2 MOS and speed added (CLM-014); BigVGAN activation_post/tanh-or-clamp traced (CLM-010); librosa Slaney/HTK constants read (CLM-018, CLM-021); venues from arXiv comment fields (CLM-029); torch.stft return_complex check read at PyTorch tags v1.13.1 and v2.0.0 (CLM-030) with the HiFi-GAN failure derived, not executed (CLM-031); EffVOC abstract (CLM-032). The QHARMA-GAN singing/f0 attribution was removed: the paper is speech-only and reports no singing or f0-failure result. CLM-028 now lists only what remains unverified."
 out_of_scope_candidates:
   - "Text front-end, duration and acoustic models that produce the mel (Tacotron 2, FastSpeech 2, VITS, flow matching): Speech Module 08."
   - "Codec decoders that turn RVQ tokens into waveform (EnCodec, DAC, Mimi): Speech Module 04."
@@ -17,8 +17,8 @@ claims:
     concepts: [wavenet, dilated_causal_convolution, mu_law, receptive_field]
     confidence: high
     currentness_status: "REFERENCE / LEGACY FOR SERVING"
-    evidence: [{ source_type: paper, tier: 1, title: "WaveNet: A Generative Model for Raw Audio", authors: "Aaron van den Oord, Sander Dieleman, Heiga Zen, Karen Simonyan, Oriol Vinyals, Alex Graves, Nal Kalchbrenner, Andrew Senior, Koray Kavukcuoglu", year: "2016", url: "https://arxiv.org/abs/1609.03499", section: "Section 2 Eq. 1; Section 2.1 (dilations, 1024-sample block); Section 2.2 (mu-law, 256 values); TTS experiment text (240 ms) and Appendix (16 kHz); arXiv v2, venue TODO_VERIFY", accessed_at: "2026-11-30" }]
-    limitations: ["The exact TTS layer configuration that yields 240 ms was not located in the text read; 240 ms is not an integer number of 1024-sample blocks at 16 kHz.", "Venue (SSW 2016) not confirmed."]
+    evidence: [{ source_type: paper, tier: 1, title: "WaveNet: A Generative Model for Raw Audio", authors: "Aaron van den Oord, Sander Dieleman, Heiga Zen, Karen Simonyan, Oriol Vinyals, Alex Graves, Nal Kalchbrenner, Andrew Senior, Koray Kavukcuoglu", year: "2016", url: "https://arxiv.org/abs/1609.03499", section: "Section 2 Eq. 1; Section 2.1 (dilations, 1024-sample block); Section 2.2 (mu-law, 256 values); Section 3.2 TTS experiment text (240 ms) and Appendix (16 kHz); arXiv v2; no venue in arXiv metadata", accessed_at: "2026-11-30" }]
+    limitations: ["The paper gives only the 240 ms receptive field for TTS; no TTS layer or block count appears anywhere in its text (re-checked 2026-12-01); 240 ms is not an integer number of 1024-sample blocks at 16 kHz. See CLM-028.", "Venue (SSW 2016) not confirmed; see CLM-028."]
     applicability: "Baseline for sequential-step cost and for the idea of conditioning a waveform model on acoustic features."
     curriculum_usage: { lessons: ["9.2"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
   - id: CLM-002
@@ -28,7 +28,7 @@ claims:
     concepts: [two_stage_tts, mel_conditioning]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions", authors: "Jonathan Shen et al.", year: "2017", url: "https://arxiv.org/abs/1712.05884", section: "Abstract (full text not opened; ICASSP 2018 venue TODO_VERIFY)", accessed_at: "2026-11-29" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions", authors: "Jonathan Shen et al.", year: "2017", url: "https://arxiv.org/abs/1712.05884", section: "Abstract (full text not opened); arXiv comment: Accepted to ICASSP 2018", accessed_at: "2026-12-01" }]
     limitations: ["Abstract-level reading."]
     applicability: "Defines the mel interface that every lesson in this module treats as a contract."
     curriculum_usage: { lessons: ["9.1"], labs: [], assessments: ["Mastery-09"] }
@@ -48,18 +48,18 @@ claims:
       - { source_type: paper, tier: 1, title: "DiffWave: A Versatile Diffusion Model for Audio Synthesis", authors: "Zhifeng Kong et al.", year: "2020", url: "https://arxiv.org/abs/2009.09761", section: "Abstract", accessed_at: "2026-11-29" }
       - { source_type: paper, tier: 1, title: "WaveGrad: Estimating Gradients for Waveform Generation", authors: "Nanxin Chen et al.", year: "2020", url: "https://arxiv.org/abs/2009.00713", section: "Abstract", accessed_at: "2026-11-29" }
       - { source_type: paper, tier: 1, title: "iSTFTNet: Fast and Lightweight Mel-Spectrogram Vocoder Incorporating Inverse Short-Time Fourier Transform", authors: "Takuhiro Kaneko et al.", year: "2022", url: "https://arxiv.org/abs/2203.02395", section: "Abstract", accessed_at: "2026-11-29" }
-    limitations: ["Abstract-level reading only; venues TODO_VERIFY; no numbers imported."]
+    limitations: ["Abstract-level reading only; no numbers imported. Venues stated in arXiv comments are in CLM-029; the rest are listed in CLM-028."]
     applicability: "Placing GAN and Fourier-head vocoders in the design space."
     curriculum_usage: { lessons: ["9.2"], labs: [], assessments: [] }
   - id: CLM-004
-    claim: "The HiFi-GAN paper (NeurIPS 2020) uses a multi-period discriminator with periods [2, 3, 5, 7, 11], each reshaping 1D audio of length T to T/p by p and using kernel width 1 on the period axis, plus MelGAN's multi-scale discriminator; it trains with least-squares GAN losses (Eq. 1-2), an L1 mel loss (Eq. 3) and an L1 feature-matching loss over discriminator layers (Eq. 4), combined as L_G = L_Adv + lambda_fm L_FM + lambda_mel L_Mel with lambda_fm = 2 and lambda_mel = 45 (Eq. 5, summed over sub-discriminators in Eq. 7)."
+    claim: "The HiFi-GAN paper (NeurIPS 2020) uses a multi-period discriminator with periods [2, 3, 5, 7, 11], each reshaping 1D audio of length T to T/p by p and using kernel width 1 on the period axis, plus MelGAN's multi-scale discriminator; it trains with least-squares GAN losses (Eq. 1-2), an L1 mel loss (Eq. 3) and an L1 feature-matching loss over discriminator layers (Eq. 4), combined as L_G = L_Adv + lambda_fm L_FM + lambda_mel L_Mel with lambda_fm = 2 and lambda_mel = 45 (Eq. 5, summed over sub-discriminators in Eq. 7). The multi-scale discriminator is a mixture of three sub-discriminators operating on raw audio, x2 average-pooled audio and x4 average-pooled audio."
     provenance: VERIFIED_FACT
     domain: gan_vocoder
     concepts: [hifigan, multi_period_discriminator, feature_matching, mel_loss, lsgan]
     confidence: high
     currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
-    evidence: [{ source_type: paper, tier: 1, title: "HiFi-GAN: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis", authors: "Jungil Kong, Jaehyeon Kim, Jaekyoung Bae", year: "2020", url: "https://arxiv.org/abs/2010.05646", section: "Section 2.3 (MPD, MSD); Section 2.4 Eq. 1-8; first-page footer names NeurIPS 2020", accessed_at: "2026-11-30" }]
-    limitations: ["The number of MSD scales was not re-read in this pass (TODO_VERIFY)."]
+    evidence: [{ source_type: paper, tier: 1, title: "HiFi-GAN: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis", authors: "Jungil Kong, Jaehyeon Kim, Jaekyoung Bae", year: "2020", url: "https://arxiv.org/abs/2010.05646", section: "Section 2.2-2.3 (MPD; MSD: three sub-discriminators, raw, x2 and x4 average-pooled); Section 2.4 Eq. 1-8; first-page footer and arXiv comment name NeurIPS 2020", accessed_at: "2026-12-01" }]
+    limitations: ["Paper-level description; the code-level MSD and DiscriminatorP details are in CLM-006."]
     applicability: "Reading or changing any HiFi-GAN-family training objective."
     curriculum_usage: { lessons: ["9.4"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
     related_claims: [CLM-005]
@@ -87,7 +87,7 @@ claims:
     applicability: "Reproducing or re-weighting HiFi-GAN losses."
     curriculum_usage: { lessons: ["9.4"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
   - id: CLM-006
-    claim: "At jik876/hifi-gan commit 4769534d45265d52a904b850da5a622601885777, config_v1.json sets upsample_rates [8,8,2,2], upsample_kernel_sizes [16,16,4,4], upsample_initial_channel 512, hop_size 256, n_fft 1024, win_size 1024, num_mels 80, sampling_rate 22050, fmin 0, fmax 8000, fmax_for_loss null, segment_size 8192; Generator builds ConvTranspose1d(k, u, padding=(k-u)//2), averages the multi-receptive-field resblock outputs (xs / num_kernels), and ends with leaky_relu, conv_post and tanh; MultiPeriodDiscriminator instantiates DiscriminatorP with periods 2, 3, 5, 7, 11."
+    claim: "At jik876/hifi-gan commit 4769534d45265d52a904b850da5a622601885777, config_v1.json sets upsample_rates [8,8,2,2], upsample_kernel_sizes [16,16,4,4], upsample_initial_channel 512, hop_size 256, n_fft 1024, win_size 1024, num_mels 80, sampling_rate 22050, fmin 0, fmax 8000, fmax_for_loss null, segment_size 8192; Generator builds ConvTranspose1d(k, u, padding=(k-u)//2), averages the multi-receptive-field resblock outputs (xs / num_kernels), and ends with leaky_relu, conv_post and tanh; MultiPeriodDiscriminator instantiates DiscriminatorP with periods 2, 3, 5, 7, 11; DiscriminatorP.__init__ builds four Conv2d layers with kernel (5,1), stride (3,1) and padding (get_padding(5,1), 0) = (2,0), the 5 hard-coded rather than taken from its kernel_size argument, then Conv2d(1024,1024,(5,1),1,padding=(2,0)) and conv_post Conv2d(1024,1,(3,1),1,padding=(1,0)), with utils.get_padding(k,d) = int((k*d - d)/2); MultiScaleDiscriminator holds three DiscriminatorS (the first with spectral norm) and two AvgPool1d(4, 2, padding=2) between scales."
     provenance: VERIFIED_FACT
     domain: gan_vocoder
     concepts: [hifigan, transposed_convolution, upsampling_contract, mrf]
@@ -100,12 +100,12 @@ claims:
         repository: "https://github.com/jik876/hifi-gan"
         commit: "4769534d45265d52a904b850da5a622601885777"
         verification_date: "2026-11-30"
-        file: "config_v1.json; models.py"
-        symbol: "Generator.__init__; Generator.forward; MultiPeriodDiscriminator.__init__"
+        file: "config_v1.json; models.py; utils.py"
+        symbol: "Generator.__init__; Generator.forward; MultiPeriodDiscriminator.__init__; DiscriminatorP.__init__; MultiScaleDiscriminator.__init__; get_padding"
         entry_point: "inference.py / train.py Generator(h)"
         execution_path: "conv_pre -> [leaky_relu -> ConvTranspose1d(u_i) -> mean of MRF resblocks] x 4 -> leaky_relu -> conv_post -> tanh"
         url: "https://github.com/jik876/hifi-gan/blob/4769534d45265d52a904b850da5a622601885777/config_v1.json"
-        accessed_at: "2026-11-30"
+        accessed_at: "2026-12-01"
     limitations: ["V2 and V3 configs differ in channels/rates as stated in the README text, not all fields re-read."]
     applicability: "Checking that a vocoder's upsampling stack matches the acoustic model hop."
     curriculum_usage: { lessons: ["9.3"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
@@ -129,7 +129,7 @@ claims:
         execution_path: "wav -> reflect pad 384 -> stft(center=False) -> magnitude -> librosa mel basis (fmax or fmax_for_loss) -> log(clamp 1e-5)"
         url: "https://github.com/jik876/hifi-gan/blob/4769534d45265d52a904b850da5a622601885777/meldataset.py"
         accessed_at: "2026-11-30"
-    limitations: ["The torch.stft call passes no return_complex argument; behaviour on current PyTorch releases was not tested (TODO_VERIFY)."]
+    limitations: ["The torch.stft call passes no return_complex argument; PyTorch release behaviour is in CLM-030 and the derived failure on PyTorch >= 2.0 in CLM-031 (not executed)."]
     applicability: "The reference mel definition for every HiFi-GAN checkpoint and for acoustic models trained to feed it."
     curriculum_usage: { lessons: ["9.1", "9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1", "Mastery-09"] }
   - id: CLM-008
@@ -156,7 +156,7 @@ claims:
     applicability: "Justifies both the mel-contract checklist and fine-tuning on predicted mels."
     curriculum_usage: { lessons: ["9.5", "9.7"], labs: ["LAB-B", "LAB-E"], assessments: ["Incident-09.1"] }
   - id: CLM-010
-    claim: "At NVIDIA/BigVGAN commit 7d2b454564a6c7d014227f635b7423881f14bdac, activations.py Snake computes x + (1/(alpha + eps)) * sin^2(alpha x) and SnakeBeta computes x + (1/(beta + eps)) * sin^2(alpha x), with alpha and beta stored in log scale and exponentiated when alpha_logscale is set; bigvgan.py wraps these activations in alias_free_activation Activation1d inside AMPBlock1, offers a fused use_cuda_kernel path that is inference-only, and applies tanh at the output only when use_tanh_at_final is true."
+    claim: "At NVIDIA/BigVGAN commit 7d2b454564a6c7d014227f635b7423881f14bdac, activations.py Snake computes x + (1/(alpha + eps)) * sin^2(alpha x) and SnakeBeta computes x + (1/(beta + eps)) * sin^2(alpha x), with alpha and beta stored in log scale and exponentiated when alpha_logscale is set; bigvgan.py wraps these activations in alias_free_activation Activation1d inside AMPBlock1, offers a fused use_cuda_kernel path that is inference-only, builds activation_post as Activation1d(Snake or SnakeBeta per h.activation, NotImplementedError otherwise) applied before conv_post, and then applies tanh when use_tanh_at_final is true (h.get default True) or clamp(-1, 1) otherwise."
     provenance: VERIFIED_FACT
     domain: gan_vocoder
     concepts: [bigvgan, snake_activation, anti_aliasing]
@@ -170,7 +170,7 @@ claims:
         commit: "7d2b454564a6c7d014227f635b7423881f14bdac"
         verification_date: "2026-11-30"
         file: "activations.py; bigvgan.py"
-        symbol: "Snake.forward; SnakeBeta.forward; AMPBlock1; BigVGAN.forward"
+        symbol: "Snake.forward; SnakeBeta.forward; AMPBlock1; BigVGAN.__init__ (activation_post); BigVGAN.forward"
         entry_point: "BigVGAN.from_pretrained(...).forward(mel)"
         execution_path: "conv_pre -> [ConvTranspose1d -> AMPBlock(Activation1d(SnakeBeta))] x 6 -> Activation1d -> conv_post -> optional tanh/clamp"
         url: "https://github.com/NVIDIA/BigVGAN/blob/7d2b454564a6c7d014227f635b7423881f14bdac/activations.py"
@@ -244,14 +244,14 @@ claims:
     applicability: "BigVGAN and HiFi-GAN share the librosa/Slaney/1e-5 convention; Vocos does not."
     curriculum_usage: { lessons: ["9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1"] }
   - id: CLM-014
-    claim: "BigVGAN (arXiv 2206.04658) introduces periodic Snake activations with anti-aliased representation into a GAN vocoder, trains a 112M-parameter model, and its abstract states that it generalizes well to various out-of-distribution scenarios without fine-tuning (author-reported); the repository README titles it an ICLR 2023 paper."
+    claim: "BigVGAN (arXiv 2206.04658) introduces periodic Snake activations with anti-aliased representation into a GAN vocoder, trains a 112M-parameter model, and its abstract states that it generalizes well to various out-of-distribution scenarios without fine-tuning; the arXiv comment says 'To appear at ICLR 2023'. Table 2 (LibriTTS test, MOS/SMOS with 95% CI): ground truth 4.40/4.44, HiFi-GAN V1 4.08/4.15, BigVGAN-base 4.10/4.20, BigVGAN 4.11/4.26, and the text says the three 'perform comparably well in terms of MOS'. Table 1 (24 kHz, RTX 8000): 14.01M parameters for HiFi-GAN V1 and BigVGAN-base, 112.4M for BigVGAN, synthesis 93.75x, 70.18x and 31.87x real time. Section 4.2 states BigVGAN replaces MSD by MRD. Author-reported."
     provenance: VERIFIED_FACT
     domain: gan_vocoder
     concepts: [bigvgan, snake_activation, ood_generalization]
     confidence: medium
     currentness_status: "CURRENT DEFAULT FAMILY / AUTHOR-REPORTED"
-    evidence: [{ source_type: paper, tier: 1, title: "BigVGAN: A Universal Neural Vocoder with Large-Scale Training", authors: "Sang-gil Lee, Wei Ping, Boris Ginsburg, Bryan Catanzaro, Sungroh Yoon", year: "2022", url: "https://arxiv.org/abs/2206.04658", section: "Abstract; section/table pointers and MOS values TODO_VERIFY", accessed_at: "2026-11-29" }]
-    limitations: ["Abstract-level; no MOS numbers imported."]
+    evidence: [{ source_type: paper, tier: 1, title: "BigVGAN: A Universal Neural Vocoder with Large-Scale Training", authors: "Sang-gil Lee, Wei Ping, Boris Ginsburg, Bryan Catanzaro, Sungroh Yoon", year: "2022", url: "https://arxiv.org/abs/2206.04658", section: "Abstract; Section 4.2; Table 1; Table 2; arXiv comment", table: "Table 1; Table 2", accessed_at: "2026-12-01" }]
+    limitations: ["Author-reported on LibriTTS with the authors' hardware; MOS differences among HiFi-GAN V1 and the BigVGAN variants are within the reported confidence intervals."]
     applicability: "Choosing a universal vocoder for unseen speakers and recording conditions."
     curriculum_usage: { lessons: ["9.6"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
   - id: CLM-015
@@ -320,7 +320,7 @@ claims:
     applicability: "Vocos overrides only sample_rate, n_fft, hop_length, n_mels, center and power, so f_max = sr/2, norm None, mel_scale htk, win_length = n_fft and reflect padding apply."
     curriculum_usage: { lessons: ["9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1"] }
   - id: CLM-018
-    claim: "At librosa/librosa commit 6327f7fe4c7ee0c81e887ed7f92845ddd1c86369, librosa.filters.mel has a keyword-only signature mel(*, sr, n_fft, n_mels=128, fmin=0.0, fmax=None, htk=False, norm='slaney', dtype=float32); docs/changelog.rst records that 0.9.0 (2022-02-07) restricted positional arguments, 0.9.1 (2022-02-15) turned the errors back into warnings, and 0.10.0 (2023-02-20, PR #1521) removed the backward-compatibility support, so HiFi-GAN's positional call fails on 0.9.0 and on 0.10.0 and later and only warns on 0.9.1-0.9.2."
+    claim: "At librosa/librosa commit 6327f7fe4c7ee0c81e887ed7f92845ddd1c86369, librosa.filters.mel has a keyword-only signature mel(*, sr, n_fft, n_mels=128, fmin=0.0, fmax=None, htk=False, norm='slaney', dtype=float32); docs/changelog.rst records that 0.9.0 (2022-02-07) restricted positional arguments, 0.9.1 (2022-02-15) turned the errors back into warnings, and 0.10.0 (2023-02-20, PR #1521) removed the backward-compatibility support, so HiFi-GAN's positional call fails on 0.9.0 and on 0.10.0 and later and only warns on 0.9.1-0.9.2. librosa/core/convert.py hz_to_mel uses 2595.0 * np.log10(1.0 + frequencies / 700.0) for HTK and f_sp = 200.0/3, min_log_hz = 1000.0, logstep = np.log(6.4)/27.0 for Slaney (mel_to_hz inverts with the same constants), and filters.mel applies enorm = 2.0 / (mel_f[2:n_mels+2] - mel_f[:n_mels]) under norm='slaney'."
     provenance: VERIFIED_FACT
     domain: mel_contract
     concepts: [librosa_defaults, slaney_norm, dependency_drift]
@@ -333,8 +333,8 @@ claims:
         repository: "https://github.com/librosa/librosa"
         commit: "6327f7fe4c7ee0c81e887ed7f92845ddd1c86369"
         verification_date: "2026-11-30"
-        file: "librosa/filters.py; docs/changelog.rst"
-        symbol: "mel; changelog v0.9.0, v0.9.1, v0.10.0 Deprecations #1521"
+        file: "librosa/filters.py; librosa/core/convert.py; docs/changelog.rst"
+        symbol: "mel; hz_to_mel; mel_to_hz; changelog v0.9.0, v0.9.1, v0.10.0 Deprecations #1521"
         url: "https://github.com/librosa/librosa/blob/6327f7fe4c7ee0c81e887ed7f92845ddd1c86369/librosa/filters.py"
         accessed_at: "2026-11-30"
     limitations: ["Version behaviour inferred from the changelog, not by installing each release."]
@@ -371,7 +371,7 @@ claims:
     concepts: [mel_contract, fmax, slaney_norm, htk_mel, log_floor]
     confidence: medium
     currentness_status: "REFERENCE / BASELINE"
-    assumptions: ["Band centres are points 1..n_mels of n_mels+2 points equally spaced in mel between mel(fmin) and mel(fmax), as in the librosa and torchaudio triangular-filter construction.", "Slaney constants f_sp = 200/3, min_log_hz = 1000, logstep = ln(6.4)/27 and HTK mel = 2595 log10(1 + f/700) are the standard library definitions; these constants were recalled, not re-read at the pinned commits (TODO_VERIFY).", "Slaney norm multiplies band k by 2/(f_{k+2} - f_k)."]
+    assumptions: ["Band centres are points 1..n_mels of n_mels+2 points equally spaced in mel between mel(fmin) and mel(fmax), as in the librosa and torchaudio triangular-filter construction.", "Slaney constants f_sp = 200/3, min_log_hz = 1000, logstep = ln(6.4)/27, HTK mel = 2595 log10(1 + f/700), and Slaney norm 2/(f_{k+2} - f_k) as read in librosa at the CLM-018 pin."]
     derivation: "Computed in the README runnable block from the stated formulas."
     limitations: ["Centre frequencies do not by themselves predict the perceptual damage; see CLM-023."]
     applicability: "Quantifying how far a mismatched mel moves energy before any listening test."
@@ -450,22 +450,79 @@ claims:
     applicability: "Choosing what to measure (phase, f0, singing) when comparing vocoder families."
     curriculum_usage: { lessons: ["9.6"], labs: ["LAB-C"], assessments: [] }
   - id: CLM-027
-    claim: "TODO_VERIFY: Vocos paper (arXiv 2306.00814) quality scores (MOS/UTMOS/PESQ) and its reported speed ratio versus HiFi-GAN and BigVGAN, its hardware, and its venue (ICLR 2024 per dossier) were not read; no number is asserted."
-    provenance: TODO_VERIFY
+    claim: "Vocos (arXiv 2306.00814) reports, at 24 kHz with 100 mel bins, n_fft 1024 and hop 256 on LibriTTS: Table 1 UTMOS HiFi-GAN 3.669, iSTFTNet 3.564, BigVGAN 3.749, Vocos 3.734, ground truth 4.058, and PESQ BigVGAN 3.693 versus Vocos 3.70; Table 2 MOS ground truth 3.81, HiFi-GAN 3.54, iSTFTNet 3.57, BigVGAN 3.64, Vocos 3.62 with no significant Vocos/BigVGAN difference (p > 0.05); Section 4.3 / Table 6 (one A100 GPU and an AMD EPYC 7542 CPU, batch 16 of 1 s clips, PyTorch) speed in multiples of real time GPU/CPU HiFi-GAN 495.54/5.84, BigVGAN 98.61/0.40, iSTFTNet 1045.94/14.44, Vocos 6696.52/169.63, with 13.5M parameters for Vocos versus 14.0M for HiFi-GAN and the compared BigVGAN; the text says Vocos operates 'approximately 13 times faster than HiFi-GAN and nearly 70 times faster than BigVGAN'. Figure 3 shows an out-of-distribution singing example qualitatively, without a number. Author-reported."
+    provenance: VERIFIED_FACT
     domain: fourier_vocoder
     concepts: [vocos, mos, real_time_factor]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Placeholder; must not support a required outcome."]
-    applicability: "Follow-up research pass."
-    curriculum_usage: { lessons: ["9.6"], labs: [], assessments: [] }
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY / AUTHOR-REPORTED"
+    evidence: [{ source_type: paper, tier: 1, title: "Vocos: Closing the gap between time-domain and Fourier-based neural vocoders for high-quality audio synthesis", authors: "Hubert Siuzdak", year: "2023", url: "https://arxiv.org/abs/2306.00814", section: "Section 4.3; Figure 3; Table 1; Table 2; Table 6", table: "Table 1; Table 2; Table 6", accessed_at: "2026-12-01" }]
+    numeric_metadata: { numeric_type: measured_behavior, workload: "LibriTTS, 24 kHz mel inversion", hardware: "NVIDIA A100; AMD EPYC 7542", model: "HiFi-GAN, BigVGAN, iSTFTNet, Vocos", configuration: "batch 16 x 1 s, PyTorch", metric_definition: "UTMOS, PESQ, listening MOS; speed as multiple of real time", measurement_method: "author benchmark" }
+    limitations: ["Author-reported; batch-16 throughput, not single-stream latency.", "Publication venue unconfirmed: arXiv metadata has no venue and the gemelo-ai/vocos README cites the arXiv preprint; no venue is stated in this module (see CLM-028)."]
+    applicability: "Order-of-magnitude comparison of Fourier-head and time-domain vocoders; re-measure on your hardware."
+    curriculum_usage: { lessons: ["9.6", "9.7"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-09"] }
   - id: CLM-028
-    claim: "TODO_VERIFY: (a) the number of scales in HiFi-GAN's multi-scale discriminator and the DiscriminatorP padding rule at the pinned commit; (b) venues for WaveNet (SSW 2016), Tacotron 2, Parallel WaveNet, WaveRNN, WaveGlow, MelGAN, Parallel WaveGAN, DiffWave, WaveGrad, UnivNet, iSTFTNet, BigVSAN; (c) BigVGAN MOS and section pointers; (d) QHARMA-GAN (2507.01611) singing f0 detail and EffVOC (2609.04226) 20 ms delay; (e) which PyTorch release rejects torch.stft without return_complex as called by HiFi-GAN's meldataset."
+    claim: "TODO_VERIFY: (a) the publication venue of Vocos (arXiv 2306.00814; arXiv metadata gives none and ICLR 2024 is not confirmed by any primary source read); (b) the WaveNet TTS layer/block configuration behind its 240 ms receptive field (not given in the paper text); (c) venues for WaveNet (SSW 2016), Parallel WaveNet, WaveRNN, WaveGlow, MelGAN and WaveGrad, whose arXiv comment fields state none. No lesson outcome depends on these items."
     provenance: TODO_VERIFY
     domain: vocoder_bibliography
-    concepts: [hifigan, bigvgan, bibliography]
+    concepts: [vocos, wavenet, bibliography]
     confidence: low
     currentness_status: "UNVERIFIED"
     limitations: ["Placeholder; must not support a required outcome."]
     applicability: "Follow-up research pass."
-    curriculum_usage: { lessons: ["9.4"], labs: [], assessments: [] }
+    curriculum_usage: { lessons: ["9.2", "9.6"], labs: [], assessments: [] }
+  - id: CLM-029
+    claim: "Venues stated in arXiv comment fields (export.arxiv.org API, read 2026-12-01): Tacotron 2 'Accepted to ICASSP 2018'; Parallel WaveGAN 'Accepted to the conference of ICASSP 2020'; DiffWave 'ICLR 2021 (oral)'; UnivNet 'Accepted to INTERSPEECH 2021'; iSTFTNet 'Accepted to ICASSP 2022'; BigVSAN 'Accepted at ICASSP 2024' (v2 notes that Eq. 5 of the previous version was wrong); HiFi-GAN 'NeurIPS 2020'; BigVGAN 'To appear at ICLR 2023'."
+    provenance: VERIFIED_FACT
+    domain: vocoder_bibliography
+    concepts: [bibliography]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions", authors: "Jonathan Shen et al.", year: "2017", url: "https://arxiv.org/abs/1712.05884", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "Parallel WaveGAN", authors: "Ryuichi Yamamoto, Eunwoo Song, Jae-Min Kim", year: "2019", url: "https://arxiv.org/abs/1910.11480", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "DiffWave: A Versatile Diffusion Model for Audio Synthesis", authors: "Zhifeng Kong et al.", year: "2020", url: "https://arxiv.org/abs/2009.09761", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "UnivNet: A Neural Vocoder with Multi-Resolution Spectrogram Discriminators for High-Fidelity Waveform Generation", authors: "Won Jang et al.", year: "2021", url: "https://arxiv.org/abs/2106.07889", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "iSTFTNet: Fast and Lightweight Mel-Spectrogram Vocoder Incorporating Inverse Short-Time Fourier Transform", authors: "Takuhiro Kaneko, Kou Tanaka, Hirokazu Kameoka, Shogo Seki", year: "2022", url: "https://arxiv.org/abs/2203.02395", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "BigVSAN: Enhancing GAN-based Neural Vocoders with Slicing Adversarial Network", authors: "Takashi Shibuya et al.", year: "2023", url: "https://arxiv.org/abs/2309.02836", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "HiFi-GAN: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis", authors: "Jungil Kong, Jaehyeon Kim, Jaekyoung Bae", year: "2020", url: "https://arxiv.org/abs/2010.05646", section: "arXiv comment field", accessed_at: "2026-12-01" }
+      - { source_type: paper, tier: 1, title: "BigVGAN: A Universal Neural Vocoder with Large-Scale Training", authors: "Sang-gil Lee, Wei Ping, Boris Ginsburg, Bryan Catanzaro, Sungroh Yoon", year: "2022", url: "https://arxiv.org/abs/2206.04658", section: "arXiv comment field", accessed_at: "2026-12-01" }
+    limitations: ["Venue as self-reported in arXiv comments; proceedings pages not opened. UnivNet and BigVSAN contents are not used beyond their venues."]
+    applicability: "Citing the vocoder literature with venues."
+    curriculum_usage: { lessons: ["9.1", "9.2", "9.6"], labs: [], assessments: [] }
+  - id: CLM-030
+    claim: "In pytorch/pytorch aten/src/ATen/native/SpectralOps.cpp, stft called on real input without return_complex only warns ('stft will soon require the return_complex parameter be given for real inputs') at tag v1.13.1 (as in 1.8.0-1.13.x; 1.7.0 used TORCH_WARN_ONCE), while at tag v2.0.0 a TORCH_CHECK(return_complexOpt.has_value(), 'stft requires the return_complex parameter be given for real inputs...') raises; the check is unchanged through v2.6.0."
+    provenance: VERIFIED_FACT
+    domain: dependency_drift
+    concepts: [dependency_drift, stft_padding]
+    confidence: high
+    currentness_status: "CURRENT CAUTION"
+    evidence:
+      - { source_type: source_code, tier: 1, title: "PyTorch stft argument check at v1.13.1", repository: "https://github.com/pytorch/pytorch", commit: "49444c3e546bf240bed24a101e747422d1f8a0ee", file: "aten/src/ATen/native/SpectralOps.cpp", symbol: "stft", verification_date: "2026-12-01", url: "https://github.com/pytorch/pytorch/blob/v1.13.1/aten/src/ATen/native/SpectralOps.cpp", accessed_at: "2026-12-01" }
+      - { source_type: source_code, tier: 1, title: "PyTorch stft argument check at v2.0.0", repository: "https://github.com/pytorch/pytorch", commit: "c263bd43e8e8502d4726643bc6fd046f0130ac0e", file: "aten/src/ATen/native/SpectralOps.cpp", symbol: "stft", verification_date: "2026-12-01", url: "https://github.com/pytorch/pytorch/blob/v2.0.0/aten/src/ATen/native/SpectralOps.cpp", accessed_at: "2026-12-01" }
+    limitations: ["Read from source at release tags; not executed. The 1.8 documentation already says the argument must be given, but the code only warned until 2.0.0."]
+    applicability: "Pinning PyTorch for HiFi-GAN-family feature code, or patching the call."
+    curriculum_usage: { lessons: ["9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1"] }
+  - id: CLM-031
+    claim: "The pinned HiFi-GAN meldataset.mel_spectrogram, which calls torch.stft on a real waveform without return_complex, raises on PyTorch 2.0.0 and later and only warns on 1.8.0-1.13.1; this is derived from the PyTorch source at release tags and was not executed."
+    provenance: DERIVED
+    domain: dependency_drift
+    concepts: [dependency_drift, mel_contract]
+    confidence: high
+    currentness_status: "CURRENT CAUTION"
+    assumptions: ["HiFi-GAN call as in CLM-007 (no return_complex argument, real input).", "PyTorch behaviour by release as in CLM-030."]
+    derivation: "CLM-007 shows the call omits return_complex on a real tensor; CLM-030 shows that from v2.0.0 the stft TORCH_CHECK requires the argument for real inputs; therefore the call fails from 2.0.0 on."
+    limitations: ["Not run; a fork that adds return_complex=True and takes the magnitude from the complex output avoids the failure without changing the contract."]
+    applicability: "Diagnosing a training-image rebuild that breaks HiFi-GAN feature extraction."
+    curriculum_usage: { lessons: ["9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1"] }
+  - id: CLM-032
+    claim: "EffVOC (arXiv 2609.04226) builds on an efficient low-delay speech vocoder and synthesizes wideband or fullband speech from either amplitude-spectrum or mel inputs; its abstract reports a low-delay approach '20 ms vs. 32 ms or more' with subjective MOS WB 4.17/4.15 and FB 4.14/4.11 for amplitude spectrum/mel representations. Author-reported, abstract-level."
+    provenance: VERIFIED_FACT
+    domain: streaming_vocoder
+    concepts: [algorithmic_latency, streaming_vocoder]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 2, title: "EffVOC: Low-Delay Efficient Speech Waveform Reconstruction from Spectral Representations Without Phase", authors: "Renzheng Shi, Simon Welker, Timo Gerkmann, Tim Fingscheidt", year: "2026", url: "https://arxiv.org/abs/2609.04226", section: "Abstract; Introduction", accessed_at: "2026-12-01" }]
+    limitations: ["Preprint; MOS protocol and hardware not imported."]
+    applicability: "Lower bound reference for algorithmic delay in streaming vocoders."
+    curriculum_usage: { lessons: ["9.7"], labs: ["LAB-D"], assessments: [] }

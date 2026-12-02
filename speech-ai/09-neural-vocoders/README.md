@@ -33,7 +33,7 @@ Scope boundaries:
 - Chunked streaming systems, jitter buffers and capacity belong to Speech Module 11.
 - MOS/MUSHRA protocol, UTMOS and confidence intervals belong to Speech Module 12.
 
-**Research cutoff:** 2026-11-29. The HiFi-GAN and WaveNet papers were read in full for the cited sections on 2026-11-30. HiFi-GAN, BigVGAN, Vocos, torchaudio and librosa source files were read at pinned commits on 2026-11-29/30. BigVGAN, Vocos and 2025-2026 frontier papers are cited at abstract or README level; every unread item is marked TODO_VERIFY.
+**Research cutoff:** 2026-11-29. The HiFi-GAN and WaveNet papers were read in full for the cited sections on 2026-11-30. HiFi-GAN, BigVGAN, Vocos, torchaudio and librosa source files were read at pinned commits on 2026-11-29/30. A 2026-12-01 verification pass read BigVGAN Tables 1-2, Vocos Tables 1, 2 and 6, the EffVOC abstract, the arXiv comment fields that state venues, librosa's mel-scale constants, and PyTorch's `stft` argument check at release tags. The remaining 2025-2026 frontier papers are cited at abstract level; every unread item is marked TODO_VERIFY.
 
 **Module Orientation**
 
@@ -207,7 +207,7 @@ Why did a model that produced very natural speech become a reference rather than
 - **Autoregressive waveform model:** WaveNet factorizes $p(\mathbf{x})=\prod_{t=1}^{T} p(x_t \mid x_1,\dots,x_{t-1})$ and samples one value at a time (**O**, CLM-001).
 - **Dilated causal convolution:** a convolution that sees only past samples and skips inputs with a step (the dilation). WaveNet doubles dilation per layer, $1, 2, 4, \dots, 512$, then repeats the block; each block has a receptive field of 1024 samples (**O**, CLM-001).
 - **Mu-law companding:** a logarithmic mapping applied before quantizing to 256 classes, so the softmax has 256 outputs instead of 65,536 for 16-bit audio (**O**, CLM-001).
-- **Non-autoregressive families:** Parallel WaveNet (distillation), WaveRNN (compact AR), WaveGlow (flow), MelGAN and Parallel WaveGAN (GAN with multi-scale or multi-resolution STFT objectives), DiffWave and WaveGrad (diffusion with an iteration-count knob), iSTFTNet (inverse STFT replaces final upsampling) (**O**, CLM-003; abstract-level, venues TODO_VERIFY).
+- **Non-autoregressive families:** Parallel WaveNet (distillation), WaveRNN (compact AR), WaveGlow (flow), MelGAN and Parallel WaveGAN (GAN with multi-scale or multi-resolution STFT objectives), DiffWave and WaveGrad (diffusion with an iteration-count knob), iSTFTNet (inverse STFT replaces final upsampling) (**O**, CLM-003; abstract-level). Venues stated in the arXiv comment field: Parallel WaveGAN ICASSP 2020, DiffWave ICLR 2021 (oral), iSTFTNet ICASSP 2022 (**O**, CLM-029); the others are not stated there (TODO_VERIFY, CLM-028).
 
 $$
 f(x) = \operatorname{sign}(x)\,\frac{\ln(1+\mu|x|)}{\ln(1+\mu)}, \qquad -1<x<1,\ \mu=255
@@ -249,7 +249,7 @@ Training is parallel (teacher forcing: all past samples are known). Inference is
 *Steps.*
 - One block: 1024 samples = $1024/16{,}000 = 64$ ms.
 - Three blocks: $1+3\times1023 = 3070$ samples = 191.9 ms; four blocks: 4093 samples = 255.8 ms.
-- The paper's TTS receptive field was 240 ms = 3840 samples, between three and four blocks. Its exact TTS layer configuration was not located in the text read (TODO_VERIFY, CLM-028).
+- The paper's TTS receptive field was 240 ms = 3840 samples, between three and four blocks. The paper states only the 240 ms figure; no TTS layer or block count appears anywhere in its text, so the exact configuration is unpublished (TODO_VERIFY, CLM-028). Three full blocks plus a partial fourth, or a different kernel size, are both consistent with 240 ms.
 - Mu-law: $f(0.01) = \ln(3.55)/\ln(256) = 1.2669/5.5452 = 0.2285$; level $(0.2285+1)/2\times255 = 156.6 \to 157$. Linear: $(0.01+1)/2\times 255 = 128.8 \to 129$, just one step above zero-level 128 (rounding to nearest).
 
 *Result.* A quiet sample lands 29 levels above the midpoint under mu-law and 1 level above under linear quantization.
@@ -343,7 +343,8 @@ What exactly does HiFi-GAN optimize, with which weights, and where in the code i
 
 - **Least-squares GAN (LSGAN):** the discriminator pushes real outputs to 1 and generated outputs to 0 with squared error; the generator pushes generated outputs to 1 (HiFi-GAN Eq. 1-2) (**O**, CLM-004).
 - **Multi-period discriminator (MPD):** for each period $p\in\{2,3,5,7,11\}$, reshape length-$T$ audio into a $T/p \times p$ grid and apply 2D convolutions with kernel width 1 on the period axis, so each sub-discriminator sees samples spaced $p$ apart. Periods are chosen to avoid overlaps (**O**, CLM-004).
-- **Multi-scale discriminator (MSD):** MelGAN's discriminator applied to audio at several scales (**O**, CLM-004); the number of scales was not re-read in this pass (TODO_VERIFY, CLM-028).
+- **Multi-scale discriminator (MSD):** MelGAN's discriminator applied at three scales: raw audio, $\times2$ average-pooled and $\times4$ average-pooled (**O**, CLM-004). In the pinned code, `MultiScaleDiscriminator` holds three `DiscriminatorS` (the first built with spectral norm) and two `AvgPool1d(4, 2, padding=2)` between them (**O**, CLM-006). With the five MPD periods that gives $K = 5 + 3 = 8$ sub-discriminators.
+- **MPD code detail:** the first four `Conv2d` layers of `DiscriminatorP` use kernel $(5,1)$, stride $(3,1)$ and padding $(\text{get\_padding}(5,1), 0) = (2, 0)$ with the 5 hard-coded, so the constructor's `kernel_size` argument does not change the padding; `get_padding(k, d) = (k d - d)/2` (**O**, CLM-006).
 - **Feature-matching loss:** L1 distance between discriminator intermediate features of real and generated audio, averaged per layer (Eq. 4).
 - **Mel loss:** L1 between log-mels of real and generated audio (Eq. 3), computed with the loss contract (`fmax_for_loss`), not the input contract (**O**, CLM-007).
 
@@ -354,7 +355,7 @@ $$
 
 where:
 
-- $G$ is the generator and $D_k$ the $k$-th sub-discriminator across MPD and MSD ($K$ in total);
+- $G$ is the generator and $D_k$ the $k$-th sub-discriminator across MPD and MSD ($K = 8$ for HiFi-GAN);
 - $\mathcal{L}_{\text{Adv}}(G;D_k) = \mathbb{E}_s[(D_k(G(s))-1)^2]$, with $s$ the input mel;
 - $\mathcal{L}_{FM}(G;D_k)=\mathbb{E}\big[\sum_i \frac{1}{N_i}\lVert D_k^i(x)-D_k^i(G(s))\rVert_1\big]$ over the layers $i$ of $D_k$ with $N_i$ features;
 - $\mathcal{L}_{Mel}=\mathbb{E}\lVert\phi(x)-\phi(G(s))\rVert_1$ with $\phi$ the log-mel transform.
@@ -455,7 +456,7 @@ where:
 - $200/3$ Hz per mel is the linear segment of the Slaney scale, which reaches 15 mel at 1 kHz;
 - $\ln(6.4)/27$ is the Slaney log step per mel above 1 kHz.
 
-These are the standard library definitions; the constants were not re-read at the pinned commits (TODO_VERIFY within CLM-021).
+These constants match librosa at the pinned commit: `hz_to_mel` uses `2595.0 * np.log10(1.0 + frequencies / 700.0)` for HTK and `f_sp = 200.0 / 3`, `min_log_hz = 1000.0`, `logstep = np.log(6.4) / 27.0` for Slaney, and `filters.mel` applies `enorm = 2.0 / (mel_f[2:n_mels+2] - mel_f[:n_mels])` under its default `norm="slaney"` (**O**, CLM-018).
 
 Band centres: with $n$ bands between $f_{\min}$ and $f_{\max}$, take $n+2$ points equally spaced in mel from $m(f_{\min})$ to $m(f_{\max})$ and map back to Hz. Band $j$ (0-based) has lower edge point $j$, centre point $j+1$, upper edge point $j+2$. Slaney normalization multiplies band $j$ by $2/(f_{j+2}-f_j)$.
 
@@ -472,7 +473,9 @@ Band centres: with $n$ bands between $f_{\min}$ and $f_{\max}$, take $n+2$ point
 
 A vocoder is a learned inverse of one specific feature map. Its first convolution has learned weights for "band $j$ at level $v$". If band $j$ means a different frequency, or level $v$ means a different energy, the network extrapolates. HiFi-GAN's authors excluded MelGAN and MoL WaveNet from their Tacotron 2 comparison because of pre-processing differences such as frequency clipping, and state that input-representation mismatch produced low-quality audio (**O**, CLM-009). That is the mechanism of this lesson stated by the people who trained the model.
 
-There is also a library-version trap. HiFi-GAN's pinned `meldataset.py` calls `librosa_mel_fn(sampling_rate, n_fft, num_mels, fmin, fmax)` positionally (**O**, CLM-007). librosa's current signature is keyword-only (`mel(*, sr, n_fft, ...)`). The changelog says 0.9.0 (2022-02-07) restricted positional arguments, 0.9.1 (2022-02-15) turned those errors into warnings, and 0.10.0 (2023-02-20, PR #1521) removed backward compatibility. So the call raises on 0.9.0 and on 0.10.0 or later, and only warns on 0.9.1-0.9.2 (**O**, CLM-018). The dangerous fix is not the `TypeError`; it is replacing the call with a different mel function "that works" and silently changing scale, norm or floor. BigVGAN already calls librosa with keywords (**O**, CLM-013).
+There are also two library-version traps. The first is librosa. HiFi-GAN's pinned `meldataset.py` calls `librosa_mel_fn(sampling_rate, n_fft, num_mels, fmin, fmax)` positionally (**O**, CLM-007). librosa's current signature is keyword-only (`mel(*, sr, n_fft, ...)`). The changelog says 0.9.0 (2022-02-07) restricted positional arguments, 0.9.1 (2022-02-15) turned those errors into warnings, and 0.10.0 (2023-02-20, PR #1521) removed backward compatibility. So the call raises on 0.9.0 and on 0.10.0 or later, and only warns on 0.9.1-0.9.2 (**O**, CLM-018). The dangerous fix is not the `TypeError`; it is replacing the call with a different mel function "that works" and silently changing scale, norm or floor. BigVGAN already calls librosa with keywords (**O**, CLM-013).
+
+The second is PyTorch. The same `mel_spectrogram` calls `torch.stft(..., center=False)` without `return_complex`. In PyTorch's `aten/src/ATen/native/SpectralOps.cpp`, releases 1.8.0 through 1.13.1 only warn that `stft` "will soon require the return_complex parameter be given for real inputs"; from 2.0.0 a `TORCH_CHECK` raises "stft requires the return_complex parameter be given for real inputs" (**O**, CLM-030). Therefore the pinned HiFi-GAN feature code fails on PyTorch 2.0 or later. This conclusion is derived from the source at the release tags; the code was not executed (**D**, CLM-031). Passing `return_complex=True` and computing $\sqrt{\mathrm{re}^2+\mathrm{im}^2+10^{-9}}$ from the complex output, as BigVGAN does (**O**, CLM-013), keeps the contract; switching to a different extractor to "make it run" does not.
 
 A small source detail: in HiFi-GAN's `mel_spectrogram`, the cache test `if fmax not in mel_basis` checks a key that is never stored (keys are `str(fmax)+'_'+device`), so the basis is rebuilt every call. That is a speed bug, not a contract bug (**O**, CLM-007).
 
@@ -490,7 +493,7 @@ flowchart TD
 **Break cases:**
 - BigVGAN v2 22 kHz full-band checkpoint behind an acoustic model trained on HiFi-GAN V1 mels ($f_{\max}$ 8000): the README offers the `fmax8k` variant for exactly this case (**O**, CLM-012);
 - a team "upgrades" feature extraction to torchaudio and keeps the HiFi-GAN checkpoint (issue #170 asks how to make that substitution) (**H**, CLM-023);
-- `pip install -U librosa` in a HiFi-GAN training image;
+- `pip install -U librosa` or a PyTorch 2.x base image under the pinned HiFi-GAN training code (**D**, CLM-031);
 - Vocos fed 22.05 kHz mels: wrong rate, wrong band count, wrong scale, wrong floor at once.
 
 **Worked Example (diff before you listen):**
@@ -530,7 +533,7 @@ When should you choose a large universal time-domain GAN vocoder, and when a fra
 
 - **Snake activation:** $\operatorname{snake}(x)=x+\frac{1}{\alpha}\sin^2(\alpha x)$ with a learned per-channel $\alpha$; SnakeBeta uses a separate $\beta$ for the amplitude: $x+\frac{1}{\beta}\sin^2(\alpha x)$. Both store parameters in log scale when `snake_logscale` is set (**O**, CLM-010, CLM-011).
 - **Anti-aliased activation:** the nonlinearity is wrapped in `Activation1d`, which upsamples, applies the activation and low-pass downsamples, to limit aliasing created by the nonlinearity (**O**, CLM-010).
-- **BigVGAN:** a HiFi-GAN-style generator with Snake and anti-aliasing, 112M parameters at full size, whose abstract reports good out-of-distribution generalization without fine-tuning (author-reported) (**O**, CLM-014). MOS values not imported (TODO_VERIFY, CLM-028).
+- **BigVGAN:** a HiFi-GAN-style generator with Snake and anti-aliasing, 112M parameters at full size, whose abstract reports good out-of-distribution generalization without fine-tuning (author-reported) (**O**, CLM-014). On LibriTTS test (Table 2, MOS with 95% CI), ground truth scores 4.40, HiFi-GAN V1 4.08, BigVGAN-base (14M) 4.10 and BigVGAN (112M) 4.11; the authors say the three "perform comparably well in terms of MOS". Table 1 (24 kHz, one RTX 8000) reports synthesis at $93.75\times$ real time for HiFi-GAN V1, $70.18\times$ for BigVGAN-base and $31.87\times$ for BigVGAN. BigVGAN also replaces HiFi-GAN's MSD with a multi-resolution discriminator (MRD) (**O**, CLM-014; author-reported).
 - **Fourier head (Vocos):** the backbone runs at the frame rate; a linear layer emits $n_{\text{fft}}+2$ numbers per frame, split into log-magnitude and phase for $n_{\text{fft}}/2+1$ bins; magnitude is $\exp$ then clipped at 100; the complex spectrum $S = |S|(\cos\phi + j\sin\phi)$ goes through an inverse STFT (**O**, CLM-016).
 - **NOLA (nonzero overlap-add):** an inverse STFT divides by the summed squared window envelope; Vocos asserts the envelope exceeds $10^{-11}$ (**O**, CLM-016).
 
@@ -545,7 +548,9 @@ where $n_{\text{fft}}+2 = 2(n_{\text{fft}}/2+1)$ counts one magnitude and one ph
 1. Vocos: $n_{\text{fft}}=1024$, so $1026$ outputs per frame: 513 magnitudes and 513 phases.
 2. Frame rate $24{,}000/256 = 93.75$.
 3. Values per second $1026\times93.75 = 96{,}187.5$ for 24,000 output samples per second: about 4.0 times overcomplete, because the STFT with hop $n_{\text{fft}}/4$ is redundant.
-4. No upsampling stack: all convolutions run at 93.75 steps/s instead of up to 24,000 steps/s in a time-domain generator's last layers. That is where the speed comes from. Vocos's reported speed ratio and quality numbers were not read (TODO_VERIFY, CLM-027).
+4. No upsampling stack: all convolutions run at 93.75 steps/s instead of up to 24,000 steps/s in a time-domain generator's last layers. That is where the speed comes from.
+5. What the authors measured (Vocos paper Sec. 4.3, Table 6: one A100 GPU and an AMD EPYC 7542 CPU, batch 16 of 1 s clips, PyTorch, 24 kHz). Speed in multiples of real time (xRT), GPU / CPU: HiFi-GAN 495.54 / 5.84, BigVGAN 98.61 / 0.40, iSTFTNet 1045.94 / 14.44, Vocos 6696.52 / 169.63, with 13.5M parameters for Vocos versus 14.0M for HiFi-GAN and for the BigVGAN they compared. On GPU that is $6696.52/495.54 = 13.5\times$ HiFi-GAN and $6696.52/98.61 = 67.9\times$ BigVGAN, which the paper words as "approximately 13 times" and "nearly 70 times"; on CPU the ratios are $29.0\times$ and $424\times$ (**O**, CLM-027; author-reported).
+6. Quality on LibriTTS (Table 1): UTMOS HiFi-GAN 3.669, iSTFTNet 3.564, BigVGAN 3.749, Vocos 3.734, ground truth 4.058; PESQ BigVGAN 3.693, Vocos 3.70. Listening MOS (Table 2): ground truth 3.81, HiFi-GAN 3.54, iSTFTNet 3.57, BigVGAN 3.64, Vocos 3.62, with no significant Vocos/BigVGAN difference reported ($p>0.05$) (**O**, CLM-027; author-reported). The BigVGAN in this comparison is the one the Vocos authors evaluated; compare its row with BigVGAN's own Table 1 only by ratio, never across papers by absolute speed.
 
 **Mechanism Explanation:**
 
@@ -566,7 +571,7 @@ flowchart LR
 **Break cases:**
 - changing Vocos hop or window without checking the overlap-add envelope (NOLA assert);
 - training BigVGAN with `use_cuda_kernel=True` (inference only);
-- singing or out-of-domain pitch with a Fourier-head vocoder: preprints report phase or f0 weaknesses (detail TODO_VERIFY, CLM-028);
+- singing or out-of-domain pitch with a Fourier-head vocoder: the Vocos paper shows an out-of-distribution singing example only qualitatively (Fig. 3, no number) (**O**, CLM-027), and the "Revisiting Vocos" preprint argues phase is its weaker output (**O**, CLM-026). Whether that becomes f0 or harmonic error on your material is a measurement to make (LAB C), not a reported result;
 - assuming a universal checkpoint removes the mel contract: BigVGAN still needs its own config's mel (**O**, CLM-012).
 
 **Worked Example (cost shape):**
@@ -585,8 +590,8 @@ flowchart LR
 **Guided Practice:** (a) Compute values per second for a Fourier head with $n_{\text{fft}}=512$, $h=128$ at 16 kHz. (b) From the pinned `bigvgan.py`, list where `Activation1d` is applied and what `use_tanh_at_final` does.
 
 **Feedback Contract:**
-- *Expected Evidence*: (a) $514\times125 = 64{,}250$ values/s, 4.02 times 16,000. (b) Activation1d around each Snake/SnakeBeta in the AMP blocks, plus whatever final activation precedes `conv_post` (confirm in source; not traced line by line in this revision, TODO_VERIFY); tanh only if the flag is true (false in v2 configs).
-- *Common Failure*: Calling Vocos "a GAN without discriminators": it is trained adversarially too (config `mrd_loss_coeff`, `mel_loss_coeff 45` per the dossier).
+- *Expected Evidence*: (a) $514\times125 = 64{,}250$ values/s, 4.02 times 16,000. (b) Activation1d around each Snake/SnakeBeta in the AMP blocks, and once more before `conv_post`: `BigVGAN.__init__` builds `activation_post` as `Snake` or `SnakeBeta` per `h.activation` (anything else raises `NotImplementedError`) and wraps it in `Activation1d`; `forward` runs `activation_post`, then `conv_post`, then `tanh` if `use_tanh_at_final` (which defaults to true when the key is absent) or else `clamp(-1, 1)`. The v2 configs set the flag false, so v2 checkpoints clamp (**O**, CLM-010, CLM-011).
+- *Common Failure*: Calling Vocos "a GAN without discriminators": it is trained adversarially too, with a mel loss alongside (look up the loss coefficients in the pinned `configs/vocos.yaml`; this module does not import their values).
 - *Diagnostic Hint*: For phase artifacts, compare group delay or instantaneous frequency, not only mel L1.
 - *Concept to Revisit*: Fourier head; NOLA; Snake.
 
@@ -628,7 +633,9 @@ where:
 
 HiFi-GAN Table 1 reports V1 at 3,701 kHz on a V100 ($\times167.86$) and 31.74 kHz on a 2.6 GHz laptop CPU ($\times1.43$), fp32, ground-truth mels, LJSpeech (**O**, CLM-008; author-reported). Note the rounding: $31.74/22.05 = 1.4395$, printed as 1.43; $3701/22.05 = 167.85$, printed as 167.86 because 3,701 is itself rounded.
 
-Streaming adds costs that offline RTF hides. A 2025 comparison lists limited parallelism, inter-frame dependency and parameter-loading overhead as streaming bottlenecks on CPU; MelFlow reports 32 ms algorithmic and 48 ms total latency at 16 kHz with a flow-matching vocoder (**O**, CLM-025; author-reported, abstract-level). Streaming system design is Speech Module 11.
+Streaming adds costs that offline RTF hides. A 2025 comparison lists limited parallelism, inter-frame dependency and parameter-loading overhead as streaming bottlenecks on CPU; MelFlow reports 32 ms algorithmic and 48 ms total latency at 16 kHz with a flow-matching vocoder (**O**, CLM-025; author-reported, abstract-level). EffVOC (2026) reports 20 ms algorithmic delay "vs. 32 ms or more" for compared methods, with MOS 4.17/4.15 wideband and 4.14/4.11 fullband for amplitude-spectrum/mel inputs (**O**, CLM-032; author-reported, abstract-level). Streaming system design is Speech Module 11.
+
+Throughput numbers are also batch- and hardware-specific. Vocos's speed table measures batches of 16 one-second clips: BigVGAN at $0.40\times$ real time on the EPYC CPU is RTF $1/0.40 = 2.5$, slower than real time, while the same model is $98.61\times$ on the A100 (**O**, CLM-027). A vocoder choice that is fine on a GPU pool can be infeasible on a CPU pool.
 
 Quality on predicted mels is the other gap. HiFi-GAN's end-to-end test with Tacotron 2 mels reports V1 MOS 3.91 without fine-tuning and 4.18 after fine-tuning on teacher-forced predictions for up to 100k steps, ground truth 4.23. Their Figure 3 shows that mel error against the predicted mel *increased* after fine-tuning while perceived quality rose (**O**, CLM-009; author-reported). Whether that transfers to your acoustic model is a hypothesis to test (**H**, CLM-024).
 
@@ -648,6 +655,7 @@ Quality on predicted mels is the other gap. HiFi-GAN's end-to-end test with Taco
 - Streaming algorithmic floor: $(8+2)\times256/22{,}050 = 0.1161$ s = 116.1 ms before any compute.
 - MelFlow's 32 ms at 16 kHz is 512 samples of algorithmic delay, for comparison.
 - Fine-tuning effect from Table 4: $4.18-3.91 = +0.27$ MOS; remaining gap to ground truth 0.05.
+- CPU pool from Vocos Table 6: HiFi-GAN RTF $1/5.84 = 0.171$, Vocos $1/169.63 = 0.0059$, BigVGAN $1/0.40 = 2.5$ (batch 16, author-reported).
 
 *Result.* The offline RTF of 0.027 says nothing about the 116 ms floor set by chunking; fine-tuning on predicted mels closed most of the reported gap in the paper's setting.
 
@@ -669,10 +677,10 @@ Quality on predicted mels is the other gap. HiFi-GAN's end-to-end test with Taco
 
 **REFERENCE / BASELINE**
 
-- [WaveNet: A Generative Model for Raw Audio](https://arxiv.org/abs/1609.03499) — van den Oord et al. (2016). Reading pointers: Section 2 Eq. 1 (factorization), Section 2.1 (dilations $1\ldots512$, 1024-sample block), Section 2.2 (mu-law, $\mu=255$, 256 values) (**O**, CLM-001). Venue TODO_VERIFY.
-- [Tacotron 2](https://arxiv.org/abs/1712.05884) — Shen et al. (2017). Two-stage text-to-mel-to-vocoder design (**O**, CLM-002; abstract-level).
-- [HiFi-GAN](https://arxiv.org/abs/2010.05646) — Kong, Kim, Bae (NeurIPS 2020). Reading pointers: Section 2.3 (MPD/MSD), Section 2.4 Eq. 1-8 ($\lambda_{fm}=2$, $\lambda_{mel}=45$), Table 1 (MOS and speed), Section 4.4 with Table 4, Figure 3 and footnote 4 (predicted mels and input mismatch) (**O**, CLM-004, CLM-008, CLM-009).
-- Non-autoregressive families: [Parallel WaveNet](https://arxiv.org/abs/1711.10433), [WaveRNN](https://arxiv.org/abs/1802.08435), [WaveGlow](https://arxiv.org/abs/1811.00002), [MelGAN](https://arxiv.org/abs/1910.06711), [Parallel WaveGAN](https://arxiv.org/abs/1910.11480), [DiffWave](https://arxiv.org/abs/2009.09761), [WaveGrad](https://arxiv.org/abs/2009.00713), [iSTFTNet](https://arxiv.org/abs/2203.02395) (**O**, CLM-003; abstract-level, venues TODO_VERIFY).
+- [WaveNet: A Generative Model for Raw Audio](https://arxiv.org/abs/1609.03499) — van den Oord et al. (2016). Reading pointers: Section 2 Eq. 1 (factorization), Section 2.1 (dilations $1\ldots512$, 1024-sample block), Section 2.2 (mu-law, $\mu=255$, 256 values), Section 3.2 (240 ms TTS receptive field) (**O**, CLM-001). Venue not stated in the arXiv metadata (TODO_VERIFY, CLM-028).
+- [Tacotron 2](https://arxiv.org/abs/1712.05884) — Shen et al. (ICASSP 2018 per the arXiv comment). Two-stage text-to-mel-to-vocoder design (**O**, CLM-002, CLM-029; abstract-level).
+- [HiFi-GAN](https://arxiv.org/abs/2010.05646) — Kong, Kim, Bae (NeurIPS 2020). Reading pointers: Section 2.2-2.3 (MSD with three scales; MPD), Section 2.4 Eq. 1-8 ($\lambda_{fm}=2$, $\lambda_{mel}=45$), Table 1 (MOS and speed), Section 4.4 with Table 4, Figure 3 and footnote 4 (predicted mels and input mismatch) (**O**, CLM-004, CLM-008, CLM-009).
+- Non-autoregressive families: [Parallel WaveNet](https://arxiv.org/abs/1711.10433), [WaveRNN](https://arxiv.org/abs/1802.08435), [WaveGlow](https://arxiv.org/abs/1811.00002), [MelGAN](https://arxiv.org/abs/1910.06711), [Parallel WaveGAN](https://arxiv.org/abs/1910.11480), [DiffWave](https://arxiv.org/abs/2009.09761), [WaveGrad](https://arxiv.org/abs/2009.00713), [iSTFTNet](https://arxiv.org/abs/2203.02395) (**O**, CLM-003; abstract-level). Venues from arXiv comments: Parallel WaveGAN ICASSP 2020, DiffWave ICLR 2021 (oral), iSTFTNet ICASSP 2022 (**O**, CLM-029); Parallel WaveNet, WaveRNN, WaveGlow, MelGAN and WaveGrad have no venue in their arXiv metadata (TODO_VERIFY, CLM-028).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-008, CLM-012, CLM-014 and CLM-015; not an industry survey): a GAN or Fourier-head mel vocoder *whose mel contract matches the acoustic model field by field*, chosen from a released checkpoint with a published config (BigVGAN v2 with the matching $f_{\max}$ variant, HiFi-GAN fine-tuned on predicted mels, or Vocos for 24 kHz/100-band pipelines), with a contract diff in CI and RTF plus first-audio delay measured on target hardware.
 
@@ -686,24 +694,26 @@ Quality on predicted mels is the other gap. HiFi-GAN's end-to-end test with Taco
 
 - Streaming: [2506.03554](https://arxiv.org/abs/2506.03554) (Yoneyama et al., 2025) on CPU latency-throughput and streaming bottlenecks; [MelFlow, 2509.15085](https://arxiv.org/abs/2509.15085) (Welker et al., 2025): 16 kHz, 32 ms algorithmic and 48 ms total latency (**O**, CLM-025).
 - Phase and discriminators: [Revisiting Vocos, 2607.24323](https://arxiv.org/abs/2607.24323) (2026); [Universal Harmonic Discriminator, 2512.03486](https://arxiv.org/abs/2512.03486) (2025); range-null space vocoders [2507.20731](https://arxiv.org/abs/2507.20731) and [2603.08574](https://arxiv.org/abs/2603.08574) (**O**, CLM-026).
-- [Vocos, 2306.00814](https://arxiv.org/abs/2306.00814): architecture taken from code; quality, speed ratio and venue TODO_VERIFY (CLM-027).
-- [BigVGAN, 2206.04658](https://arxiv.org/abs/2206.04658): abstract and repository read; MOS TODO_VERIFY (**O**, CLM-014).
-- `TODO_VERIFY` (CLM-028): QHARMA-GAN (2507.01611) singing f0 detail, EffVOC (2609.04226) 20 ms delay, BigVSAN (2309.02836), UnivNet (2106.07889); no result is claimed.
+- [Vocos, 2306.00814](https://arxiv.org/abs/2306.00814) (Siuzdak, 2023): architecture taken from code; Tables 1, 2 and 6 and Sec. 4.3 read for UTMOS/PESQ/MOS and A100/EPYC speed (**O**, CLM-027; author-reported). Venue unconfirmed: the arXiv metadata gives none and the repository cites the arXiv preprint (TODO_VERIFY, CLM-028).
+- [BigVGAN, 2206.04658](https://arxiv.org/abs/2206.04658) (ICLR 2023 per the arXiv comment): Table 1 (speed, parameters), Table 2 (LibriTTS MOS/SMOS), Sec. 4.2 (MSD replaced by MRD) (**O**, CLM-014, CLM-029).
+- [EffVOC, 2609.04226](https://arxiv.org/abs/2609.04226) (Shi, Welker, Gerkmann, Fingscheidt, 2026): 20 ms algorithmic delay, wideband/fullband from amplitude spectrum or mel (**O**, CLM-032; abstract-level).
+- [UnivNet, 2106.07889](https://arxiv.org/abs/2106.07889) (INTERSPEECH 2021) and [BigVSAN, 2309.02836](https://arxiv.org/abs/2309.02836) (ICASSP 2024; its v2 comment says Eq. 5 of v1 was wrong): venues from arXiv comments only; no result is claimed (**O**, CLM-029).
 
 **LEGACY / INSUFFICIENT:**
 - autoregressive sample-by-sample vocoders for serving (WaveNet MoL at $\times0.003$ real time in HiFi-GAN Table 1);
 - "80 bands and hop 256" treated as the whole contract;
 - choosing a vocoder by checkpoint name without reading its config's $f_{\max}$;
 - offline RTF quoted as streaming latency;
-- unpinned librosa in a HiFi-GAN-family training image.
+- unpinned librosa or PyTorch in a HiFi-GAN-family training image.
 
 **PRODUCTION SOURCE TRACE**
 
-- `jik876/hifi-gan` @ `4769534d45265d52a904b850da5a622601885777` (read 2026-11-30): `config_v1.json`; `models.py` `Generator`, `MultiPeriodDiscriminator`, `feature_loss` (returns `loss*2`); `train.py` generator step (`* 45`, `fmax_for_loss`); `meldataset.py` `mel_spectrogram`, `dynamic_range_compression_torch` (**O**, CLM-005, CLM-006, CLM-007).
-- `NVIDIA/BigVGAN` @ `7d2b454564a6c7d014227f635b7423881f14bdac`: `activations.py` `Snake`, `SnakeBeta`; `bigvgan.py` `AMPBlock1`, `use_cuda_kernel`; `configs/bigvgan_v2_22khz_80band_256x.json` and `..._fmax8k_256x.json`; `meldataset.py`; README table (**O**, CLM-010, CLM-011, CLM-012, CLM-013).
+- `jik876/hifi-gan` @ `4769534d45265d52a904b850da5a622601885777` (read 2026-11-30): `config_v1.json`; `models.py` `Generator`, `MultiPeriodDiscriminator`, `feature_loss` (returns `loss*2`); `train.py` generator step (`* 45`, `fmax_for_loss`); `models.py` `MultiScaleDiscriminator`, `DiscriminatorP.__init__`, `utils.py` `get_padding`; `meldataset.py` `mel_spectrogram`, `dynamic_range_compression_torch` (**O**, CLM-005, CLM-006, CLM-007).
+- `NVIDIA/BigVGAN` @ `7d2b454564a6c7d014227f635b7423881f14bdac`: `activations.py` `Snake`, `SnakeBeta`; `bigvgan.py` `AMPBlock1`, `use_cuda_kernel`, `activation_post`, `use_tanh_at_final`; `configs/bigvgan_v2_22khz_80band_256x.json` and `..._fmax8k_256x.json`; `meldataset.py`; README table (**O**, CLM-010, CLM-011, CLM-012, CLM-013).
 - `gemelo-ai/vocos` (formerly `charactr-inc/vocos`) @ `eb39abfc42c1dee4854d9b10d44dd7d4fd3b0e53`: `vocos/feature_extractors.py` `MelSpectrogramFeatures`; `vocos/modules.py` `safe_log`; `vocos/heads.py` `ISTFTHead`; `vocos/spectral_ops.py` `ISTFT`; `configs/vocos.yaml` (**O**, CLM-015, CLM-016).
 - `pytorch/audio` @ `efaadd2ab0a31d871c9bb6b05262e302d07d4fe8`: `src/torchaudio/transforms/_transforms.py` `MelSpectrogram.__init__`, signature lines 566-585 (**O**, CLM-017).
-- `librosa/librosa` @ `6327f7fe4c7ee0c81e887ed7f92845ddd1c86369`: `librosa/filters.py` `mel`; `docs/changelog.rst` v0.9.0, v0.9.1, v0.10.0 (**O**, CLM-018).
+- `librosa/librosa` @ `6327f7fe4c7ee0c81e887ed7f92845ddd1c86369`: `librosa/filters.py` `mel`; `librosa/core/convert.py` `hz_to_mel`, `mel_to_hz`; `docs/changelog.rst` v0.9.0, v0.9.1, v0.10.0 (**O**, CLM-018).
+- `pytorch/pytorch` at tags `v1.13.1` and `v2.0.0`: `aten/src/ATen/native/SpectralOps.cpp` `stft` (warning versus `TORCH_CHECK` on missing `return_complex`) (**O**, CLM-030).
 - Scope: static reading; nothing was trained or executed at these commits.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
@@ -728,7 +738,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Hardware:** CPU.
 - **Objective:** build a harness that computes HiFi-GAN-style (librosa, Slaney, $10^{-5}$), BigVGAN v2 full-band and Vocos-style (torchaudio, HTK, $10^{-7}$) mels from the same audio and reports per-field and per-band differences.
 - **Pre-Registered Hypothesis:** shapes agree where band counts agree, but filterbank and log-value differences exceed 1 nat in at least half the bands for every cross-library pair (**H**, CLM-023).
-- **Independent Variables:** $f_{\max}$, scale, norm, power, floor, padding, library version (including a librosa 0.10+ environment with HiFi-GAN's positional call).
+- **Independent Variables:** $f_{\max}$, scale, norm, power, floor, padding, library version (including a librosa 0.10+ environment with HiFi-GAN's positional call, and PyTorch 1.13.1 versus 2.x for its `torch.stft` call without `return_complex`).
 - **Dependent Variables:** filterbank matrix difference, band-centre table, max and mean absolute log difference per band, frame count, exception or warning raised.
 - **Break & Falsify:** change exactly one field at a time; the hypothesis fails if a single-field change other than floor shows sub-0.1-nat differences everywhere.
 - **Alignment:** Lesson 9.5 and Incident 09.1.
@@ -741,7 +751,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** matched contracts beat mismatched ones on every proxy; $f_{\max}$ and scale/norm mismatches degrade more than floor-only mismatch (**H**, CLM-023).
 - **Independent Variables:** vocoder, mel contract condition, speaker/material slice (read speech, expressive, singing).
 - **Dependent Variables:** mel L1 under each vocoder's own extractor, log-f0 RMSE, voicing error, an automatic MOS proxy, and a small blind listening panel; report paired differences with uncertainty.
-- **Break & Falsify:** include a singing slice to probe phase/f0 weaknesses reported for Fourier heads (**O**, CLM-026).
+- **Break & Falsify:** include a singing slice to probe the phase weakness argued for Fourier heads (**O**, CLM-026); the prediction that it shows up as larger log-f0 RMSE for Vocos than for BigVGAN is yours to test, not a reported result.
 - **Alignment:** Lessons 9.4 and 9.6.
 - **Effort Estimate:** 4h.
 
@@ -863,6 +873,9 @@ assert round(math.log(1e-5) - math.log(1e-7), 3) == round(math.log(100), 3) == 4
 assert 1024 + 2 == 2 * (1024 // 2 + 1) == 1026
 assert 1026 * 93.75 == 96187.5 and round(96187.5 / 24000, 1) == 4.0
 assert 514 * (16000 / 128) == 64250 and round(64250 / 16000, 2) == 4.02
+assert round(6696.52 / 495.54, 1) == 13.5 and round(6696.52 / 98.61, 1) == 67.9
+assert round(169.63 / 5.84, 1) == 29.0 and round(169.63 / 0.40) == 424
+assert 4.11 - 4.08 < 0.05 and round(4.40 - 4.11, 2) == 0.29
 
 # Lesson 9.7: RTF and streaming floor
 assert math.isclose(0.005 + 0.150 + 0.060, 0.215)
@@ -873,6 +886,7 @@ assert round((8 + 2) * 256 / 22050 * 1000, 1) == 116.1
 assert 0.032 * 16000 == 512
 assert round(4 * 256 / 24000 * 1000, 1) == 42.7
 assert round(4.18 - 3.91, 2) == 0.27 and round(4.23 - 4.18, 2) == 0.05
+assert round(1 / 5.84, 3) == 0.171 and round(1 / 169.63, 4) == 0.0059 and 1 / 0.40 == 2.5
 print("ok")
 ```
 
@@ -887,7 +901,7 @@ A team replaces its HiFi-GAN V1 checkpoint with a BigVGAN v2 22 kHz 80-band chec
 1. **Form Competing Hypotheses:**
    - $f_{\max}$ mismatch: acoustic model trained on $f_{\max}=8000$ mels, BigVGAN v2 full-band expects 11,025 (**O**, CLM-011, CLM-012);
    - library-convention change introduced by the torchaudio patch: HTK scale, no norm, power 2 by default (**O**, CLM-017);
-   - librosa version break: positional call fails on 0.10+ (**O**, CLM-018);
+   - library version break: librosa positional call fails on 0.10+ (**O**, CLM-018), and the pinned `torch.stft` call fails on PyTorch 2.0+ (**D**, CLM-031);
    - out-of-distribution vocoder behaviour on predicted mels (**O**, CLM-009);
    - loudness or resampling change elsewhere in the pipeline.
 2. **Identify Missing Evidence:** the twelve-field mel contract of the acoustic model's training data, the vocoder's `config.json`, library versions in both images, a stored reference mel for a fixed waveform, and before/after audio for the same text.
@@ -897,7 +911,7 @@ A team replaces its HiFi-GAN V1 checkpoint with a BigVGAN v2 22 kHz 80-band chec
    - re-extract training mels with the old librosa pinned and with the torchaudio patch and diff them;
    - resynthesize ground-truth mels (not predicted) with each vocoder to separate contract from predicted-mel effects.
 4. **Rank Explanations:** the Lesson 9.5 arithmetic predicts that half the bands are displaced by more than 17% under the $f_{\max}$ mismatch, which matches "lifted, thin" timbre; the torchaudio patch would affect only the *next* acoustic model, not current serving. Rank $f_{\max}$ first for the live symptom and the patch first for the next release risk.
-5. **Intervene:** serve `bigvgan_v2_22khz_80band_fmax8k_256x` or roll back to HiFi-GAN; revert the torchaudio patch; pin librosa or convert the HiFi-GAN call to keywords with identical arguments; add the contract diff to CI.
+5. **Intervene:** serve `bigvgan_v2_22khz_80band_fmax8k_256x` or roll back to HiFi-GAN; revert the torchaudio patch; pin librosa and PyTorch, or convert the HiFi-GAN calls to keywords and `return_complex=True` with identical arguments; add the contract diff to CI.
 6. **Remeasure:** proxy and paired listening on all speakers, contract diff equal within tolerance, a training-image test that recomputes the stored reference mel, and canary before full rollout.
 
 ### LAYER 3: MASTERY / ASSESSMENT LAYER
