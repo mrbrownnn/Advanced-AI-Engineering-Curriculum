@@ -1,7 +1,7 @@
 module: "10-codec-language-model-tts"
 registry_version: "1.0.0"
 research_cutoff: "2026-11-29"
-change_reason: "New module split from speech-ai/03-text-to-speech (codec-LM knowledge type only). Sources from dossier 10 (verified 2026-11-29); VALL-E Table 2/3, VALL-E 2 Table 1 and RAS hyperparameters, CosyVoice 2 Table 4, AudioSeal Tables 3-4 and the VALL-E NAR prompt-summing text were re-read from the fetched arXiv HTML on 2026-11-30; CosyVoice llm.py/common.py/cosyvoice2.yaml/cli/model.py and lifeiteng/vall-e valle.py/macros.py were re-read at the pinned SHAs on 2026-11-30. Confucius4-TTS and TaDiCodec abstracts read from the arXiv API on 2026-11-30 (bodies not read). Unresolved items are TODO_VERIFY."
+change_reason: "New module split from speech-ai/03-text-to-speech (codec-LM knowledge type only). Sources from dossier 10 (verified 2026-11-29); VALL-E Table 2/3, VALL-E 2 Table 1 and RAS hyperparameters, CosyVoice 2 Table 4, AudioSeal Tables 3-4 and the VALL-E NAR prompt-summing text were re-read from the fetched arXiv HTML on 2026-11-30; CosyVoice llm.py/common.py/cosyvoice2.yaml/cli/model.py and lifeiteng/vall-e valle.py/macros.py were re-read at the pinned SHAs on 2026-11-30. Confucius4-TTS and TaDiCodec abstracts read from the arXiv API on 2026-11-30 (bodies not read). On 2026-12-01 the verification pass resolved CLM-012 (enclosing method CosyVoiceModel.llm_job), CLM-016 (K=1, D=8 from the third-party S3Tokenizer reimplementation; the paper gives only the (2K+1)-ary scheme), CLM-030 (VibeVoice 7.5 Hz = 24 kHz / 3200, read in the report body) and CLM-031 (issue bodies and closure reasons read; FunAudioLLM/CosyVoice now redirects to QwenAudio/CosyVoice). The per-checkpoint inference-config caveat in CLM-018 remains TODO_VERIFY."
 out_of_scope_candidates:
   - "EnCodec/DAC/Mimi codec internals and RVQ training (Speech Module 04)"
   - "Flow-matching acoustic models such as F5-TTS, Matcha-TTS, Voicebox (Speech Module 08)"
@@ -136,14 +136,15 @@ claims:
     applicability: "Bounding runaway and premature-stop failures."
     curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
   - id: CLM-012
-    claim: "At CosyVoice 074ca6dc, Qwen2LM.inference_wrapper has two paths: when a vLLM engine is attached it builds SamplingParams(top_k=sampling, stop_token_ids=self.stop_token_ids, min_tokens=min_len, max_tokens=max_len) and never calls the configured ras_sampling function; otherwise it loops with sampling_ids (RAS). cosyvoice/cli/model.py calls llm.inference without a sampling argument, so the integer default 25 becomes vLLM's top_k."
+    claim: "At CosyVoice 074ca6dc, Qwen2LM.inference_wrapper has two paths: when a vLLM engine is attached it builds SamplingParams(top_k=sampling, stop_token_ids=self.stop_token_ids, min_tokens=min_len, max_tokens=max_len) and never calls the configured ras_sampling function; otherwise it loops with sampling_ids (RAS). CosyVoiceModel.llm_job in cosyvoice/cli/model.py (inherited unchanged by CosyVoice2Model and CosyVoice3Model) calls self.llm.inference(text=..., ...) without a sampling argument, so the integer default 25 becomes vLLM's top_k; its streaming-text branch calls llm.inference_bistream instead."
     provenance: VERIFIED_FACT
     domain: codec_lm_serving
     concepts: [repetition_aware_sampling, length_guards]
     confidence: high
     evidence:
-      - { source_type: source_code, tier: 1, title: "CosyVoice Qwen2LM inference and model wrapper", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "cosyvoice/llm/llm.py; cosyvoice/cli/model.py", symbol: "Qwen2LM.inference_wrapper; llm.inference call site in cosyvoice/cli/model.py", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/llm/llm.py" }
-    limitations: ["Static reading; the effect on repetition rate is a hypothesis (CLM-025). The wrapper method name in cli/model.py was read as the llm.inference call site; exact enclosing method name is TODO_VERIFY."]
+      - { source_type: source_code, tier: 1, title: "CosyVoice Qwen2LM inference", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-11-30", file: "cosyvoice/llm/llm.py", symbol: "Qwen2LM.inference_wrapper", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/llm/llm.py" }
+      - { source_type: source_code, tier: 1, title: "CosyVoice model wrapper (llm.inference call site)", repository: "https://github.com/FunAudioLLM/CosyVoice", commit: "074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc", verification_date: "2026-12-01", file: "cosyvoice/cli/model.py", symbol: "CosyVoiceModel.llm_job", url: "https://github.com/FunAudioLLM/CosyVoice/blob/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc/cosyvoice/cli/model.py" }
+    limitations: ["Static reading; the effect on repetition rate is a hypothesis (CLM-025). The repository URL now redirects to QwenAudio/CosyVoice; the pinned commit is unaffected."]
     applicability: "Serving-path parity checks when swapping in an accelerated engine."
     curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
   - id: CLM-013
@@ -177,16 +178,19 @@ claims:
     confidence: high
     evidence:
       - { source_type: paper, tier: 1, title: "CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models", authors: "Zhihao Du et al.", year: "2024", url: "https://arxiv.org/abs/2412.10117", section: "§2.2 Supervised Semantic Speech Tokenizer; §4", table: "Table 4", accessed_at: "2026-11-30" }
-    limitations: ["K and D are not stated in the text read (CLM-016)."]
+    limitations: ["The paper does not state K or D; the values K=1, D=8 come from a third-party reimplementation (CLM-016)."]
     applicability: "Tokenizer choice and codebook-collapse diagnosis."
     curriculum_usage: { lessons: ["10.5"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
   - id: CLM-016
-    claim: "The CosyVoice 2 FSQ level count K and dimension D that yield 6,561 codes. 6561 = 3^8 = 9^4 = 81^2, so (K, D) could be (1, 8), (4, 4) or (40, 2) under Eq. 2; the paper text read does not state which, and the tokenizer ships as a model file rather than source in the pinned repo."
-    provenance: TODO_VERIFY
+    claim: "The CosyVoice 2 paper gives only the FSQ scheme (values bounded to [-K, K], index in a (2K+1)-ary system over a D-dimensional low-rank space, Eq. 1-2) and the 6,561-code size, not K or D. The third-party S3Tokenizer reimplementation of the CosyVoice 2 tokenizer (V2, 25 Hz) uses 3 levels per dimension (K = 1, values in {-1, 0, 1}) and project_down = Linear(dim, 8) (D = 8), asserting 3**8 == codebook_size, i.e. 3^8 = 6,561. The pinned CosyVoice repo ships the speech tokenizer as an ONNX model file, not FSQ source."
+    provenance: VERIFIED_FACT
     domain: speech_tokenizer
     concepts: [fsq]
-    confidence: low
-    limitations: ["Must not support any required outcome until confirmed from a tokenizer config or the authors' FSQ code."]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models", authors: "Zhihao Du et al.", year: "2024", url: "https://arxiv.org/abs/2412.10117", section: "§2.2 (Eq. 1-2)", table: "Table 4", accessed_at: "2026-12-01" }
+      - { source_type: source_code, tier: 2, title: "S3Tokenizer FSQCodebook (third-party reimplementation of the CosyVoice 2 tokenizer)", repository: "https://github.com/xingchensong/S3Tokenizer", commit: "9bf5d845b5e043ffaf4657f4942939091c7697a2", verification_date: "2026-12-01", file: "s3tokenizer/model_v2.py", symbol: "FSQCodebook", url: "https://github.com/xingchensong/S3Tokenizer/blob/9bf5d845b5e043ffaf4657f4942939091c7697a2/s3tokenizer/model_v2.py" }
+    limitations: ["K=1, D=8 is from a third-party reimplementation, not the authors' code or text; it matches the released 6,561-code size but the official tokenizer is an opaque ONNX file."]
     applicability: "Exact tokenizer reproduction."
     curriculum_usage: { lessons: ["10.5"], labs: [], assessments: [] }
   - id: CLM-017
@@ -257,7 +261,7 @@ claims:
     applicability: "Choosing which edits to test before trusting a watermark."
     curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
   - id: CLM-023
-    claim: "At the library default detection threshold, AudioSeal's detector will flag a non-zero fraction of unwatermarked human recordings, and that fraction depends on corpus, channel and preprocessing (motivated by audioseal GitHub issues #14 and #17 reporting false positives, both closed, resolution not read)."
+    claim: "At the library default detection threshold, AudioSeal's detector will flag a non-zero fraction of unwatermarked human recordings, and that fraction depends on corpus, channel and preprocessing (motivated by audioseal GitHub issues #14 and #17 reporting false positives; #17 was closed as a duplicate of #14, and in #14 the maintainers could not reproduce the reports and pointed to 16 kHz resampling, the 0.5 threshold and the detector being specific to its own watermark, CLM-031)."
     provenance: HYPOTHESIS
     domain: voice_safety
     concepts: [audio_watermarking]
@@ -266,7 +270,7 @@ claims:
       prediction: "On a held-out set of unwatermarked human speech, detect_prob at threshold 0.5 exceeds a chosen decision cut for some clips, and the rate differs between clean read speech and telephone/compressed speech."
       measurement_target: "False-positive rate with Wilson interval per corpus slice, at the library defaults and at a threshold calibrated to a target FPR."
       falsifying_observation: "Zero false positives across a large (for example 10k-clip) multi-slice negative set at the default threshold."
-    limitations: ["GitHub issues are user reports with unknown setup."]
+    limitations: ["The GitHub reports are unreproduced user claims (no audio supplied); they motivate measuring FPR, they do not establish a non-zero FPR."]
     applicability: "Calibrating watermark detection before using it for enforcement."
     curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
   - id: CLM-024
@@ -292,7 +296,7 @@ claims:
       prediction: "On a fixed 500-sentence set with matched seeds per path, the fraction of outputs with a repeated n-gram in ASR transcripts or hitting max_len is higher on the vLLM path."
       measurement_target: "Repeated-n-gram rate, max_len hit rate, round-trip WER, insertion rate, with paired bootstrap intervals."
       falsifying_observation: "No difference within intervals, or lower repetition on the vLLM path."
-    limitations: ["Upstream CosyVoice issues #1877 (repeated tokens/hallucination in first packet) and #1902 (CosyVoice3 sentence read twice with 3 s prompt) were seen by title only; the serving path used there is unknown."]
+    limitations: ["Upstream evidence is anecdotal (CLM-031): #1877 reports long repeated tokens with CosyVoice 2 served on vLLM or Triton and says RAS mitigates it on vLLM; #1902 reports Fun-CosyVoice3-0.5B reading a sentence twice with a 3 s prompt, serving path not stated. Both were closed by the stale bot without a maintainer reply."]
     applicability: "Parity testing when swapping inference engines."
     curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
   - id: CLM-026
@@ -348,20 +352,27 @@ claims:
     applicability: "Transcript-free prompting and very low token rates."
     curriculum_usage: { lessons: ["10.2", "10.4"], labs: [], assessments: [] }
   - id: CLM-030
-    claim: "VibeVoice's acoustic tokenizer runs at 7.5 Hz (3,200x downsampling of 24 kHz audio). Carried from the 2026-11-28 audit of the old README but not re-read in this revision; the dossier only confirmed the abstract's '80 times' compression statement."
-    provenance: TODO_VERIFY
+    claim: "VibeVoice's acoustic tokenizer compresses 24 kHz audio 3,200-fold ('3200x compression rate (i.e., 7.5 Hz frame rate)'), 24000 / 3200 = 7.5 frames per second, using six downsampling layers and about 340M parameters per encoder and decoder; Table 3 lists the acoustic tokenizer at 7.5 Hz. Author-reported."
+    provenance: VERIFIED_FACT
     domain: codec_lm_frontier
     concepts: [token_rate]
-    confidence: low
-    limitations: ["Do not use for required outcomes until re-read."]
+    confidence: high
+    evidence:
+      - { source_type: paper, tier: 1, title: "VibeVoice Technical Report", authors: "Zhiliang Peng et al.", year: "2025", url: "https://arxiv.org/abs/2508.19205", section: "§1 Introduction; Acoustic Tokenizer", table: "Table 3", accessed_at: "2026-12-01" }
+    limitations: ["Frames are continuous latents, so a bits-per-token figure does not apply; each frame costs an LM step plus a diffusion-head sampling loop."]
     applicability: "Frame-rate lever example."
     curriculum_usage: { lessons: ["10.4"], labs: [], assessments: [] }
   - id: CLM-031
-    claim: "Resolution status of CosyVoice issues #1877 and #1902 and audioseal issues #14 and #17 (titles only read; the CosyVoice issue URLs resolved under QwenAudio/CosyVoice, indicating a repository move not yet confirmed)."
-    provenance: TODO_VERIFY
+    claim: "Issue status read 2026-12-01. FunAudioLLM/CosyVoice now redirects to QwenAudio/CosyVoice. CosyVoice #1877 ('首包出现重复token或幻觉问题'): CosyVoice 2 served with vLLM or Triton sometimes emits long repeated tokens up to max_tokens with silent output; the reporter notes RAS mitigates it on vLLM and asks for a Triton fix; no maintainer reply; closed 2026-06-22 by the stale bot. CosyVoice #1902: Fun-CosyVoice3-0.5B with a 3 s prompt sometimes reads a sentence twice; the reporter's workaround is appending '！！！' to that sentence; no maintainer reply; closed 2026-07-16 by the stale bot. audioseal #17 was closed 2024-02-27 by a maintainer as a duplicate of #14. audioseal #14 ('False positives abound') was closed 2024-02-28: maintainers could not reproduce on their samples and pointed to resampling to 16 kHz before insertion and detection, the 0.5 default threshold, and the detector being specific to AudioSeal's own watermark (so a third-party synthetic sample correctly reads as unwatermarked); the reporter supplied no audio. A post-close comment reports watermarked outputs not detected after FreeVC/kNN-VC conversion (false negatives)."
+    provenance: VERIFIED_FACT
     domain: codec_lm_serving
     concepts: [repetition_aware_sampling, audio_watermarking]
-    confidence: low
-    limitations: ["Issue titles motivate hypotheses CLM-023 and CLM-025 only."]
+    confidence: medium
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "QwenAudio/CosyVoice issue #1877 (CosyVoice 2 on vLLM/Triton: repeated tokens in the first packet; closed by stale bot)", url: "https://github.com/QwenAudio/CosyVoice/issues/1877", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "QwenAudio/CosyVoice issue #1902 (Fun-CosyVoice3-0.5B reads a sentence twice; closed by stale bot)", url: "https://github.com/QwenAudio/CosyVoice/issues/1902", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "facebookresearch/audioseal issue #17 (closed as duplicate of #14)", url: "https://github.com/facebookresearch/audioseal/issues/17", accessed_at: "2026-12-01" }
+      - { source_type: official_docs, tier: 2, title: "facebookresearch/audioseal issue #14 (maintainer replies: resample to 16 kHz, threshold 0.5, detector specific to its own watermark)", url: "https://github.com/facebookresearch/audioseal/issues/14", accessed_at: "2026-12-01" }
+    limitations: ["User reports and stale-bot closures are not fixes or confirmations; they motivate hypotheses CLM-023 and CLM-025 only."]
     applicability: "Incident evidence backlog."
     curriculum_usage: { lessons: ["10.3", "10.6"], labs: [], assessments: [] }

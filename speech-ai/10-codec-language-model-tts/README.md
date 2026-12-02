@@ -27,7 +27,7 @@ This module covers codec-LM TTS as one knowledge type: the VALL-E AR/NAR factori
 - Streaming schedulers, jitter buffers and capacity belong to Speech Module 11; full evaluation methodology (MOS, UTMOS, confidence intervals) to Speech Module 12; voice agents to Speech Module 13.
 
 **Research cutoff:** 2026-11-29.
-- Paper tables (VALL-E Tables 2-3, VALL-E 2 Table 1, CosyVoice 2 Table 4, AudioSeal Tables 3-4) and the pinned CosyVoice and lifeiteng/vall-e files were re-read on 2026-11-30.
+- Paper tables (VALL-E Tables 2-3, VALL-E 2 Table 1, CosyVoice 2 Table 4, AudioSeal Tables 3-4) and the pinned CosyVoice and lifeiteng/vall-e files were re-read on 2026-11-30; the CosyVoice wrapper method, the CosyVoice 2 FSQ shape, VibeVoice's frame rate and the cited GitHub issues were checked on 2026-12-01.
 - Items not confirmed are marked `TODO_VERIFY` and carry no required outcome.
 
 **Module Orientation**
@@ -353,7 +353,7 @@ Comparing the two precisely (**D**, CLM-010):
 
 The unofficial lifeiteng/vall-e `VALLF.inference` stops when the argmax or the sample is EOS, or when generated frames exceed `x_lens.max() * 16`, and raises `SyntaxError("well trained model shouldn't reach here.")` if EOS arrives immediately (**O**, CLM-013).
 
-**The serving-path trap.** `Qwen2LM.inference_wrapper` has a vLLM branch that builds `SamplingParams(top_k=sampling, stop_token_ids=..., min_tokens=min_len, max_tokens=max_len)`. That branch keeps the length guards but **never calls `ras_sampling`**, and because the caller passes no `sampling` argument, the integer default 25 becomes plain top-k (**O**, CLM-012). Whether this raises repetition in practice is a hypothesis for LAB B and Incident 10.1 (**H**, CLM-025).
+**The serving-path trap.** `Qwen2LM.inference_wrapper` has a vLLM branch that builds `SamplingParams(top_k=sampling, stop_token_ids=..., min_tokens=min_len, max_tokens=max_len)`. That branch keeps the length guards but **never calls `ras_sampling`**, and because the caller, `CosyVoiceModel.llm_job` in `cosyvoice/cli/model.py` (inherited unchanged by `CosyVoice2Model` and `CosyVoice3Model`), calls `self.llm.inference(text=..., ...)` with no `sampling` argument, the integer default 25 becomes plain top-k (**O**, CLM-012). Whether this raises repetition in practice is a hypothesis for LAB B and Incident 10.1 (**H**, CLM-025).
 
 ```mermaid
 flowchart TD
@@ -413,7 +413,7 @@ How can the number of AR steps per second of speech be cut, and what does each c
 - **AR step rate:** sequential AR steps per second of output audio, $r_{\text{AR}} = r / G$ for a single stream with group size $G$.
 - **Grouped code modeling (VALL-E 2):** the AR model emits $G$ consecutive codebook-1 codes per step; within a group the codes are modelled non-autoregressively (Eq. 18-20). The paper evaluates $G = 1, 2, 4, 8$ with a shared NAR model (**O**, CLM-007).
 - **Low-rate tokens:** tokenizers that produce fewer tokens per second, e.g. CosyVoice 2's 25 Hz supervised tokens (Lesson 10.5), TaDiCodec's 6.25 Hz single codebook (**O**, CLM-029, abstract-level).
-- **Continuous next-token diffusion:** VibeVoice generates continuous latent frames autoregressively with a diffusion head per frame (**O**, CLM-027, abstract-level). Its frame rate, 7.5 Hz in the 2026-11-28 audit of the predecessor README, was not re-read here: `TODO_VERIFY` (CLM-030).
+- **Continuous next-token diffusion:** VibeVoice generates continuous latent frames autoregressively with a diffusion head per frame (**O**, CLM-027, abstract-level). Its acoustic tokenizer runs at 7.5 Hz: a 3,200-fold reduction of 24 kHz audio, $24000 / 3200 = 7.5$ frames/s (**O**, CLM-030, author-reported). Each frame costs one LM step **plus** a diffusion-head sampling loop, and the latents are continuous, so $b = r \cdot Q \cdot \log_2 V$ does not apply.
 
 **Quantitative Model / Derivation:**
 
@@ -454,7 +454,7 @@ Grouping to 2 was close to free in that setup; at 8 it cost 0.077 SIM and 2.7 WE
 - reading $b$ as quality; a 317 bit/s semantic stream relies on a heavy decoder for timbre;
 - grouping without retraining (group embedding and prediction layers are part of the model).
 
-**Worked Example (10 s, four token contracts):**
+**Worked Example (10 s, five token contracts):**
 *Input.* 10 s of speech.
 
 *Steps.*
@@ -462,6 +462,7 @@ Grouping to 2 was close to free in that setup; at 8 it cost 0.077 SIM and 2.7 WE
 - VALL-E 2, $G = 2$: $\lceil 750/2 \rceil + 1 = 376$ AR steps.
 - CosyVoice 2, 25 Hz FSQ, $V = 6561$, $Q = 1$: $250 + 1 = 251$ AR steps; $b = 25 \times \log_2 6561 = 316.99$ bit/s (**D**, CLM-026).
 - TaDiCodec, 6.25 Hz, 0.0875 kbps single codebook (abstract): $62.5$ frames, so 63 tokens plus EOS; implied bits per token $87.5 / 6.25 = 14$, i.e. $V = 2^{14} = 16384$ if bitrate $= r \log_2 V$ (a derivation, not a quoted codebook size).
+- VibeVoice, 7.5 Hz continuous latents: $75$ frames, so 75 LM steps (plus whatever stop mechanism the system uses), each followed by a diffusion-head loop; the step count is low but the per-step cost is not comparable to a single softmax draw.
 
 *Result.* From 751 to about 64 AR steps for the same 10 s: more than 10x fewer sequential decisions.
 
@@ -509,10 +510,10 @@ where:
 *Step-by-step.*
 
 1. Each dimension has $2K_{\text{fsq}} + 1$ levels; $D$ dimensions give $(2K_{\text{fsq}}+1)^D$ combinations, each a distinct id.
-2. The config's `speech_token_size: 6561` fixes $|\mathcal V|$ (**O**, CLM-018). $6561 = 3^8 = 9^4 = 81^2$, so $(K_{\text{fsq}}, D)$ could be $(1, 8)$, $(4, 4)$ or $(40, 2)$; the paper text read does not say which: `TODO_VERIFY` (CLM-016).
+2. The config's `speech_token_size: 6561` fixes $|\mathcal V|$ (**O**, CLM-018). Algebra alone allows $6561 = 3^8 = 9^4 = 81^2$, i.e. $(K_{\text{fsq}}, D) = (1, 8)$, $(4, 4)$ or $(40, 2)$, and the paper gives only the $(2K_{\text{fsq}}+1)$-ary scheme. The **third-party** S3Tokenizer reimplementation of the CosyVoice 2 tokenizer (`xingchensong/S3Tokenizer` @ `9bf5d845b5e043ffaf4657f4942939091c7697a2`, `s3tokenizer/model_v2.py::FSQCodebook`) uses 3 levels per dimension and `project_down = Linear(dim, 8)`, asserting `3**8 == codebook_size`: $K_{\text{fsq}} = 1$ (values in $\{-1, 0, 1\}$), $D = 8$ (**O**, CLM-016; not the authors' code, whose tokenizer ships as an ONNX file). Each token is therefore eight ternary decisions about an 8-dimensional projection of the encoder state.
 3. Utilisation sets usable entropy: CosyVoice 2 Table 4 reports VQ using 963 of 4,096 codes (23%) and FSQ 6,561 of 6,561 (100%), with lower ASR error for FSQ (**O**, CLM-015). The per-token entropy ceiling is $\log_2 963 = 9.91$ bits for that VQ versus $\log_2 6561 = 12.68$ bits.
 
-*Pinned constants.* `examples/libritts/cosyvoice2/conf/cosyvoice2.yaml` at `074ca6dc`: `sample_rate 24000`, `token_frame_rate 25`, `token_mel_ratio 2`, `speech_token_size 6561`, `mix_ratio [5, 15]`, `pre_lookahead_len 3`, sampling `ras_sampling` with `top_p 0.8`, `top_k 25`, `win_size 10`, `tau_r 0.1`. `Qwen2LM` sets EOS = `speech_token_size`, `fill_token` = `speech_token_size + 2`, an output layer of `speech_token_size + 3` classes and three stop ids (**O**, CLM-018).
+*Pinned constants.* `examples/libritts/cosyvoice2/conf/cosyvoice2.yaml` at `074ca6dc`: `sample_rate 24000`, `token_frame_rate 25`, `token_mel_ratio 2`, `speech_token_size 6561`, `mix_ratio [5, 15]`, `pre_lookahead_len 3`, sampling `ras_sampling` with `top_p 0.8`, `top_k 25`, `win_size 10`, `tau_r 0.1`. `Qwen2LM` sets EOS = `speech_token_size`, `fill_token` = `speech_token_size + 2`, an output layer of `speech_token_size + 3` classes and three stop ids (**O**, CLM-018). These are training-recipe values; whether each released checkpoint ships the same inference config is `TODO_VERIFY` (CLM-018), so read the checkpoint's own YAML before relying on them.
 
 ```mermaid
 sequenceDiagram
@@ -560,10 +561,10 @@ The design separates *what is said and when* (LM over ASR-supervised tokens) fro
 
 **Knowledge Check:** Why does 100% codebook utilisation matter more for an LM target than for a codec reconstruction target? What does the flow-matching stage need from the prompt that the LM tokens do not carry?
 
-**Guided Practice:** For a 4 s utterance compute tokens, mel frames, samples and interleave chunks. Then compute $(2K_{\text{fsq}}+1)^D$ for the three candidate factorizations and the bits per token for each.
+**Guided Practice:** For a 4 s utterance compute tokens, mel frames, samples and interleave chunks. Then compute $(2K_{\text{fsq}}+1)^D$ and bits per token for the S3Tokenizer shape $(1, 8)$ and for the two other factorizations of 6561, $(4, 4)$ and $(40, 2)$, and state what differs between them. Finally, give the token id $\mu$ for $\bar h = (2, 0, 0, 0, 0, 0, 0, 1)$ (index $j = 0$ first) with $K_{\text{fsq}} = 1$.
 
 **Feedback Contract:**
-- *Expected Evidence*: 100 tokens; 200 mel frames; 96,000 samples; $\lceil 100/15 \rceil = 7$ chunks. All three factorizations give 6561 codes and $12.68$ bits/token; the factorization changes geometry, not capacity.
+- *Expected Evidence*: 100 tokens; 200 mel frames; 96,000 samples; $\lceil 100/15 \rceil = 7$ chunks. All three factorizations give 6561 codes and $12.68$ bits/token; the factorization changes geometry (levels per axis, number of axes the projection must separate), not capacity. $\mu = 2 \cdot 3^0 + 1 \cdot 3^7 = 2 + 2187 = 2189$.
 - *Common Failure*: confusing token rate (25 Hz) with mel rate (50 Hz).
 - *Diagnostic Hint*: write the chain tokens -> mel -> samples with each ratio.
 - *Concept to Revisit*: Supervised semantic tokens; FSQ.
@@ -626,7 +627,7 @@ where:
 
 *Author-reported robustness.* AudioSeal Table 3 (threshold tuned for best accuracy on a balanced augmented set): average accuracy 0.96 (TPR/FPR 0.98/0.04) versus WavMark 0.85 (0.85/0.14); weakest under highpass filtering (0.61, TPR/FPR 0.82/0.60) and white noise (0.91). Table 4, at FPR $10^{-3}$ averaged over those edits: attribution accuracy 59.3% and FAR 8.96% at $N = 1000$ (**O**, CLM-022). Read the introduction's attribution claim against this table before promising attribution to a customer.
 
-*False positives.* Users reported false positives on unwatermarked voices in audioseal issues #14 and #17 (closed; resolution not read, `TODO_VERIFY` CLM-031). Treat the false-positive rate on your own human speech as unknown until measured (**H**, CLM-023).
+*False positives.* A user reported false positives on unwatermarked human voices in audioseal issue #14 (#17 was closed as its duplicate). The maintainers could not reproduce them on their own samples, the reporter supplied no audio, and the replies point at three usage errors: audio must be resampled to 16 kHz before insertion **and** detection, a clip counts as watermarked only above the 0.5 default threshold, and the detector is specific to AudioSeal's own watermark, so a third-party synthetic voice correctly reads as unwatermarked (it is not a passive deepfake detector). The issue was closed without a confirmed false positive (**O**, CLM-031). That is not evidence the FPR is zero: treat the false-positive rate on your own human speech, after your own resampling path, as unknown until measured (**H**, CLM-023).
 
 **Break cases:**
 - shipping the detector in a client app (white-box forging and removal);
@@ -683,7 +684,7 @@ where:
 
 - Single-stream LLM-aligned AR: [Llasa](https://arxiv.org/abs/2502.04128) (Ye et al., 2025) — single-layer VQ codec, one Llama-style Transformer, train- and inference-time compute scaling; [Spark-TTS](https://arxiv.org/abs/2503.01710) (Wang et al., 2025) — BiCodec semantic tokens plus fixed-length global speaker tokens on Qwen2.5 (CLM-027).
 - Duration control in AR: [IndexTTS2](https://arxiv.org/abs/2506.21619) (Zhou et al., 2025) — a mode that fixes the generated token count for precise duration plus a free mode; emotion/speaker disentangled. Changes Lesson 10.3: AR length need not be only a sampled EOS (CLM-027).
-- Continuous next-token diffusion: [VibeVoice](https://arxiv.org/abs/2508.19205) (Peng et al., 2025) — reports a tokenizer with 80x better compression than EnCodec and up to 90 minutes / 4 speakers in a 64K context (CLM-027); exact frame rate `TODO_VERIFY` (CLM-030).
+- Continuous next-token diffusion: [VibeVoice](https://arxiv.org/abs/2508.19205) (Peng et al., 2025) — reports a tokenizer with 80x better compression than EnCodec and up to 90 minutes / 4 speakers in a 64K context (CLM-027); the report body gives the acoustic tokenizer as a 3,200x compression of 24 kHz audio, i.e. 7.5 Hz (CLM-030).
 - Fully NAR token generation: [MaskGCT](https://arxiv.org/abs/2409.00750) (Wang et al., 2024) — argues AR codec LMs lack robustness and duration controllability; masked text-to-semantic-to-acoustic without duration prediction. [OmniVoice](https://arxiv.org/abs/2604.00688) (Zhu et al., 2026) — diffusion-LM-style discrete NAR mapping text to multi-codebook tokens, 600+ languages, ethics appendix flags misuse (CLM-028).
 - RL post-training: CosyVoice 3 DiffRO ([arXiv 2505.17589](https://arxiv.org/abs/2505.17589), CLM-019); [Audio8-TTS](https://arxiv.org/abs/2610.14776) (Cai et al., 2026) — SFT, GRPO on WER and SIM rewards, then a realism critic that needs a matched human reference per sentence (CLM-028). Changes Lesson 10.2: optimising WER+SIM is not the same as optimising prosody.
 - Transcript-free cloning and low-rate tokenizers: [Confucius4-TTS](https://arxiv.org/abs/2608.11650) (Wang et al., 2026) — learnable speaker encoder, 14 languages, average WER 3.73% over six CV3-Eval cross-lingual directions; [TaDiCodec](https://arxiv.org/abs/2508.16790) (Wang et al., 2025) — 6.25 Hz, 0.0875 kbps single codebook. Abstracts only; bodies not read (CLM-029).
@@ -693,7 +694,8 @@ where:
 **PRODUCTION SOURCE TRACE**
 
 - `lifeiteng/vall-e` @ `9c69096d603ce13174fb5cb025f185e2e9b36ac7` — **unofficial** VALL-E reimplementation; Microsoft did not release code. Files/symbols: `valle/models/macros.py::NUM_AUDIO_TOKENS`, `valle/models/valle.py::VALLF.__init__/forward/inference`. Re-read 2026-11-30 (**O**, CLM-013).
-- `FunAudioLLM/CosyVoice` @ `074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc` (main snapshot, not a release). Files/symbols: `cosyvoice/utils/common.py::ras_sampling/nucleus_sampling/random_sampling`; `cosyvoice/llm/llm.py::TransformerLM.inference/sampling_ids`, `Qwen2LM.__init__/inference_wrapper`; `examples/libritts/cosyvoice2/conf/cosyvoice2.yaml`; `cosyvoice/cli/model.py` call site of `llm.inference`. Re-read 2026-11-30 (**O**, CLM-009, CLM-011, CLM-012, CLM-018).
+- `FunAudioLLM/CosyVoice` @ `074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc` (main snapshot, not a release). Files/symbols: `cosyvoice/utils/common.py::ras_sampling/nucleus_sampling/random_sampling`; `cosyvoice/llm/llm.py::TransformerLM.inference/sampling_ids`, `Qwen2LM.__init__/inference_wrapper`; `examples/libritts/cosyvoice2/conf/cosyvoice2.yaml`; `cosyvoice/cli/model.py::CosyVoiceModel.llm_job` (the `llm.inference` call site; `llm.inference_bistream` for streamed text). Re-read 2026-11-30, wrapper method confirmed 2026-12-01 (**O**, CLM-009, CLM-011, CLM-012, CLM-018). The GitHub URL now redirects to `QwenAudio/CosyVoice`; the pinned commit is unaffected (CLM-031).
+- `xingchensong/S3Tokenizer` @ `9bf5d845b5e043ffaf4657f4942939091c7697a2` — **third-party** reimplementation of the CosyVoice 2 speech tokenizer. File/symbol: `s3tokenizer/model_v2.py::FSQCodebook` (3 levels, 8 dims). Read 2026-12-01 (**O**, CLM-016).
   - Execution path: text + prompt -> `inference` builds prefix and `min_len`/`max_len` -> per step `sampling_ids` (EOS mask) -> `ras_sampling` -> stop on EOS/stop ids or `max_len`; with vLLM attached, `SamplingParams(top_k=25, ...)` replaces the per-step sampler.
 - `facebookresearch/audioseal` @ `1496f7662d6aa625602bb0dcd1b4997b63b47609`. Files/symbols: `src/audioseal/models.py::AudioSealWM.forward/get_watermark`, `AudioSealDetector.detect_watermark`; `src/audioseal/cards/audioseal_wm_16bits.yaml`. Read 2026-11-29 (**O**, CLM-021).
 - `facebookresearch/encodec` @ `0e2d0aed29362c8e8f52494baf3e6f99056b214f` — tokenizer contract only; owned by Speech Module 04.
@@ -800,11 +802,14 @@ assert n_ar(30, 25) == 751 and n_ar(10, 25) == 251
 assert round(25 * math.log2(6561), 2) == 316.99
 assert 50 * math.log2(4096) == 600
 assert 87.5 / 6.25 == 14 and 2 ** 14 == 16384 and math.ceil(6.25 * 10) + 1 == 64
+assert 24000 / 3200 == 7.5 and 10 * 7.5 == 75
 assert round(0.643 - 0.566, 3) == 0.077 and round(4.2 - 1.5, 1) == 2.7
 
 # Lesson 10.5: CosyVoice 2 chain and FSQ
 assert 3 ** 8 == 9 ** 4 == 81 ** 2 == 6561
 assert all((2 * k + 1) ** d == 6561 for k, d in [(1, 8), (4, 4), (40, 2)])
+h = [2, 0, 0, 0, 0, 0, 0, 1]  # K_fsq = 1, D = 8 (S3Tokenizer shape), index j = 0 first
+assert sum(v * 3 ** j for j, v in enumerate(h)) == 2189 and 3 ** 8 - 1 == 6560
 assert round(math.log2(963), 2) == 9.91 and round(math.log2(6561), 2) == 12.68
 assert (250 * 2, 24000 // 50, 500 * 480) == (500, 480, 240000)
 assert 15 / 25 == 0.6 and 15 / 5 == 3 and math.ceil(250 / 15) == 17
@@ -828,7 +833,7 @@ A voice product moves its CosyVoice-class LM from the reference PyTorch loop to 
 1. **Form Competing Hypotheses:** RAS bypassed on the new path (CLM-012, **H** CLM-025); a different top-k/top-p default; length guards computed differently; prompt audio or transcript changed; checkpoint mismatch between LM and flow model; first-chunk streaming artifact independent of the engine; text front end change (numbers expanding); a real model regression from an unrelated update.
 2. **Identify Missing Evidence:** per-request serving path, effective sampling parameters as executed (not as configured), seeds, `min_len`/`max_len` and whether each was hit, generated token ids, prompt hash and transcript, checkpoint hashes, ASR transcripts of affected outputs.
 3. **Design Discriminating Measurements:** replay the same prompts, texts and seeds through both paths; count repeated n-grams, RAS trigger events (reference path only), `max_len` hits and duration ratios; then add RAS to the engine path (or route repetitive slices back) and replay. Add long and repetitive sentences to the nightly set.
-4. **Rank Explanations:** the cause that reproduces the regression on matched replays and disappears when only that factor is reverted ranks first; note upstream reports of repetition in CosyVoice 3 and first-packet issues (#1902, #1877; titles only, `TODO_VERIFY` CLM-031) as evidence that repetition can also occur on the reference path.
+4. **Rank Explanations:** the cause that reproduces the regression on matched replays and disappears when only that factor is reverted ranks first; weigh two upstream user reports (CLM-031), both closed by the stale bot with no maintainer reply, so neither is a confirmed diagnosis. #1877 reports CosyVoice 2 served on vLLM or Triton emitting long repeated tokens up to `max_tokens`, with the reporter noting RAS mitigates it on vLLM: consistent with the RAS-bypass hypothesis. #1902 reports Fun-CosyVoice3-0.5B with a 3 s prompt reading a sentence twice, serving path not stated: a reminder that repetition can also come from the model or prompt, so the reference path must be replayed too.
 5. **Intervene:** restore repetition-aware resampling on every path (custom logits processor or route back), log effective decoding parameters per request, tighten `max_len` for short texts, and add a parity test that fails CI when two paths diverge in sampler behaviour.
 6. **Remeasure:** repeated-n-gram and `max_len` hit rates with intervals on the expanded set, WER by slice, time to first audio, and a canary before full rollout.
 

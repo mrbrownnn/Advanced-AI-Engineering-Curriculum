@@ -111,7 +111,7 @@ mathematical_models:
     evidence_ids: ["CLM-011", "CLM-026"]
     derived_from: ["MECH-03"]
   - id: "MATH-05"
-    description: "FSQ index mu = sum_j h_j (2K+1)^j over D dims gives (2K+1)^D codes; utilisation caps per-token entropy at log2(used codes) (log2 963 = 9.91 vs log2 6561 = 12.68 bits)."
+    description: "FSQ index mu = sum_j h_j (2K+1)^j over D dims gives (2K+1)^D codes (CosyVoice 2: K=1, D=8, 3^8 = 6,561 per the third-party S3Tokenizer reimplementation; the paper states only the scheme); utilisation caps per-token entropy at log2(used codes) (log2 963 = 9.91 vs log2 6561 = 12.68 bits)."
     evidence_ids: ["CLM-015", "CLM-016"]
     derived_from: ["MECH-05"]
 
@@ -121,7 +121,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-013"]
     derived_from: ["MECH-01", "MECH-03"]
   - id: "IMPL-02"
-    description: "CosyVoice at 074ca6dc: ras_sampling (>=, mask-then-resample), TransformerLM.inference length guards with EOS masked below min_len, Qwen2LM special tokens and N:M mix ratio, vLLM path using top_k only."
+    description: "CosyVoice at 074ca6dc: ras_sampling (>=, mask-then-resample), TransformerLM.inference length guards with EOS masked below min_len, Qwen2LM special tokens and N:M mix ratio, vLLM path using top_k only because CosyVoiceModel.llm_job passes no sampling argument."
     evidence_ids: ["CLM-009", "CLM-011", "CLM-012", "CLM-018"]
     derived_from: ["MECH-03", "MECH-05"]
   - id: "IMPL-03"
@@ -167,15 +167,15 @@ production_connections:
 
 research_connections:
   - id: "RESEARCH-01"
-    description: "2025-2026 directions: single-codebook LLM-aligned AR (Llasa, Spark-TTS), explicit duration control (IndexTTS2), continuous next-token diffusion (VibeVoice), fully NAR masked/diffusion LMs (MaskGCT, OmniVoice), RL post-training (CosyVoice 3 DiffRO, Audio8-TTS), transcript-free prompting (Confucius4-TTS), sub-10 Hz tokenizers (TaDiCodec)."
-    evidence_ids: ["CLM-019", "CLM-027", "CLM-028", "CLM-029"]
+    description: "2025-2026 directions: single-codebook LLM-aligned AR (Llasa, Spark-TTS), explicit duration control (IndexTTS2), continuous next-token diffusion at 7.5 Hz (VibeVoice), fully NAR masked/diffusion LMs (MaskGCT, OmniVoice), RL post-training (CosyVoice 3 DiffRO, Audio8-TTS), transcript-free prompting (Confucius4-TTS), sub-10 Hz tokenizers (TaDiCodec)."
+    evidence_ids: ["CLM-019", "CLM-027", "CLM-028", "CLM-029", "CLM-030"]
     derived_from: ["MECH-04", "MECH-05"]
 
 todo_verify:
   - id: "TODO-01"
-    description: "Confirm CosyVoice 2 FSQ K and D; confirm VibeVoice 7.5 Hz rate; triage CosyVoice and AudioSeal issues."
-    evidence_ids: ["CLM-016", "CLM-030", "CLM-031"]
-    derived_from: ["MATH-05", "RESEARCH-01", "FAIL-02"]
+    description: "Check whether released CosyVoice 2/3 checkpoints ship inference configs (sampler, RAS constants, mix ratio) equal to the pinned LibriTTS training recipe."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["IMPL-02"]
 
 candidate_capabilities:
   - { capability: "Count sequential passes, context length and bit rate for any codec-LM TTS from its token contract.", mapped_mechanisms: ["MECH-01", "MECH-04", "MATH-01", "MATH-02"] }
