@@ -1,0 +1,445 @@
+module: "08-acoustic-model-tts"
+registry_version: "1.0.0"
+research_cutoff: "2026-11-29"
+change_reason: "New module split from old speech-ai/03-text-to-speech. Papers read from full text (ar5iv) or abstract as stated per claim in the 2026-11-29 dossier; pinned code files re-read with gh api on 2026-11-30. Worked arithmetic checked by the README's runnable block. The dossier's FastSpeech 2 d_control example was corrected against code (rounding happens before scaling and int() truncates)."
+out_of_scope_candidates:
+  - "Neural vocoders (HiFi-GAN, BigVGAN, Vocos) and mel-inversion mismatch: Speech Module 09."
+  - "Codec-token LM TTS (VALL-E, CosyVoice), cloning consent, watermarking: Speech Module 10."
+  - "Streaming TTS and time-to-first-audio: Speech Module 11."
+claims:
+  - id: CLM-001
+    claim: "Tacotron 2 is an attention-based sequence-to-sequence network predicting mel spectrograms from characters, followed by a WaveNet vocoder at 24 kHz; its STFT uses 50 ms frames, 12.5 ms hop and a Hann window; location-sensitive attention uses cumulative attention weights from previous decoder steps; generation completes at the first frame whose stop-token probability exceeds a threshold."
+    provenance: VERIFIED_FACT
+    domain: autoregressive_tts
+    concepts: [tacotron2, location_sensitive_attention, stop_token]
+    confidence: high
+    currentness_status: "REFERENCE / LEGACY BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Natural TTS Synthesis by Conditioning WaveNet on Mel Spectrogram Predictions", authors: "Jonathan Shen et al.", year: "2017", url: "https://arxiv.org/abs/1712.05884", section: "Section 2.2 Spectrogram Prediction Network (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    limitations: ["MOS table values were not parsed and are not taught.", "Paper framing differs from the NVIDIA repository configuration (CLM-002)."]
+    applicability: "Understanding attention-decoder length decisions and their failure modes."
+    curriculum_usage: { lessons: ["8.2"], labs: ["LAB-B"], assessments: ["Mastery-08"] }
+  - id: CLM-002
+    claim: "At NVIDIA/tacotron2 commit 185cd24e046cc1304b4f8e564734d2498c6e2e6f, hparams.py sets sampling_rate 22050, hop_length 256, win_length 1024, 80 mel channels, mel_fmax 8000, max_decoder_steps 1000 and gate_threshold 0.5; Decoder.inference breaks when sigmoid(gate_output) > gate_threshold, else prints 'Warning! Reached max decoder steps' when the frame count reaches max_decoder_steps; Prenet.forward applies F.dropout(p=0.5, training=True), so dropout is active at inference; attention_weights_cum accumulates attention weights for the location layer."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [tacotron2, stop_token, decoder_cap, prenet_dropout]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "NVIDIA Tacotron 2 PyTorch implementation"
+        repository: "https://github.com/NVIDIA/tacotron2"
+        commit: "185cd24e046cc1304b4f8e564734d2498c6e2e6f"
+        verification_date: "2026-11-30"
+        file: "model.py; hparams.py"
+        symbol: "Decoder.inference; Prenet.forward; Decoder attention_weights_cum update; create_hparams"
+        entry_point: "Tacotron2.inference"
+        execution_path: "encoder -> Decoder.inference loop -> gate check or max_decoder_steps -> postnet"
+        url: "https://github.com/NVIDIA/tacotron2/blob/185cd24e046cc1304b4f8e564734d2498c6e2e6f/model.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Static reading only; no checkpoint was run."]
+    applicability: "Predicting truncation and runaway behavior of a deployed Tacotron 2."
+    curriculum_usage: { lessons: ["8.2"], labs: ["LAB-B"], assessments: ["Incident-08.1", "Mastery-08"] }
+  - id: CLM-003
+    claim: "Frame rate is f_s/h: 22050/256 = 86.13 frames/s (NVIDIA Tacotron 2, VITS), 24000/300 = 80 frames/s (Tacotron 2 paper), 24000/256 = 93.75 frames/s (F5-TTS); the Tacotron 2 repository cap of 1000 frames is 11.61 s; location-sensitive attention biases but does not force forward alignment."
+    provenance: DERIVED
+    domain: frame_arithmetic
+    concepts: [frame_rate, decoder_cap, location_sensitive_attention]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["One mel frame per hop; configurations as recorded in CLM-001, CLM-002, CLM-009, CLM-015.", "Attention weights are a softmax over all encoder positions."]
+    derivation: "Frames per second = sample rate / hop. Cap seconds = 1000 x 256 / 22050 = 11.61. A softmax assigns nonzero mass to every position, so a location feature can only shift energies, not exclude backward or forward jumps."
+    limitations: ["Analysis framing (padding, centering) changes frame counts of real audio by about one frame."]
+    applicability: "Sizing output length and caps."
+    curriculum_usage: { lessons: ["8.1", "8.2"], labs: ["LAB-B"], assessments: ["Mastery-08"] }
+  - id: CLM-004
+    claim: "FastSpeech 2 trains with ground-truth targets instead of a teacher's simplified output, takes duration targets from the Montreal Forced Aligner, defines energy as the L2 norm of the amplitude of each STFT frame quantized to 256 values, predicts pitch in a continuous-wavelet-transform domain, frames TTS as one-to-many, and reports a 3x training speed-up over FastSpeech."
+    provenance: VERIFIED_FACT
+    domain: nonautoregressive_tts
+    concepts: [fastspeech2, duration_prediction, variance_adaptor]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "FastSpeech 2: Fast and High-Quality End-to-End Text to Speech", authors: "Yi Ren et al.", year: "2020", url: "https://arxiv.org/abs/2006.04558", section: "Abstract; Sections 1 and 3 (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    limitations: ["Speed-up is author-reported on their setup.", "Quality numbers not imported."]
+    applicability: "Explicit-duration TTS design."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-005
+    claim: "At ming024/FastSpeech2 commit d4e79eb52e8b01d24703b2dfc0385544092958f3, VarianceAdaptor.forward computes duration_rounded = clamp(round(exp(log_duration_prediction) - 1) * d_control, min=0) at inference; LengthRegulator.expand repeats each vector max(int(expand_size), 0) times; model/loss.py regresses against log(duration + 1); pitch is predicted directly (no CWT); the phoneme_level energy branch passes p_control rather than e_control to get_energy_embedding."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [fastspeech2, length_regulator, duration_control]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "ming024 FastSpeech 2 implementation"
+        repository: "https://github.com/ming024/FastSpeech2"
+        commit: "d4e79eb52e8b01d24703b2dfc0385544092958f3"
+        verification_date: "2026-11-30"
+        file: "model/modules.py; model/loss.py"
+        symbol: "VarianceAdaptor.forward; VarianceAdaptor.get_energy_embedding; LengthRegulator.expand; FastSpeech2Loss.forward"
+        entry_point: "FastSpeech2.forward"
+        execution_path: "encoder -> VarianceAdaptor (duration, pitch, energy) -> LengthRegulator -> decoder"
+        url: "https://github.com/ming024/FastSpeech2/blob/d4e79eb52e8b01d24703b2dfc0385544092958f3/model/modules.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Community implementation, not the authors' code."]
+    applicability: "Computing exact frame counts and control behavior."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-006
+    claim: "Under the pinned FastSpeech 2 rule, rounding before scaling and int() truncation make the delivered length change smaller than d_control requests for non-integer controls and drop phonemes whose rounded duration is 0 at every control value; for log-durations [2.3,1.1,0.4,3.0], d_control 1.2 yields [10,2,0,22] = 34 frames versus 30 at 1.0 (ratio 1.133)."
+    provenance: DERIVED
+    domain: duration_control
+    concepts: [length_regulator, duration_control]
+    confidence: high
+    currentness_status: "PINNED IMPLEMENTATION BEHAVIOR"
+    assumptions: ["Inference path without duration targets, as in CLM-005.", "Synthetic predictions."]
+    derivation: "round(exp(l)-1) = [9,2,0,19]; x1.2 = [10.8,2.4,0,22.8]; int() = [10,2,0,22]; sum 34; 0 x c = 0 for any c."
+    limitations: ["Magnitude on real sentences must be measured from mel_len."]
+    applicability: "Speed-control QA for duration-based TTS."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-007
+    claim: "Glow-TTS introduces monotonic alignment search, which finds the most probable monotonic, non-skipping hard alignment between text and the latent representation of speech, removing the need for an external aligner."
+    provenance: VERIFIED_FACT
+    domain: alignment
+    concepts: [monotonic_alignment_search]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT COMPONENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Glow-TTS: A Generative Flow for Text-to-Speech via Monotonic Alignment Search", authors: "Jaehyeon Kim et al.", year: "2020", url: "https://arxiv.org/abs/2005.11129", section: "Monotonic Alignment Search section (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    limitations: ["Alignment quality depends on the model's current prior during training."]
+    applicability: "Learning duration targets without MFA."
+    curriculum_usage: { lessons: ["8.4"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-008
+    claim: "VITS is a conditional VAE with a normalizing-flow prior and adversarial training whose decoder is essentially the HiFi-GAN V1 generator; it uses MAS to find the alignment maximizing data likelihood under the flow (monotonic, non-skipping), a stochastic duration predictor, and windowed generator training; text normalization and phonemization are preprocessing outside the model."
+    provenance: VERIFIED_FACT
+    domain: end_to_end_tts
+    concepts: [vits, stochastic_duration, monotonic_alignment_search]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Conditional Variational Autoencoder with Adversarial Learning for End-to-End Text-to-Speech", authors: "Jaehyeon Kim, Jungil Kong, Juhee Son", year: "2021", url: "https://arxiv.org/abs/2106.06103", section: "Sections 2.1.2, 2.2.1, 2.5.5; introduction footnote (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    limitations: ["Quality results not imported."]
+    applicability: "End-to-end single-model TTS."
+    curriculum_usage: { lessons: ["8.1", "8.4", "8.5"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-009
+    claim: "At jaywalnut310/vits commit 2e561ba58618d021b5b8323d3765880f7e0ecfdb, SynthesizerTrn.infer computes w = exp(logw) * x_mask * length_scale, w_ceil = ceil(w), y_lengths = clamp_min(sum(w_ceil), 1), z_p = m_p + randn_like(m_p) * exp(logs_p) * noise_scale, then the reverse flow (defaults noise_scale=1, length_scale=1, noise_scale_w=1); training runs monotonic_align.maximum_path on neg_cent and regresses logw_ = log(w + 1e-6); commons.intersperse inserts blanks giving 2L+1 symbols; configs/ljs_base.json sets 22050 Hz, hop 256, 80 mels, upsample_rates [8,8,2,2], segment_size 8192, c_mel 45, c_kl 1.0, add_blank true."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [vits, length_scale, noise_scale, blank_interspersing]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VITS official implementation"
+        repository: "https://github.com/jaywalnut310/vits"
+        commit: "2e561ba58618d021b5b8323d3765880f7e0ecfdb"
+        verification_date: "2026-11-30"
+        file: "models.py; commons.py; data_utils.py; configs/ljs_base.json"
+        symbol: "SynthesizerTrn.infer; SynthesizerTrn.forward; commons.intersperse; TextAudioLoader.get_text"
+        entry_point: "SynthesizerTrn.infer"
+        execution_path: "text encoder -> duration predictor -> w_ceil -> generate_path -> prior sample -> reverse flow -> decoder"
+        url: "https://github.com/jaywalnut310/vits/blob/2e561ba58618d021b5b8323d3765880f7e0ecfdb/models.py"
+        accessed_at: "2026-11-30"
+    limitations: ["train.py loss composition not re-read (CLM-029)."]
+    applicability: "Predicting VITS length and variation from inference knobs."
+    curriculum_usage: { lessons: ["8.1", "8.4", "8.5"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-010
+    claim: "MAS is the dynamic program Q[i,j] = max(Q[i-1,j-1], Q[i,j-1]) + log N(z_j; mu_i, sigma_i) with backtracking; on the module's 2x4 matrix it yields durations [2,2]; VITS's scale-then-ceil rule never produces zero frames, gives [10,4,2,21] = 37 frames at length_scale 1 and 43 at 1.2, while Matcha's ceil-then-scale rule gives 44 at 1.2; hop = 8*8*2*2 = 256 and a 8192-sample training window is 32 frames (0.372 s)."
+    provenance: DERIVED
+    domain: alignment
+    concepts: [monotonic_alignment_search, length_scale]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Hard monotonic non-skipping alignment as in CLM-007 and CLM-008.", "Inference rules as recorded in CLM-009 and CLM-012; synthetic predictions."]
+    derivation: "Each frame either continues the current symbol or advances one; the best path is the max over these two predecessors plus the local log-likelihood. ceil(x) >= 1 for x > 0. Arithmetic in the README runnable block."
+    limitations: ["Matcha generate_path handling of fractional durations not traced."]
+    applicability: "Duration learning and length control in MAS-trained models."
+    curriculum_usage: { lessons: ["8.4", "8.5"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-011
+    claim: "Lipman et al. define conditional flow matching and, in Section 4.1 Example II, the conditional optimal-transport path x_t = (1 - (1 - sigma_min) t) x_0 + t x_1 with target velocity x_1 - (1 - sigma_min) x_0."
+    provenance: VERIFIED_FACT
+    domain: flow_matching
+    concepts: [conditional_flow_matching]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Flow Matching for Generative Modeling", authors: "Yaron Lipman et al.", year: "2022", url: "https://arxiv.org/abs/2210.02747", section: "Section 4.1, Example II", accessed_at: "2026-11-28" }]
+    limitations: ["General generative-model result; TTS behavior is measured separately."]
+    applicability: "Flow-matching acoustic decoders."
+    curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-012
+    claim: "At shivammehta25/Matcha-TTS commit bd4d90d93214b37f7a159cf205ae85762c2c10aa, CFM defaults sigma_min to 1e-4; forward draws z = randn_like(mu) * temperature and integrates over linspace(0, 1, n_timesteps + 1) with fixed Euler steps x = x + dt * dphi_dt, one estimator call per step; compute_loss builds y = (1 - (1 - sigma_min) t) z + t x1 and target u = x1 - (1 - sigma_min) z with MSE; synthesise computes w_ceil = ceil(w) * length_scale and y_lengths = clamp_min(sum(w_ceil), 1).long(); training uses monotonic_align.maximum_path and logw_ = log(1e-8 + sum(attn))."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [conditional_flow_matching, matcha_tts, length_scale]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "Matcha-TTS official implementation"
+        repository: "https://github.com/shivammehta25/Matcha-TTS"
+        commit: "bd4d90d93214b37f7a159cf205ae85762c2c10aa"
+        verification_date: "2026-11-30"
+        file: "matcha/models/components/flow_matching.py; matcha/models/matcha_tts.py"
+        symbol: "CFM.forward; CFM.solve_euler; CFM.compute_loss (flow_matching.py); synthesise and forward (matcha_tts.py)"
+        entry_point: "MatchaTTS.synthesise"
+        execution_path: "encoder -> durations -> generate_path -> mu_y -> CFM Euler solve -> mel"
+        url: "https://github.com/shivammehta25/Matcha-TTS/blob/bd4d90d93214b37f7a159cf205ae85762c2c10aa/matcha/models/components/flow_matching.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Class name CFM as recorded by the dossier; static reading only."]
+    applicability: "Flow-matching TTS sampler and duration behavior."
+    curriculum_usage: { lessons: ["8.4", "8.5", "8.6"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-013
+    claim: "Matcha-TTS Table 1 (LJ Speech, RTF including vocoding, authors' hardware) reports MAT-10 18.2M params RTF 0.038 WER 2.09 MOS 3.84; MAT-4 RTF 0.019 WER 2.15 MOS 3.77; MAT-2 RTF 0.015 WER 2.34 MOS 3.65; VITS 36.3M RTF 0.074 WER 2.52 MOS 3.71; FastSpeech 2 41.2M RTF 0.010 WER 4.18 MOS 3.29."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_tts
+    concepts: [matcha_tts, real_time_factor]
+    confidence: medium
+    currentness_status: "AUTHOR-REPORTED / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Matcha-TTS: A fast TTS architecture with conditional flow matching", authors: "Shivam Mehta et al.", year: "2023", url: "https://arxiv.org/abs/2309.03199", table: "Table 1", section: "Experiments (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    numeric_metadata: { numeric_type: measured_behavior, workload: "LJ Speech test sentences", hardware: "authors' GPU (footnote not read)", model: "Matcha-TTS and baselines", configuration: "2/4/10 Euler steps, HiFi-GAN vocoder", metric_definition: "RTF = synthesis time / audio duration; WER by ASR; MOS listening test", measurement_method: "author-reported" }
+    limitations: ["Hardware footnote not read; do not compare RTF across papers."]
+    applicability: "Order-of-magnitude step-count trade-offs."
+    curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-014
+    claim: "F5-TTS pads the character text with filler tokens to the length of the speech, refines it with ConvNeXt V2, trains a DiT flow-matching infilling model on about 95K hours of Emilia English and Chinese with 100-dimensional log mel-filterbanks at 24 kHz and hop 256, masks a random 70% to 100% of mel frames, introduces Sway Sampling (Eq. 7), estimates total duration from the ratio of character counts rather than an extra duration predictor, and reports RTF 0.15 in its abstract."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_tts
+    concepts: [f5_tts, filler_tokens, sway_sampling]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT CANDIDATE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "F5-TTS: A Fairytaler that Fakes Fluent and Faithful Speech with Flow Matching", authors: "Yushen Chen et al.", year: "2024", url: "https://arxiv.org/abs/2410.06885", section: "Abstract; Section 3.1; Sway Sampling Eq. 7; experimental setup (full text via ar5iv)", accessed_at: "2026-11-29" }]
+    limitations: ["RTF hardware context not imported.", "Venue not verified (CLM-029)."]
+    applicability: "Prompt-conditioned zero-shot mel-domain TTS."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-08"] }
+  - id: CLM-015
+    claim: "At SWivid/F5-TTS commit e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac, CFM.forward uses phi = (1 - t) x0 + t x1 and flow = x1 - x0 with frac_lengths_mask (0.7, 1.0), audio_drop_prob 0.3 and cond_drop_prob 0.2; CFM.sample defaults steps=32, cfg_strength=1.0, sway_sampling_coef=None, use_epss=True, computes guidance in one transformer call with cfg_infer=True split by torch.chunk into pred and null_pred and returns pred + (pred - null_pred) * cfg_strength (single call without guidance when cfg_strength < 1e-5), uses get_epss_timesteps when t_start == 0 and use_epss else linspace, then applies t + coef * (cos(pi/2 t) - 1 + t); get_epss_timesteps has tables only for 5, 6, 7, 10, 12, 16 steps (7 steps: [0,2,4,6,8,16,24,32]/32) and falls back to linspace; duration is floored at max(text length, prompt length) + 1 and prompt frames are restored by torch.where(cond_mask, cond, out); F5TTS_v1_Base.yaml sets DiT dim 1024, depth 22, heads 16, 24 kHz, 100 mels, hop 256, mel_spec_type vocos."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [f5_tts, classifier_free_guidance, sway_sampling, epss]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "F5-TTS official implementation"
+        repository: "https://github.com/SWivid/F5-TTS"
+        commit: "e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac"
+        verification_date: "2026-11-30"
+        file: "src/f5_tts/model/cfm.py; src/f5_tts/model/utils.py; src/f5_tts/configs/F5TTS_v1_Base.yaml"
+        symbol: "CFM.sample; CFM.forward; get_epss_timesteps"
+        entry_point: "CFM.sample"
+        execution_path: "duration floor -> pad cond -> time grid (EPSS or linspace) -> sway warp -> odeint Euler with CFG -> restore prompt frames"
+        url: "https://github.com/SWivid/F5-TTS/blob/e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac/src/f5_tts/model/cfm.py"
+        accessed_at: "2026-11-30"
+    limitations: ["Main-branch snapshot, not a release tag; static reading only."]
+    applicability: "Cost and schedule accounting for F5-TTS inference."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-08"] }
+  - id: CLM-016
+    claim: "At SWivid/F5-TTS commit e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac, utils_infer.py sets nfe_step = 32, cfg_strength = 2.0, sway_sampling_coef = -1.0, ode_method = 'euler', cross_fade_duration = 0.15, target_rms = 0.1; its batch-inference length rule computes duration = ref_audio_len + int(ref_audio_len / ref_text_len * gen_text_len / local_speed) with text lengths from len(x.encode('utf-8')) and sets local_speed = speed * 0.3 when the generated text is under 10 UTF-8 bytes."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [f5_tts, total_length_rule]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "F5-TTS inference utilities"
+        repository: "https://github.com/SWivid/F5-TTS"
+        commit: "e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac"
+        verification_date: "2026-11-30"
+        file: "src/f5_tts/infer/utils_infer.py"
+        symbol: "module defaults nfe_step, cfg_strength, sway_sampling_coef, ode_method; batch-inference duration computation (lines 483-498 at the pin)"
+        entry_point: "utils_infer.py batch inference (function name TODO_VERIFY)"
+        execution_path: "chunk text -> per-chunk local_speed -> duration from byte ratio -> CFM.sample"
+        url: "https://github.com/SWivid/F5-TTS/blob/e37d1844d5f9d0aa3e8f83bdea4ca84728afe3ac/src/f5_tts/infer/utils_infer.py"
+        accessed_at: "2026-11-30"
+    limitations: ["The paper says characters; the code counts bytes.", "ref_audio_len is taken to be in mel frames; its computation line was not re-recorded."]
+    applicability: "Length QA for short and mixed-script requests."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-E"], assessments: ["Incident-08.1", "Mastery-08"] }
+  - id: CLM-017
+    claim: "NFE equals steps times predictions per step (2 with CFG): F5 default 32 steps = 64 predictions, EPSS 7 steps = 14, Matcha MAT-4 = 4; sway coefficient -1 maps t to 1 - cos(pi t / 2), putting 21 of 32 uniform grid points below t' = 0.5 and the first at 0.0012; the F5 byte-ratio rule gives 1404 frames (14.98 s) for a 5 s/40-byte prompt and 80-byte target, and 156 instead of 46 generated frames for a 4-byte reply; a single Euler step from the noise mean lands on the average of the targets."
+    provenance: DERIVED
+    domain: flow_matching_cost
+    concepts: [nfe, sway_sampling, total_length_rule, conditional_flow_matching]
+    confidence: high
+    currentness_status: "PINNED IMPLEMENTATION BEHAVIOR"
+    assumptions: ["Rules as recorded in CLM-012, CLM-015, CLM-016; synthetic prompt and text lengths.", "Toy 1-D bimodal target for the averaging argument."]
+    derivation: "Arithmetic in the README runnable block; t + (-1)(cos(pi t/2) - 1 + t) = 1 - cos(pi t/2); 1 - cos(pi t/2) < 0.5 iff t < 2/3, i.e. k <= 21 of k = 1..32; E[x1 - x0 | x_t = 0] = 0 for symmetric targets."
+    limitations: ["NFE is not wall time: CFG doubles batch work in one call."]
+    applicability: "Cost budgeting and length QA."
+    curriculum_usage: { lessons: ["8.6", "8.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-08"] }
+  - id: CLM-018
+    claim: "Voicebox trains a text-guided flow-matching model to infill masked speech, and E2 TTS pads text with filler tokens to the mel length with no duration model or aligner; F5-TTS builds on this objective."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_tts
+    concepts: [infilling, filler_tokens]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Voicebox: Text-Guided Multilingual Universal Speech Generation at Scale", authors: "Matthew Le et al.", year: "2023", url: "https://arxiv.org/abs/2306.15687", section: "Abstract", accessed_at: "2026-11-29" }
+      - { source_type: paper, tier: 1, title: "E2 TTS: Embarrassingly Easy Fully Non-Autoregressive Zero-Shot TTS", authors: "Sefik Emre Eskimez et al.", year: "2024", url: "https://arxiv.org/abs/2406.18009", section: "Abstract", accessed_at: "2026-11-29" }
+    limitations: ["Abstract-level reading."]
+    applicability: "Lineage of filler-token infilling TTS."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: [] }
+  - id: CLM-019
+    claim: "Empirically Pruned Step Sampling (EPSS) is a training-free non-uniform time-step schedule for flow-matching TTS; applied to F5-TTS the authors report 7 steps with RTF 0.030 on an RTX 3090, about 4x faster than the original F5-TTS."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_cost
+    concepts: [epss, nfe]
+    confidence: medium
+    currentness_status: "FRONTIER 2025 / ADOPTED IN F5-TTS CODE"
+    evidence: [{ source_type: paper, tier: 1, title: "Accelerating Flow-Matching-Based Text-to-Speech via Empirically Pruned Step Sampling", authors: "Qixi Zheng et al.", year: "2025", url: "https://arxiv.org/abs/2505.19931", section: "Abstract", accessed_at: "2026-11-29" }]
+    limitations: ["Abstract-level; author-reported speed on their hardware."]
+    applicability: "Few-step F5-TTS deployment."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-020
+    claim: "ZipVoice is a flow-matching zero-shot TTS trained on 100k hours that uses average upsampling as an initial text-speech alignment and flow distillation to remove CFG cost; the authors report it 3 times smaller and up to 30 times faster than a DiT flow-matching baseline."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_tts
+    concepts: [flow_distillation, nfe]
+    confidence: medium
+    currentness_status: "FRONTIER 2025"
+    evidence: [{ source_type: paper, tier: 1, title: "ZipVoice: Fast and High-Quality Zero-Shot Text-to-Speech with Flow Matching", authors: "Han Zhu et al.", year: "2025", url: "https://arxiv.org/abs/2506.13053", section: "Abstract", accessed_at: "2026-11-29" }]
+    limitations: ["Abstract-level; author-reported."]
+    applicability: "Reducing per-step and guidance cost."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: [] }
+  - id: CLM-021
+    claim: "IntMeanFlow distills flow-matching speech generators with integral velocity (MeanFlow-style) targets, reporting 1-NFE token-to-spectrogram and 3-NFE text-to-spectrogram generation."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_cost
+    concepts: [flow_distillation, nfe]
+    confidence: medium
+    currentness_status: "FRONTIER 2025"
+    evidence: [{ source_type: paper, tier: 1, title: "IntMeanFlow: Few-step Speech Generation with Integral Velocity Distillation", authors: "Wei Wang et al.", year: "2025", url: "https://arxiv.org/abs/2510.07979", section: "Abstract", accessed_at: "2026-11-29" }]
+    limitations: ["Abstract-level; no quality numbers imported."]
+    applicability: "Few-step research direction."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: [] }
+  - id: CLM-022
+    claim: "Lee et al. report that in few-step token-conditioned flow-matching TTS, 2-step decoding leaves WER unchanged but lowers speaker similarity by 1-6 points versus the official 10+ step setting, and that sampling the first (pure-noise) step without guidance recovers 84-91% of the loss on CosyVoice 2/3 at 3 NFE."
+    provenance: VERIFIED_FACT
+    domain: flow_matching_cost
+    concepts: [classifier_free_guidance, nfe, speaker_similarity]
+    confidence: medium
+    currentness_status: "FRONTIER 2026"
+    evidence: [{ source_type: paper, tier: 1, title: "Guidance at Pure Noise Erodes Speaker Similarity in Few-Step Token-Conditioned Flow-Matching TTS", authors: "Jaeho Lee et al.", year: "2026", url: "https://arxiv.org/abs/2611.11179", section: "Abstract", accessed_at: "2026-11-29" }]
+    limitations: ["Abstract-level; token-conditioned models (CosyVoice), transfer to F5-TTS untested here.", "Venue not verified."]
+    applicability: "Choosing step count and guidance placement."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-023
+    claim: "PolyNorm proposes few-shot LLM-based text normalization for TTS across eight languages and reports WER reductions relative to rule-based normalization."
+    provenance: VERIFIED_FACT
+    domain: text_frontend
+    concepts: [text_normalization]
+    confidence: medium
+    currentness_status: "FRONTIER 2025"
+    evidence: [{ source_type: paper, tier: 1, title: "PolyNorm: Few-Shot LLM-Based Text Normalization for Text-to-Speech", authors: "Michel Wong et al.", year: "2025", url: "https://arxiv.org/abs/2511.03080", section: "Abstract", accessed_at: "2026-11-29" }]
+    limitations: ["Abstract gives no magnitudes (CLM-029)."]
+    applicability: "Front-end normalizer choice."
+    curriculum_usage: { lessons: ["8.1"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-024
+    claim: "At jaywalnut310/vits commit 2e561ba58618d021b5b8323d3765880f7e0ecfdb, english_cleaners2 runs convert_to_ascii, lowercase, expand_abbreviations, then phonemize(text, language='en-us', backend='espeak', strip=True, preserve_punctuation=True, with_stress=True) and collapse_whitespace; Matcha-TTS english_cleaners2 at bd4d90d93214b37f7a159cf205ae85762c2c10aa also phonemizes through an eSpeak-backed phonemizer after abbreviation expansion."
+    provenance: VERIFIED_FACT
+    domain: source_code
+    concepts: [g2p, phonemizer_contract]
+    confidence: high
+    currentness_status: "PINNED REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VITS text cleaners"
+        repository: "https://github.com/jaywalnut310/vits"
+        commit: "2e561ba58618d021b5b8323d3765880f7e0ecfdb"
+        verification_date: "2026-11-30"
+        file: "text/cleaners.py"
+        symbol: "english_cleaners2"
+        url: "https://github.com/jaywalnut310/vits/blob/2e561ba58618d021b5b8323d3765880f7e0ecfdb/text/cleaners.py"
+        accessed_at: "2026-11-30"
+      - source_type: source_code
+        tier: 1
+        title: "Matcha-TTS text cleaners"
+        repository: "https://github.com/shivammehta25/Matcha-TTS"
+        commit: "bd4d90d93214b37f7a159cf205ae85762c2c10aa"
+        verification_date: "2026-11-29"
+        file: "matcha/text/cleaners.py"
+        symbol: "english_cleaners2"
+        url: "https://github.com/shivammehta25/Matcha-TTS/blob/bd4d90d93214b37f7a159cf205ae85762c2c10aa/matcha/text/cleaners.py"
+        accessed_at: "2026-11-29"
+    limitations: ["eSpeak output depends on the installed eSpeak version, which the repositories do not pin."]
+    applicability: "Front-end parity checks."
+    curriculum_usage: { lessons: ["8.1"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
+  - id: CLM-025
+    claim: "On a fixed sentence set, reducing flow-matching steps below a few, or setting VITS noise_scale far from its trained default, degrades prosody variation and speaker similarity before round-trip WER changes."
+    provenance: HYPOTHESIS
+    domain: flow_matching_tts
+    concepts: [nfe, noise_scale, speaker_similarity]
+    confidence: medium
+    currentness_status: "TO MEASURE"
+    hypothesis:
+      prediction: "Paired by sentence and seed, similarity and pitch variance drop measurably at NFE 1-2 while WER stays within its confidence interval."
+      measurement_target: "Round-trip WER, speaker similarity, F0 standard deviation, listening notes per NFE / noise_scale cell."
+      falsifying_observation: "WER degrades at the same or a higher step count than similarity and prosody measures, within uncertainty."
+    limitations: ["Model- and data-specific."]
+    applicability: "LAB D design."
+    curriculum_usage: { lessons: ["8.5", "8.6"], labs: ["LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-026
+    claim: "In a pinned Tacotron 2 checkpoint, cap hits, skips and repeats concentrate on long and repetitive inputs and coincide with non-diagonal attention alignments."
+    provenance: HYPOTHESIS
+    domain: autoregressive_tts
+    concepts: [location_sensitive_attention, stop_token]
+    confidence: medium
+    currentness_status: "TO MEASURE"
+    hypothesis:
+      prediction: "Cap-hit and skip/repeat rates rise with input length and repetition; failing items have low alignment diagonality."
+      measurement_target: "Per-sentence frames, cap warnings, frames per phoneme, alignment diagonality, round-trip WER."
+      falsifying_observation: "Failure rates are flat across length and repetition strata, or failures occur with diagonal alignments."
+    limitations: ["Checkpoint-specific."]
+    applicability: "LAB B and production length alarms."
+    curriculum_usage: { lessons: ["8.2"], labs: ["LAB-B"], assessments: ["Incident-08.1"] }
+  - id: CLM-027
+    claim: "For a non-autoregressive TTS on text rich in numerals, units, names and URLs, most content errors are already present in the normalized or phoneme string."
+    provenance: HYPOTHESIS
+    domain: text_frontend
+    concepts: [text_normalization, g2p]
+    confidence: medium
+    currentness_status: "TO MEASURE"
+    hypothesis:
+      prediction: "More than half of round-trip WER errors on the stress set trace to a front-end error visible in logs."
+      measurement_target: "Error attribution table: front-end-visible vs acoustic-only errors."
+      falsifying_observation: "Most errors appear only after synthesis with correct normalized and phoneme strings."
+    limitations: ["Depends on the normalizer and the text mix."]
+    applicability: "LAB A."
+    curriculum_usage: { lessons: ["8.1"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
+  - id: CLM-028
+    claim: "TODO_VERIFY: issue-tracker reports matching the module's failure modes (NVIDIA/tacotron2 #418 and #575 on max decoder steps; jaywalnut310/vits #85 on mispronunciation; Matcha-TTS #162 and #175 on eSpeak processing and file-descriptor leaks; SWivid/F5-TTS #85 on reference-phrase leakage and #1331 on short-text speed) were listed by the dossier but not reopened in this revision."
+    provenance: TODO_VERIFY
+    domain: production_failures
+    concepts: [stop_token, total_length_rule, phonemizer_contract]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["No issue title, state, or number is asserted in the README; the mechanisms are verified in code (CLM-002, CLM-016)."]
+    applicability: "Incident realism backlog."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: ["Incident-08.1"] }
+  - id: CLM-029
+    claim: "TODO_VERIFY: items not confirmed in this revision: publication venues of the cited papers; Tacotron 2 MOS values; PolyNorm error magnitudes; specific claims of Sproat and Jaitly (arXiv 1611.00068) on unrecoverable normalization errors; the VITS train.py generator-loss composition; Matcha generate_path handling of fractional durations; the name of the F5-TTS batch-inference function holding the length rule; search-seen 2025-2026 papers not opened (2505.12226, 2504.02407, DriftTTS, a user-generated-text G2P benchmark)."
+    provenance: TODO_VERIFY
+    domain: research_backlog
+    concepts: [text_normalization, vits, f5_tts]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Supports no required outcome."]
+    applicability: "Follow-up verification pass."
+    curriculum_usage: { lessons: ["8.1", "8.5", "8.7"], labs: [], assessments: [] }
+  - id: CLM-030
+    claim: "HiFi-GAN is a GAN vocoder generating waveforms from mel spectrograms efficiently; the VITS decoder is essentially its V1 generator, and Matcha-TTS uses HiFi-GAN as its vocoder."
+    provenance: VERIFIED_FACT
+    domain: vocoder_boundary
+    concepts: [vocoder_contract]
+    confidence: high
+    currentness_status: "REFERENCE (taught in Speech Module 09)"
+    evidence: [{ source_type: paper, tier: 1, title: "HiFi-GAN: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis", authors: "Jungil Kong, Jaehyeon Kim, Jaekyoung Bae", year: "2020", url: "https://arxiv.org/abs/2010.05646", section: "Abstract", accessed_at: "2026-11-28" }]
+    limitations: ["Vocoder internals are out of scope here."]
+    applicability: "Stating the acoustic-model/vocoder boundary."
+    curriculum_usage: { lessons: ["8.5"], labs: [], assessments: [] }
