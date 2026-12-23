@@ -36,9 +36,9 @@ Scope boundaries:
 - Serving, vision prefill, TTFT, encoder caching and scheduling belong to Vision-Language Module 12. This module produces the KV ledger they consume.
 
 **Research cutoff:** 2026-12-22.
-- Papers were checked by arXiv API metadata, and section pointers and table cells were read from PDF text extraction (dossier 05, verified 2026-12-22). Every paper number is author-reported and scoped to its setup.
-- Source files were read statically at pinned commits of huggingface/transformers, haotian-liu/LLaVA, mlfoundations/open_flamingo and TRI-ML/prismatic-vlms. open_flamingo is a community reimplementation; its resampler depth and heads are its own, not DeepMind's.
-- Three items remain TODO_VERIFY (CLM-025, CLM-031, CLM-032); no worked number depends on them.
+- Papers were checked by arXiv API metadata, and section pointers and table cells were read from PDF text extraction (dossier 05, verified 2026-12-22); Flamingo App. A.1.4, NVLM Table 3, CASA Table 1 (rendered PDF) and arXiv 2601.10710 were re-read on 2026-12-23. Every paper number is author-reported and scoped to its setup.
+- Source files were read statically at pinned commits of huggingface/transformers, haotian-liu/LLaVA, mlfoundations/open_flamingo and TRI-ML/prismatic-vlms. open_flamingo is a community reimplementation: its resampler depth (6) and FFN multiplier (4) match Flamingo's published App. A.1.4 settings, its 8 heads do not (Flamingo uses 16).
+- One item remains TODO_VERIFY (CLM-025): the unit of CASA's Table 1 memory column, which the paper does not print. Only ratios of those cells are used, so no worked number depends on it.
 
 **Module Orientation**
 
@@ -172,8 +172,8 @@ Step by step:
 - Changing `vision_feature_layer` from an int to a list of layers changes `linear_1`'s input width; old projector weights no longer fit.
 - Swapping the encoder (a new $d_v$ or a new feature distribution) with the old projector: shapes may match, semantics do not. The projector must be re-aligned (Vision-Language Module 06).
 
-**Worked Example (LLaVA-1.5-style configuration, illustrative 7B width):**
-- ViT-L/14 at 336 px: $336/14 = 24$, $N_v = 576$ (**D**, CLM-005).
+**Worked Example (LLaVA-1.5-7B shape: CLIP ViT-L/14-336, `mlp2x_gelu`, $d_t = 4{,}096$):**
+- ViT-L/14 at 336 px: $336/14 = 24$, $N_v = 576$ (**D**, CLM-005). LLaVA's `scripts/v1_5/pretrain.sh` sets `--vision_tower openai/clip-vit-large-patch14-336`, `--mm_projector_type mlp2x_gelu` and `--mm_vision_select_layer -2` (**O**, CLM-032).
 - Linear, $d_v = 1{,}024$, $d_t = 4{,}096$: $1{,}024 \times 4{,}096 + 4{,}096 = 4{,}198{,}400$ parameters.
 - MLP: $4{,}198{,}400 + 4{,}096^2 + 4{,}096 = 20{,}979{,}712$, about 21M, 0.30% of 7B (**D**, CLM-005).
 - Two feature layers concatenated: $d_{\text{in}} = 2{,}048$, first layer $2{,}048 \times 4{,}096 + 4{,}096 = 8{,}392{,}704$; MLP total $25{,}174{,}016$. Tokens are still 576.
@@ -185,7 +185,7 @@ Step by step:
 
 **Feedback Contract:**
 - *Expected Evidence*:
-  - (a) $384 // 14 = 27$, $N_v = 729$; $P_{\text{MLP}} = 1{,}152 \cdot 3{,}584 + 3{,}584 + 3{,}584^2 + 3{,}584 = 16{,}980{,}992$.
+  - (a) $384 // 14 = 27$, $N_v = 729$; $P_{\text{MLP}} = 1{,}152 \cdot 3{,}584 + 3{,}584 + 3{,}584^2 + 3{,}584 = 16{,}980{,}992$. This is the hypothetical SigLIP-style projector of this exercise, not a released LLaVA checkpoint; LLaVA-1.5-7B's `mlp2x_gelu` projector ($1{,}024 \to 4{,}096$) is the worked example's $20{,}979{,}712$.
   - (b) A three-row table; the projector under 1% of the total; input width equal to encoder width times selected layers.
 - *Common Failure*: Treating projector size as a proxy for image cost.
 - *Diagnostic Hint*: Print `config.vision_feature_layer` and `projector.linear_1.in_features` together.
@@ -373,7 +373,8 @@ Step by step:
 - **Q-Former (BLIP-2):** 32 learned queries of width 768 in a BERT-base-initialized transformer of 188M parameters, cross-attending to the frozen image encoder every other block. Its 32×768 output is much smaller than the 257×1024 encoder features. `Blip2QFormerLayer` adds `crossattention` when `layer_idx % cross_attention_frequency == 0` (default 2), and `language_projection` maps the queries to LM width as prefix tokens (**O**, CLM-012).
 - **Instruction-aware queries (InstructBLIP):** the instruction also enters the Q-Former, so extraction depends on the question; its ablations without instruction-aware features show drops (author-reported) (**O**, CLM-012).
 - **Perceiver Resampler (Flamingo):** maps a variable number of features to 64 visual outputs. Keys and values come from the concatenation of features and latents (A.1.1) (**O**, CLM-013). The Perceiver idea is a "tight latent bottleneck" (**O**, CLM-013).
-- **open_flamingo defaults (reimplementation):** depth 6, dim_head 64, heads 8, 64 latents, ff_mult 4, and `kv_input = torch.cat((x, latents), dim=-2)` (**O**, CLM-014). These are open_flamingo's choices, not DeepMind's published settings.
+- **Flamingo's published resampler settings:** App. A.1.4 Table 4 lists a Perceiver Resampler of depth $L = 6$, width $D = 1{,}536$ and 16 heads for Flamingo-3B, 9B and 80B, with an FFN of width $4D$ (**O**, CLM-013).
+- **open_flamingo defaults (reimplementation):** depth 6, dim_head 64, heads 8, 64 latents, ff_mult 4, and `kv_input = torch.cat((x, latents), dim=-2)` (**O**, CLM-014). Depth and FFN multiplier match the paper; 8 heads differs from Flamingo's 16, so do not read open_flamingo's head count as DeepMind's.
 - **Idefics2 connector:** an MLP `modality_projection`, then a resampler with 64 latents, depth 3, 16 heads, head dim 96; its attention also concatenates context and latents (**O**, CLM-015).
 
 **Mechanism Explanation:**
@@ -420,7 +421,7 @@ Step by step:
 
 **Worked Example:**
 - Compression: Idefics2 $729/64 = 11.4\times$; BLIP-2 $257/32 = 8.0\times$ (**D**, CLM-017).
-- Score work over a 576-patch grid: plain $64 \cdot 576 = 36{,}864$; with latents in keys $64 \cdot 640 = 40{,}960$; open_flamingo depth 6: $245{,}760$; one patch self-attention layer $576^2 = 331{,}776$ (**D**, CLM-017).
+- Score work over a 576-patch grid: plain $64 \cdot 576 = 36{,}864$; with latents in keys $64 \cdot 640 = 40{,}960$; depth 6 (Flamingo and open_flamingo): $245{,}760$; one patch self-attention layer $576^2 = 331{,}776$ (**D**, CLM-017).
 - Values passed on: BLIP-2 output $32 \cdot 768 = 24{,}576$ versus input $257 \cdot 1{,}024 = 263{,}168$, $10.7\times$ fewer (**D**, CLM-017).
 - LM-side KV with the 0.5 MiB/token LM of Lesson 5.3: 64 tokens cost 32 MiB instead of 288 MiB.
 
@@ -534,10 +535,10 @@ Step by step:
 **Mechanism Explanation:**
 - Cross-attention is cheaper per image in KV and decoder length, and it leaves a frozen LM's text path intact. That is why it wins when the backbone is frozen (**O**, CLM-022).
 - Prefix tokens pass through every self-attention and FFN layer, so the LM can refine visual features at every depth. That costs tokens and helps where detail matters. CASA's remaining gap on charts and infographics and the layer-wise study's high-frequency finding point the same way (**O**, CLM-024, CLM-026).
-- The cost side is large. NVLM-X trains $1.76\times$ faster than NVLM-D at these settings; CASA's Table 1 cells give $5.7\times$ (vanilla CA) to $6.4\times$ (shared-parameter variant) more streaming FPS than token insertion, with insertion using $5.2\times$ the memory of the efficient variants (**D**, CLM-020). The units of CASA's memory column are unconfirmed (TODO_VERIFY, CLM-025), so only ratios are used here.
-- NVLM's lengths are consistent with 1,792 visual positions in NVLM-D's decoder ($2{,}816 - 1{,}024$) and 256 in NVLM-H's ($1{,}280 - 1{,}024$), which would equal 7 and 1 tiles at 256 tokens each. That reading is an assumption for teaching, not a paper statement.
+- The cost side is large. NVLM-X trains $1.76\times$ faster than NVLM-D at these settings; CASA's Table 1 cells give $5.7\times$ (vanilla CA) to $6.4\times$ (shared-parameter variant) more streaming FPS than token insertion, with insertion using $5.2\times$ the memory of the efficient variants (**D**, CLM-020). CASA's Table 1 prints no unit for its memory column (header and caption checked on the rendered PDF), so only ratios are used here; the unit itself stays TODO_VERIFY (CLM-025).
+- NVLM states the split itself: Table 3 gives NVLM-D's decoder length as $1{,}024 + 256 \times 7 = 2{,}816$ and NVLM-H's as $1{,}024 + 256 = 1{,}280$, and Sec. 4.3 names the $256 \times 7 = 1{,}792$ high-resolution tokens. So NVLM-D puts all 6+1 tiles (256 tokens each) in the decoder, NVLM-H only the thumbnail, and NVLM-X none (**O**, CLM-023).
 - Why open VLMs converged on MLP-prefix is often explained by engineering convenience: a prefix model is just input embeddings to an unmodified LLM and inference engine. No controlled source supports this; it is a hypothesis with a stated test (**H**, CLM-027).
-- Cross-layer injection (arXiv 2601.10710, 2026-01) is cited only as a pointer; its contents beyond an abstract-level summary are unverified (TODO_VERIFY, CLM-031).
+- Injection need not be one-to-one. Qwen3-VL's DeepStack (in `transformers`) takes features from vision layers 8, 16 and 24, passes each through its own merger, and adds them at visual positions in the first three LM layers (**O**, CLM-032). Cross-Layer Injection (Chen et al., 2026-01) goes many-to-many: it samples every 4th vision-encoder layer and injects at every 4th LM layer, each injection point seeing all sampled layers through a shared pretrained MLP plus per-layer LoRA (rank 128) and a sigmoid gate applied at visual-token positions only (Sec. 3.2, Eq. 4, Eq. 8). On LLaVA-OneVision-7B it reports LLaVA-W +6.5, MME +3.3 and OCRBench +4.7, but only +0.2 to +0.4 on AI2D, ChartQA and DocVQA; its runs add a ~1.4M-sample fine-tune from a Stage-1.5 checkpoint, so check baseline parity before quoting the gains (author-reported) (**O**, CLM-031).
 
 **Quantitative Model / Derivation:**
 
@@ -645,7 +646,7 @@ Step by step:
 **REFERENCE / BASELINE**
 - [Visual Instruction Tuning](https://arxiv.org/abs/2304.08485) — Haotian Liu et al. (2023), NeurIPS 2023 Oral. Reading pointers: Sec. 4.1 Eq. 1, Sec. 4.2 (**O**, CLM-001).
 - [Improved Baselines with Visual Instruction Tuning](https://arxiv.org/abs/2310.03744) — Haotian Liu et al. (2023), CVPR 2024. Sec. 3.3, Table 2 rows 2–3 (**O**, CLM-001).
-- [Flamingo: a Visual Language Model for Few-Shot Learning](https://arxiv.org/abs/2204.14198) — Jean-Baptiste Alayrac et al. (2022), NeurIPS 2022. Sec. 2.1–2.3, Sec. 3.3, App. A.1.1 (**O**, CLM-013).
+- [Flamingo: a Visual Language Model for Few-Shot Learning](https://arxiv.org/abs/2204.14198) — Jean-Baptiste Alayrac et al. (2022), NeurIPS 2022. Sec. 2.1–2.3, Sec. 3.3, App. A.1.1, App. A.1.4 Table 4 (**O**, CLM-013).
 - [Perceiver: General Perception with Iterative Attention](https://arxiv.org/abs/2103.03206) — Andrew Jaegle et al. (2021), ICML 2021. Abstract (**O**, CLM-013).
 - [BLIP-2](https://arxiv.org/abs/2301.12597) — Junnan Li et al. (2023). Sec. 3.1 (**O**, CLM-012).
 - [InstructBLIP](https://arxiv.org/abs/2305.06500) — Wenliang Dai et al. (2023). Sec. 2.3 (**O**, CLM-012).
@@ -663,12 +664,12 @@ Step by step:
 - [InternVL3](https://arxiv.org/abs/2504.10479) — Jinguo Zhu et al. (2025-04): ViT-MLP-LLM, 256 tokens per tile, V2PE (**O**, CLM-004).
 - [Scaling Laws for Native Multimodal Models](https://arxiv.org/abs/2504.07951) — Mustafa Shukor et al. (2025-04), ICCV 2025 Oral: 457 from-scratch models (**O**, CLM-030).
 - [From Pixels to Words -- Towards Native Vision-Language Primitives at Scale](https://arxiv.org/abs/2510.14979) — Haiwen Diao et al. (2025-10), ICLR 2026: NEO (**O**, CLM-030).
-- [CASA: Cross-Attention over Self-Attention for Efficient Vision-Language Fusion](https://arxiv.org/abs/2512.19535) — Moritz Böhle et al. (2025-12) (**O**, CLM-024); Table 1 memory units TODO_VERIFY (CLM-025).
-- [From One-to-One to Many-to-Many: Dynamic Cross-Layer Injection for Deep Vision-Language Fusion](https://arxiv.org/abs/2601.10710) — Cheng Chen et al. (2026-01): pointer only, TODO_VERIFY (CLM-031).
+- [CASA: Cross-Attention over Self-Attention for Efficient Vision-Language Fusion](https://arxiv.org/abs/2512.19535) — Moritz Böhle et al. (2025-12) (**O**, CLM-024); Table 1 prints no memory unit, which stays TODO_VERIFY (CLM-025).
+- [From One-to-One to Many-to-Many: Dynamic Cross-Layer Injection for Deep Vision-Language Fusion](https://arxiv.org/abs/2601.10710) — Cheng Chen et al. (2026-01): many-to-many cross-layer injection with per-layer LoRA projections and gating (**O**, CLM-031).
 - [ViCA: Efficient Multimodal LLMs with Vision-Only Cross-Attention](https://arxiv.org/abs/2602.07574) — Wenjie Liu et al. (2026-02) (**O**, CLM-026).
 - [The Hidden Evolution of Disguised Visual Context inside the VLM](https://arxiv.org/abs/2606.20077) — Wish Suharitdamrong et al. (2026-06) (**O**, CLM-026).
 - [Unbundling Multimodal Vision Encoding](https://arxiv.org/abs/2611.17334) — Ellis Brown et al. (2026-11) (**O**, CLM-030).
-- Not covered here: Qwen-family mergers and DeepStack (Vision-Language Module 02; old-README items unverified, CLM-032).
+- Qwen-family mergers: the Qwen2-VL `PatchMerger` concatenates `spatial_merge_size**2` neighbouring patches, so its MLP input and hidden width are `context_dim * spatial_merge_size**2`, then projects to LM width; Qwen2.5-VL's vision config defaults to window size 112 with full attention at blocks (7, 15, 23, 31) of 32. Their token-count and resolution logic belongs to Vision-Language Module 02 (**O**, CLM-032).
 
 **LEGACY / INSUFFICIENT:**
 - [Chameleon](https://arxiv.org/abs/2405.09818) (Chameleon Team, 2024) as a template for understanding-only, OCR-heavy products: discrete tokens cap detail (**O**, CLM-028);
@@ -690,6 +691,8 @@ Step by step:
 | same | `src/transformers/models/gemma3/modeling_gemma3.py` | `get_block_sequence_ids_for_mask`, `Gemma3Model` | bidirectional image blocks; Flash Attention disabled (**O**, CLM-011) |
 | same | `src/transformers/models/chameleon/modeling_chameleon.py` | `ChameleonAttention`, `ChameleonVQVAE`, `get_image_tokens` | QK-Norm; VQ indices → vocabulary ids (**O**, CLM-028) |
 | haotian-liu/LLaVA @ `c121f0432da27facab705978f83c4ada465e46fd` | `llava/model/multimodal_projector/builder.py`; `llava/model/llava_arch.py` | `build_vision_projector`; `prepare_inputs_labels_for_multimodal` | `linear` default; `mlp{N}x_gelu`; `IGNORE_INDEX`; post-splice truncation (**O**, CLM-003) |
+| same | `scripts/v1_5/pretrain.sh` | launch flags | `--mm_projector_type mlp2x_gelu`, CLIP ViT-L/14-336, `--mm_vision_select_layer -2`, `--tune_mm_mlp_adapter True` (**O**, CLM-032) |
+| huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/models/qwen2_vl/modeling_qwen2_vl.py`; `src/transformers/models/qwen3_vl/configuration_qwen3_vl.py`, `modeling_qwen3_vl.py` | `PatchMerger`; `Qwen3VLVisionConfig.deepstack_visual_indexes` | merger width `context_dim * spatial_merge_size**2`; DeepStack (8, 16, 24) into the first 3 LM layers (**O**, CLM-032) |
 | mlfoundations/open_flamingo @ `655f693fbfa04cd6e9a987d960654624d48917cf` | `open_flamingo/src/helpers.py` | `PerceiverResampler`, `PerceiverAttention`, `MaskedCrossAttention`, `GatedCrossAttentionBlock` | reimplementation defaults; `kv_input` concat; gates 0.0 (**O**, CLM-014) |
 | TRI-ML/prismatic-vlms @ `874c5bbff52b248294a3ab97006491a7faa698e6` | `prismatic/util/nn_utils.py` | `LinearProjector`, `MLPProjector`, `FusedMLPProjector` | 3-layer fused projector, 4× first hidden width (**O**, CLM-004) |
 
@@ -770,7 +773,9 @@ f1, f2, f3 = df * 4 * df + 4 * df, 4 * df * 4096 + 4096, 4096 * 4096 + 4096
 assert (f1, f2, f3) == (16_785_408, 33_558_528, 16_781_312)
 assert f1 + f2 + f3 == 67_125_248
 assert 384 // 14 == 27 and 27 * 27 == 729
-assert 1152 * 3584 + 3584 + 3584 * 3584 + 3584 == 16_980_992
+siglip_style = 1152 * 3584 + 3584 + 3584 * 3584 + 3584  # Practice (a), not a LLaVA checkpoint
+llava15_7b = 1024 * 4096 + 4096 + 4096 * 4096 + 4096    # LLaVA-1.5-7B mlp2x_gelu
+assert siglip_style == 16_980_992 and llava15_7b == mlp == 20_979_712
 assert ((672 // 14) ** 2) / 576 == 4.0
 
 # Lesson 5.2: placeholder counts and label survival
@@ -826,7 +831,7 @@ assert flam == 8 * MiB and 288 * MiB // flam == 36
 
 # Lesson 5.6: paper ratios and KV ratios
 assert round(50.6 / 28.8, 2) == 1.76 and round(36.2 / 28.8, 2) == 1.26
-assert 2816 / 1024 == 2.75 and 2816 - 1024 == 1792 == 7 * 256 and 1280 - 1024 == 256
+assert 2816 / 1024 == 2.75 and 1024 + 256 * 7 == 2816 and 256 * 7 == 1792 and 1024 + 256 == 1280  # NVLM Table 3
 assert round(6.8 / 1.2, 2) == 5.67 and round(7.7 / 1.2, 2) == 6.42 and round(7.6 / 1.2, 2) == 6.33
 assert round(29.5 / 5.7, 2) == 5.18
 assert 512.5 / 128.125 == 4.0 == (32 / 8) * (4100 / 4100)

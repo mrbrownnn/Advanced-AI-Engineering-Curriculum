@@ -1,13 +1,13 @@
 module: "05-vlm-connectors-fusion"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of the VLM connector and fusion module, split from vision-language-models/03-vlm-architectures. Sources from dossier 05 (verified 2026-12-22): arXiv ids, titles, first authors, v1 months and venue comments checked via the arXiv API; section pointers and table cells read from PDF text extraction (author-reported; verify a cell visually before quoting it elsewhere). Source files read statically at the pinned commits of huggingface/transformers, haotian-liu/LLaVA, mlfoundations/open_flamingo and TRI-ML/prismatic-vlms. open_flamingo is a community reimplementation, so its resampler depth/heads are attributed to it, not to DeepMind's Flamingo. Worked numbers are checked by the README python block. Open items are TODO_VERIFY (CLM-025, CLM-031, CLM-032)."
+change_reason: "First core-format revision of the VLM connector and fusion module, split from vision-language-models/03-vlm-architectures. Sources from dossier 05 (verified 2026-12-22): arXiv ids, titles, first authors, v1 months and venue comments checked via the arXiv API; section pointers and table cells read from PDF text extraction (author-reported; verify a cell visually before quoting it elsewhere). Source files read statically at the pinned commits of huggingface/transformers, haotian-liu/LLaVA, mlfoundations/open_flamingo and TRI-ML/prismatic-vlms. open_flamingo is a community reimplementation; Flamingo's own resampler settings (depth 6, width 1536, 16 heads; App. A.1.4 Table 4) are cited from the paper, and open_flamingo differs on heads (8). Worked numbers are checked by the README python block. Review 2026-12-23: NVLM's 1,024 + 256x7 split is cited as a Table 3 fact; CASA Table 1 checked on the rendered PDF (no memory unit printed); CLM-031 and CLM-032 resolved. Open item: TODO_VERIFY CLM-025 (CASA memory unit)."
 out_of_scope_candidates:
   - "Image preprocessing, patchify, ViT and encoder FLOPs: Vision-Language Module 01."
   - "Tiling/AnyRes, native-resolution packing, 2D/M-RoPE, pixel shuffle and feature-layer selection policy: Vision-Language Module 02."
   - "Staged training recipes, chat templates and image placeholders inside chat templates: Vision-Language Module 06."
   - "Serving, vision prefill, TTFT, encoder caching and scheduling: Vision-Language Module 12."
-  - "Qwen2-VL/Qwen2.5-VL/Qwen3-VL merger widths and DeepStack details from the old README: not re-checked here (CLM-032)."
+  - "Qwen2-VL/Qwen2.5-VL/Qwen3-VL token counts, resolution policy and M-RoPE: Vision-Language Module 02 (merger width and DeepStack injection are verified in CLM-032 only as connector facts)."
 claims:
   - id: CLM-001
     claim: "LLaVA connects a frozen CLIP encoder to an LLM with a single trainable projection matrix, H_v = W · Z_v (Sec. 4.1, Eq. 1), and in stage 1 trains only W so that it acts as a 'compatible visual tokenizer for the frozen LLM' (Sec. 4.2). LLaVA-1.5 replaces the linear map with an MLP vision-language connector (Sec. 3.3); in its Table 2, adding the MLP connector (row 2 -> row 3, 7B, 224 px) moves MME from 1323.8 to 1355.2 and MM-Vet from 26.3 to 27.8 (author-reported, PDF text extraction)."
@@ -96,7 +96,7 @@ claims:
     concepts: [mlp_projector, visual_token_count]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    assumptions: ["Square input, patch 14, CLS dropped (CLM-002).", "d_t = 4096 and fused width 2048 are illustrative, not a specific checkpoint.", "MLP hidden width equals d_t as in builder.py and LlavaMultiModalProjector."]
+    assumptions: ["Square input, patch 14, CLS dropped (CLM-002).", "d_v = 1024, d_t = 4096 is the LLaVA-1.5-7B shape (CLIP ViT-L/14-336, mlp2x_gelu; CLM-032); the fused width 2048 is illustrative. The 16,980,992 of README Lesson 5.1 Practice (a) is a hypothetical SigLIP-style 1152 -> 3584 projector, not a LLaVA checkpoint.", "MLP hidden width equals d_t as in builder.py and LlavaMultiModalProjector."]
     derivation: "336//14 = 24; 24^2 = 576. Linear: 1024*4096 + 4096 = 4,198,400. MLP adds 4096*4096 + 4096 = 16,781,312 -> 20,979,712. Fused: (2048*8192 + 8192) + (8192*4096 + 4096) + (4096*4096 + 4096) = 16,785,408 + 33,558,528 + 16,781,312 = 67,125,248."
     limitations: ["Parameter count says nothing about the token count, which drives LM cost."]
     applicability: "Sizing a projector and showing it is not the cost driver."
@@ -220,16 +220,16 @@ claims:
     applicability: "Reading and debugging Q-Former connectors."
     curriculum_usage: { lessons: ["5.4"], labs: ["LAB-C"], assessments: ["Mastery-05"] }
   - id: CLM-013
-    claim: "Flamingo's Perceiver Resampler maps a variable number of visual features to 64 visual outputs, with keys and values computed from the concatenation of the visual features and the learned latents (Sec. 2.1; A.1.1 pseudo-code). Its gated cross-attention dense layers multiply new-layer outputs by tanh(alpha) with alpha initialised to 0 (Sec. 2.2); text tokens cross-attend only to the image that appeared just before them (Sec. 2.3). In the Sec. 3.3 ablations, removing the gate costs 4.2% of the overall score with training instabilities, and inserting cross-attention every 4th layer 'accelerates training by 66% while only decreasing the overall score by 1.9%' (3B ablation); the 9B and 80B models use every 4th and every 7th layer (author-reported). The Perceiver distils inputs into a 'tight latent bottleneck' with asymmetric attention."
+    claim: "Flamingo's Perceiver Resampler maps a variable number of visual features to 64 visual outputs, with keys and values computed from the concatenation of the visual features and the learned latents (Sec. 2.1; A.1.1 pseudo-code). Its gated cross-attention dense layers multiply new-layer outputs by tanh(alpha) with alpha initialised to 0 (Sec. 2.2); text tokens cross-attend only to the image that appeared just before them (Sec. 2.3). In the Sec. 3.3 ablations, removing the gate costs 4.2% of the overall score with training instabilities, and inserting cross-attention every 4th layer 'accelerates training by 66% while only decreasing the overall score by 1.9%' (3B ablation); the 9B and 80B models use every 4th and every 7th layer (author-reported). App. A.1.4 Table 4 gives the Perceiver Resampler as depth L = 6, width D = 1536 and 16 heads for Flamingo-3B, 9B and 80B, with Squared ReLU and an FFN of width 4D. The Perceiver distils inputs into a 'tight latent bottleneck' with asymmetric attention."
     provenance: VERIFIED_FACT
     domain: cross_attention_fusion
     concepts: [perceiver_resampler, gated_cross_attention, tanh_gate, per_image_masking]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     evidence:
-      - { source_type: paper, tier: 1, title: "Flamingo: a Visual Language Model for Few-Shot Learning", authors: "Jean-Baptiste Alayrac et al.", year: "2022", url: "https://arxiv.org/abs/2204.14198", section: "Sec. 2.1-2.3; Sec. 3.3 Table 3; App. A.1.1 (NeurIPS 2022 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Flamingo: a Visual Language Model for Few-Shot Learning", authors: "Jean-Baptiste Alayrac et al.", year: "2022", url: "https://arxiv.org/abs/2204.14198", section: "Sec. 2.1-2.3; Sec. 3.3 Table 3; App. A.1.1; App. A.1.4 Table 4 (NeurIPS 2022 per arXiv comment)", accessed_at: "2026-12-23" }
       - { source_type: paper, tier: 1, title: "Perceiver: General Perception with Iterative Attention", authors: "Andrew Jaegle et al.", year: "2021", url: "https://arxiv.org/abs/2103.03206", section: "Abstract (ICML 2021 per arXiv comment)", accessed_at: "2026-12-22" }
-    limitations: ["DeepMind's resampler depth and head counts are not taken from the paper here; see CLM-014 for the open_flamingo reimplementation's values.", "Ablation numbers are author-reported on Flamingo's eval suite."]
+    limitations: ["The open_flamingo reimplementation (CLM-014) matches depth 6 and FFN multiplier 4 but uses 8 heads, not 16.", "Ablation numbers are author-reported on Flamingo's eval suite."]
     applicability: "Designing or debugging resampler plus gated cross-attention VLMs."
     curriculum_usage: { lessons: ["5.4", "5.5"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-05"] }
   - id: CLM-014
@@ -250,7 +250,7 @@ claims:
         symbol: "PerceiverResampler; PerceiverAttention; MaskedCrossAttention; GatedCrossAttentionBlock"
         url: "https://github.com/mlfoundations/open_flamingo/blob/655f693fbfa04cd6e9a987d960654624d48917cf/open_flamingo/src/helpers.py"
         accessed_at: "2026-12-22"
-    limitations: ["Reimplementation defaults; not evidence of DeepMind's settings."]
+    limitations: ["Reimplementation defaults: depth 6 and ff_mult 4 match Flamingo App. A.1.4 Table 4, heads 8 differs from the paper's 16 (CLM-013); do not cite open_flamingo for DeepMind's head count."]
     applicability: "Reading a from-scratch resampler and gate implementation."
     curriculum_usage: { lessons: ["5.4", "5.5"], labs: ["LAB-C", "LAB-D"], assessments: ["Production-Source-Trace"] }
   - id: CLM-015
@@ -345,7 +345,7 @@ claims:
     concepts: [gated_cross_attention, kv_ledger, cross_attention_cost]
     confidence: high
     currentness_status: "REFERENCE"
-    assumptions: ["KV heads, head dim and bf16 from the Mllama config defaults (CLM-019); all 4 tile slots are cached as configured.", "The 32-layer prefix alternative is hypothetical.", "NVLM and CASA cells are author-reported PDF text extraction (CLM-023, CLM-024); CASA memory units are unverified (CLM-025)."]
+    assumptions: ["KV heads, head dim and bf16 from the Mllama config defaults (CLM-019); all 4 tile slots are cached as configured.", "The 32-layer prefix alternative is hypothetical.", "NVLM and CASA cells are author-reported PDF text extraction (CLM-023, CLM-024); CASA Table 1 prints no memory unit (CLM-025), so only ratios are used."]
     derivation: "32^2 + 1 = 1025; 4*1025 = 4100. 2*8*4100*8*128*2 = 134,348,800 B = 128.125 MiB; with 32 layers 512.5 MiB. Layers 3 and 8 enclose 4, 5, 6, 7. 2*8*64*4096*2 = 8,388,608 B = 8 MiB; 288/8 = 36. 50.6/28.8 = 1.757; 36.2/28.8 = 1.257; 6.8/1.2 = 5.67; 7.7/1.2 = 6.42; 7.6/1.2 = 6.33; 29.5/5.7 = 5.18."
     limitations: ["KV bytes are not throughput; the paper ratios include their own training or streaming setups."]
     applicability: "Ledger for cross-attention designs."
@@ -376,14 +376,14 @@ claims:
     applicability: "Choosing injection point given what will be trained."
     curriculum_usage: { lessons: ["5.6"], labs: ["LAB-E"], assessments: ["Mastery-05"] }
   - id: CLM-023
-    claim: "NVLM compares decoder-only (NVLM-D), cross-attention (NVLM-X) and hybrid (NVLM-H) designs (Sec. 4.3); for the 34B models with 6+1 tiles on 128 H100 GPUs, Table 3 reports LLM decoder sequence length and training throughput of 1,024 and 50.6 samples/s (X), 2,816 and 28.8 (D), and 1,280 and 36.2 (H). Author-reported, PDF text extraction."
+    claim: "NVLM compares decoder-only (NVLM-D), cross-attention (NVLM-X) and hybrid (NVLM-H) designs (Sec. 4.3); for the 34B models with 6+1 tiles on 128 H100 GPUs, Table 3 reports LLM decoder sequence length and training throughput of 1,024 and 50.6 samples/s (X), 2,816 and 28.8 (D), and 1,280 and 36.2 (H). Table 3 writes the D and H lengths as 1,024 + 256x7 = 2,816 and 1,024 + 256 = 1,280, and Sec. 4.3 refers to 'the long sequence of tokens for high-resolution images (e.g., 256 x 7 = 1792 tokens)': 1,024 text positions plus 256 tokens per tile. Author-reported."
     provenance: VERIFIED_FACT
     domain: injection_point_choice
     concepts: [prefix_injection, gated_cross_attention, cross_attention_cost]
     confidence: medium
     currentness_status: "WORKLOAD-DEPENDENT"
     evidence:
-      - { source_type: paper, tier: 1, title: "NVLM: Open Frontier-Class Multimodal LLMs", authors: "Wenliang Dai et al.", year: "2024", url: "https://arxiv.org/abs/2409.11402", section: "Sec. 4.3; Table 3", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "NVLM: Open Frontier-Class Multimodal LLMs", authors: "Wenliang Dai et al.", year: "2024", url: "https://arxiv.org/abs/2409.11402", section: "Sec. 4.3; Table 3 (HTML version re-read)", accessed_at: "2026-12-23" }
     limitations: ["Training throughput, not inference; one hardware setup."]
     applicability: "Cost side of the injection-point choice."
     curriculum_usage: { lessons: ["5.6"], labs: ["LAB-E"], assessments: ["Mastery-05"] }
@@ -400,14 +400,14 @@ claims:
     applicability: "Current evidence on when cross-attention is good enough."
     curriculum_usage: { lessons: ["5.6"], labs: ["LAB-E"], assessments: ["Mastery-05"] }
   - id: CLM-025
-    claim: "TODO_VERIFY: the units of the 'Mem.' columns in CASA Table 1 (cells 6.1/5.7 for CA variants and 29.5 for token insertion at inference) were lost in PDF text extraction; they are presumably GB but this is unconfirmed. The README uses only ratios of these cells."
+    claim: "TODO_VERIFY: the unit of the 'Mem.' columns in CASA Table 1. The paper prints no unit in the table header or caption (checked on the rendered PDF, arXiv v2, and the HTML table); the caption says only that these are memory and throughput measurements for inference and training on a single GPU. Streaming-inference cells (FPS / Mem.): CA 6.8/6.1, CA-link 7.7/5.7, CA_t+v 5.6/6.1, CA-feather 7.6/5.7, CA+FFNs 6.6/6.1, token insertion 1.2/29.5. The unit cannot be stated from the paper, so the README uses only ratios of these cells (29.5/5.7 = 5.2x for the link and feather variants, 29.5/6.1 = 4.8x for vanilla CA)."
     provenance: TODO_VERIFY
     domain: bibliography
     concepts: [cross_attention_cost]
     confidence: low
     currentness_status: "UNVERIFIED"
-    limitations: ["No required outcome depends on the unit; only ratios are taught."]
-    applicability: "Follow-up: read Table 1 visually in the PDF."
+    limitations: ["No required outcome depends on the unit; only ratios are taught. Do not write a unit (such as GB) next to these cells."]
+    applicability: "Follow-up: confirm the unit from the authors' code release or a correspondence, not from the paper."
     curriculum_usage: { lessons: ["5.6"], labs: [], assessments: [] }
   - id: CLM-026
     claim: "2026 fusion work (author-reported): ViCA routes visual tokens past self-attention and FFN with sparse cross-attention and reports that it 'preserves 98% of baseline accuracy' while cutting visual-side computation to 4% (Abstract, Sec. 4.1-4.2); Suharitdamrong et al. hold the connector fixed across in-context, gated cross-attention and attention-only layer-wise fusion (Sec. 3.1) and tie the in-context advantage on text-centric tasks to high-frequency visual content (Sec. 5.5, Finding 5)."
@@ -485,22 +485,65 @@ claims:
     applicability: "Deciding whether a native or encoder-free design is worth its cost."
     curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Mastery-05"] }
   - id: CLM-031
-    claim: "TODO_VERIFY: the contents of Chen et al., 'From One-to-One to Many-to-Many: Dynamic Cross-Layer Injection for Deep Vision-Language Fusion' (arXiv 2601.10710, 2026-01) beyond an abstract-level search summary (multi-layer vision features injected into multiple LM layers); the paper was not read in full."
-    provenance: TODO_VERIFY
-    domain: bibliography
-    concepts: [prefix_injection]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Cited only as a pointer; no lesson depends on it."]
-    applicability: "Follow-up reading."
+    claim: "Chen et al., 'From One-to-One to Many-to-Many: Dynamic Cross-Layer Injection for Deep Vision-Language Fusion' (arXiv 2601.10710, 2026-01), Cross-Layer Injection (CLI): features are sampled from every fourth vision-encoder layer and injected into the LLM decoder at every fourth layer, each injection point seeing all sampled vision layers (many-to-many). Adaptive Multi-Projection reuses the pretrained MLP projector plus a per-layer LoRA (rank 128, alpha 128; Eq. 4); Adaptive Gating Fusion summarises visual features and the hidden state with learned-query attention and produces a sigmoid gate W that adds W * V_hat at visual-token positions only (Eq. 8). Tested on LLaVA-OneVision 0.5B/7B and LLaVA-1.5-7B across 28 benchmarks; on the 7B OneVision model it reports LLaVA-W +6.5, MME +3.3 and OCRBench +4.7, with +0.2 to +0.4 on AI2D, ChartQA and DocVQA. The CLI runs add a single-image fine-tune on about 1.4M samples from a Stage-1.5 checkpoint. Author-reported."
+    provenance: VERIFIED_FACT
+    domain: injection_point_choice
+    concepts: [prefix_injection, mlp_projector]
+    confidence: medium
+    currentness_status: "FRONTIER (2026)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "From One-to-One to Many-to-Many: Dynamic Cross-Layer Injection for Deep Vision-Language Fusion", authors: "Cheng Chen et al.", year: "2026", url: "https://arxiv.org/abs/2601.10710", section: "Sec. 3.2 (Eq. 4, Eq. 8); Sec. 4; Tables 1-3; App. 0.A (v2 HTML)", accessed_at: "2026-12-23" }
+    limitations: ["Preprint; gains are on the authors' baselines, and the extra fine-tune means baseline parity must be checked before quoting them.", "Gains on chart and document benchmarks are small."]
+    applicability: "Frontier context: injection need not be one encoder layer into the LM input."
     curriculum_usage: { lessons: ["5.6"], labs: [], assessments: [] }
   - id: CLM-032
-    claim: "TODO_VERIFY: items carried in the old vision-language-models/03 README and not re-checked here: Qwen2-VL PatchMerger hidden width, Qwen2.5-VL window-attention settings and Qwen3-VL DeepStack multi-layer injection (mainly Vision-Language Module 02's scope), and the haotian-liu/LLaVA scripts/v1_5/pretrain.sh flags (--mm_projector_type mlp2x_gelu, --vision_tower openai/clip-vit-large-patch14-336) verified there on 2026-11-28 but not re-opened."
-    provenance: TODO_VERIFY
-    domain: bibliography
-    concepts: [mlp_projector, encoder_projector_lm]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["The README uses 336 px and mlp2x_gelu only as an illustrative configuration whose arithmetic is checked; no number depends on the script."]
-    applicability: "Follow-up source check."
-    curriculum_usage: { lessons: ["5.1"], labs: [], assessments: [] }
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, the Qwen2-VL PatchMerger sets self.hidden_size = context_dim * (spatial_merge_size**2), used as both the MLP input and hidden width before projecting to the LM width; Qwen2_5_VLVisionConfig defaults to depth 32, patch_size 14, window_size 112 and fullatt_block_indexes (7, 15, 23, 31); Qwen3VLVisionConfig sets deepstack_visual_indexes (8, 16, 24), each with its own merger, and the text model adds these features at visual positions in the first len(deepstack_visual_embeds) = 3 LM layers. At haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, scripts/v1_5/pretrain.sh passes --mm_projector_type mlp2x_gelu, --vision_tower openai/clip-vit-large-patch14-336, --mm_vision_select_layer -2, --model_max_length 2048 and --tune_mm_mlp_adapter True on base lmsys/vicuna-13b-v1.5."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [mlp_projector, encoder_projector_lm, feature_layer_select]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL PatchMerger"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        symbol: "PatchMerger.__init__"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2.5-VL vision config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_5_vl/configuration_qwen2_5_vl.py"
+        symbol: "Qwen2_5_VLVisionConfig"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_5_vl/configuration_qwen2_5_vl.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen3-VL DeepStack config and injection"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen3_vl/configuration_qwen3_vl.py; src/transformers/models/qwen3_vl/modeling_qwen3_vl.py"
+        symbol: "Qwen3VLVisionConfig.deepstack_visual_indexes; Qwen3VLTextModel.forward (deepstack_visual_embeds)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen3_vl/modeling_qwen3_vl.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA-1.5 pretraining launch script"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "scripts/v1_5/pretrain.sh"
+        symbol: "deepspeed llava/train/train_mem.py flags"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/scripts/v1_5/pretrain.sh"
+        accessed_at: "2026-12-23"
+    limitations: ["Static reading; library config defaults, not checkpoint config.json values.", "The pretrain.sh base is the 13B Vicuna (d_t = 5120); the README's 7B worked example applies the same projector type at Vicuna-7B width 4096, which this script does not show.", "Token counts, resolution policy and M-RoPE for Qwen models belong to Vision-Language Module 02."]
+    applicability: "Connector shapes of current open families and the launch flags behind the LLaVA-1.5 worked example."
+    curriculum_usage: { lessons: ["5.1", "5.6"], labs: [], assessments: ["Production-Source-Trace"] }

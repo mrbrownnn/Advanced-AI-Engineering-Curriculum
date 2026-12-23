@@ -100,7 +100,7 @@ concept_dependencies:
 mechanisms:
   - id: "MECH-01"
     description: "A VLM is a vision encoder, a connector that maps encoder width to LM width, and an injection point; LLaVA's connector went from one linear map to a two-layer GELU MLP, and current open families keep ViT-MLP-LLM."
-    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004"]
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-032"]
     derived_from: []
   - id: "MECH-02"
     description: "Prefix injection expands one placeholder into N_v image-token ids, replaces those embeddings with projected features by masked_scatter, gives image positions IGNORE_INDEX labels, and may truncate after the splice."
@@ -111,7 +111,7 @@ mechanisms:
     evidence_ids: ["CLM-010", "CLM-011"]
     derived_from: ["MECH-02"]
   - id: "MECH-04"
-    description: "Learned-query connectors (Q-Former, Perceiver resampler) let M queries cross-attend to encoder features and emit M tokens; Perceiver-style resamplers put the latents into the keys as well; instruction-aware queries condition extraction on the prompt."
+    description: "Learned-query connectors (Q-Former, Perceiver resampler) let M queries cross-attend to encoder features and emit M tokens; Perceiver-style resamplers put the latents into the keys as well; instruction-aware queries condition extraction on the prompt. Flamingo publishes its resampler as depth 6, width 1536, 16 heads (App. A.1.4); open_flamingo matches depth 6 but uses 8 heads."
     evidence_ids: ["CLM-012", "CLM-013", "CLM-014", "CLM-015", "CLM-016"]
     derived_from: ["MECH-01"]
   - id: "MECH-05"
@@ -205,8 +205,8 @@ production_connections:
 
 research_connections:
   - id: "RESEARCH-01"
-    description: "Cross-attention revival and sparse visual routing (CASA, ViCA, layer-wise fusion study, cross-layer injection)."
-    evidence_ids: ["CLM-024", "CLM-026"]
+    description: "Cross-attention revival and sparse visual routing (CASA, ViCA, layer-wise fusion study), and multi-layer injection (Qwen3-VL DeepStack, many-to-many Cross-Layer Injection)."
+    evidence_ids: ["CLM-024", "CLM-026", "CLM-031", "CLM-032"]
     derived_from: ["PROD-01"]
   - id: "RESEARCH-02"
     description: "Native multimodal scaling and encoder-free or in-fusion designs."
@@ -215,17 +215,9 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "Read CASA Table 1 visually to confirm the memory column units."
+    description: "CASA Table 1 prints no unit for its memory column (rendered PDF checked); confirm the unit from the authors' code or correspondence. Only ratios are taught."
     evidence_ids: ["CLM-025"]
     derived_from: ["RESEARCH-01"]
-  - id: "TODO-02"
-    description: "Read arXiv 2601.10710 in full before teaching its mechanism."
-    evidence_ids: ["CLM-031"]
-    derived_from: ["RESEARCH-01"]
-  - id: "TODO-03"
-    description: "Re-check old-README Qwen items (Module 02 scope) and LLaVA-1.5 pretrain.sh flags at the pinned commit."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-01"]
 
 candidate_capabilities:
   - { capability: "Size a connector and its visual token budget from configuration and trace it in pinned source.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01"] }
