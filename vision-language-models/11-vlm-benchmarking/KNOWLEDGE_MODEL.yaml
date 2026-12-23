@@ -130,7 +130,7 @@ mechanisms:
     derived_from: []
   - id: "MECH-06"
     description: "VLM scores include image-free credit from the LLM prior and possibly leaked items; blind, text-base and perturbed runs measure MG, ML and contamination signals, which need controls."
-    evidence_ids: ["CLM-003", "CLM-020", "CLM-021", "CLM-022", "CLM-023", "CLM-024"]
+    evidence_ids: ["CLM-003", "CLM-020", "CLM-021", "CLM-022", "CLM-023", "CLM-024", "CLM-030"]
     derived_from: ["MECH-01"]
   - id: "MECH-07"
     description: "LLM/MLLM judges are second instruments with format-dependent agreement, position/length bias, prompt sensitivity and an identity that harnesses may take from environment variables."
@@ -173,7 +173,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-002"]
     derived_from: ["MECH-01", "MECH-03"]
   - id: "IMPL-02"
-    description: "VLMEvalKit extract_answer_from_item, can_infer_option reject list, circular grouping by g_index, and vqa_eval hit_calculate/anls_compute/relaxed_correctness."
+    description: "VLMEvalKit extract_answer_from_item, can_infer_option reject list, circular grouping by g_index, MMMU_preproc rewriting open MMMU items into a 2-option item (A = gold text, B = Other Answers, gold A) at evaluation time, and vqa_eval hit_calculate/anls_compute/relaxed_correctness."
     evidence_ids: ["CLM-005", "CLM-014"]
     derived_from: ["MECH-02", "MECH-03", "MECH-04"]
   - id: "IMPL-03"
@@ -191,8 +191,8 @@ failure_modes:
     evidence_ids: ["CLM-002", "CLM-005", "CLM-008", "CLM-031"]
     derived_from: ["MATH-01", "IMPL-01", "IMPL-02"]
   - id: "FAIL-02"
-    description: "Rule extractors credit negations, API error strings and empty replies, or mis-parse letters."
-    evidence_ids: ["CLM-012"]
+    description: "Rule extractors credit negations, API error strings and empty replies, or mis-parse letters; on VLMEvalKit's rewritten open MMMU items a short response containing the gold text as a substring is credited, unlike the official whole-token eval_open."
+    evidence_ids: ["CLM-012", "CLM-005", "CLM-002"]
     derived_from: ["MECH-03"]
   - id: "FAIL-03"
     description: "ANLS numbers differ between paper and harness at the 0.5 boundary and with whitespace padding."
@@ -207,8 +207,8 @@ failure_modes:
     evidence_ids: ["CLM-021", "CLM-022", "CLM-023", "CLM-024"]
     derived_from: ["MECH-06"]
   - id: "FAIL-06"
-    description: "Judges drift, fail silently, favour long answers, flip under prompt rewording, or are retired."
-    evidence_ids: ["CLM-025", "CLM-026", "CLM-028", "CLM-032"]
+    description: "Judges drift, fail silently, favour long answers, flip under prompt rewording, or are retired: gpt-4o / gpt-4o-mini shut down 2027-01-14, and VLMEvalKit aliases already resolve to shut-down snapshots (gpt-4o -> gpt-4o-2024-05-13, gpt-4-0125 -> gpt-4-0125-preview)."
+    evidence_ids: ["CLM-025", "CLM-026", "CLM-028", "CLM-029", "CLM-032"]
     derived_from: ["MECH-07", "IMPL-03"]
 
 production_connections:
@@ -231,15 +231,7 @@ research_connections:
     evidence_ids: ["CLM-022", "CLM-023", "CLM-026"]
     derived_from: ["FAIL-05", "FAIL-06"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "gpt-4o / gpt-4o-mini retirement date 2027-01-14 is stated only in a VLMEvalKit issue title."
-    evidence_ids: ["CLM-029"]
-    derived_from: ["FAIL-06"]
-  - id: "TODO-02"
-    description: "MMStar venue (NeurIPS 2024) carried from the old module, not re-confirmed."
-    evidence_ids: ["CLM-030"]
-    derived_from: ["MECH-06"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Write a benchmark's full scoring contract and decompose a score into parsed credit, fallback credit and aggregation.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01", "PROD-02"] }
@@ -247,4 +239,4 @@ candidate_capabilities:
   - { capability: "Audit answer extraction and ANLS implementations per model.", mapped_mechanisms: ["MECH-03", "MECH-04", "MATH-03", "MATH-04", "IMPL-04", "FAIL-02", "FAIL-03"] }
   - { capability: "Report differences with paired clustered intervals and size benchmarks by MDE.", mapped_mechanisms: ["MECH-05", "MATH-05", "FAIL-04", "PROD-01"] }
   - { capability: "Measure image-free solvability and contamination with controls.", mapped_mechanisms: ["MECH-06", "MATH-06", "FAIL-05", "RESEARCH-01", "RESEARCH-02"] }
-  - { capability: "Validate, stress and pin LLM judges.", mapped_mechanisms: ["MECH-07", "MATH-07", "FAIL-06", "TODO-01"] }
+  - { capability: "Validate, stress and pin LLM judges.", mapped_mechanisms: ["MECH-07", "MATH-07", "FAIL-06"] }

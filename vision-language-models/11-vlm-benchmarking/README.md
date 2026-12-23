@@ -29,11 +29,11 @@ Scope boundaries:
 - Evaluation cost at serving time and visual-token budgets belong to Vision-Language Module 12.
 - General evaluation design, offline-online mismatch and judge programs for text LLMs belong to core [Module 15](../../advanced-ai-engineering/15-evaluation-engineering/README.md).
 
-**Research cutoff:** 2026-12-22.
-- Benchmark and statistics papers were read through their arXiv HTML at the sections named in the registry (MMMU, MMMU-Pro, MMBench, MME, MMStar, MathVista, ST-VQA, Miller 2411.00640, Bowyer 2503.01747, Song 2411.03823, Brown 2511.04655, Ye 2607.10240). Three 2026 papers (2605.22903, 2609.06190) and 2511.03774 were read at abstract level only; the registry says which.
-- Source files of VLMEvalKit, lmms-eval, the official MMMU repository and the official MathVista repository were read statically at pinned commits on 2026-12-22. Nothing was executed.
+**Research cutoff:** 2026-12-23.
+- Benchmark and statistics papers were read through their arXiv HTML at the sections named in the registry (MMMU, MMMU-Pro, MMBench, MME, MMStar, MathVista, ST-VQA, Miller 2411.00640, Bowyer 2503.01747, Song 2411.03823, Brown 2511.04655, Ye 2607.10240). Three papers (2511.03774, 2605.22903, 2609.06190) were read at abstract level only; the registry says which.
+- Source files of VLMEvalKit, lmms-eval, the official MMMU repository and the official MathVista repository were read statically at pinned commits on 2026-12-22. In a verification pass on 2026-12-23, VLMEvalKit's ANLS functions and `can_infer` were executed on the worked-example strings; no model or full harness was run.
 - The design effect, McNemar statistic, Cohen's kappa and Wilson interval are standard statistics. No primary source for them was opened in this revision, so they are taught as derivations (**D**) with the derivation shown.
-- Two items stay `TODO_VERIFY`: the MMStar venue, and the retirement date of gpt-4o judges stated in a VLMEvalKit issue title.
+- No source-verification item remains open (the two hypotheses, CLM-031 and CLM-032, are for the labs). The gpt-4o / gpt-4o-mini shutdown date was confirmed on OpenAI's deprecations page and the MMStar venue in the NeurIPS 2024 proceedings, both on 2026-12-23 (CLM-029, CLM-030).
 
 **Module Orientation**
 
@@ -166,7 +166,7 @@ Step by step:
 - A model update that changes answer style (for example, adds a reasoning preamble) lowers the parse rate. Under a random fallback the score moves toward chance even if the model's knowledge is unchanged.
 - Validation-set numbers compared with test-server numbers.
 - Macro-averaged numbers compared with micro-averaged ones; on MMMU the subjects differ in size, so the two can differ by several points.
-- A harness that maps non-letter gold answers to `'A'` for MMMU items (`answer_map` in VLMEvalKit `mcq_vanilla_eval`, L485 at the pinned commit) silently changes the gold for those items (**O**, CLM-005).
+- A harness that turns MMMU's open questions into multiple choice. In VLMEvalKit `mcq_vanilla_eval` at the pinned commit, `MMMU_preproc` (L62) runs at evaluation time, after inference. For every item whose option A is empty it sets A to the gold answer text and B to `"Other Answers"`. `answer_map` (L485) then maps the non-letter gold to `'A'`, which points at that same text, so the gold itself is preserved. What changes is the per-item metric. An open question is scored as a 2-option item whose gold is always A. The gold text is given to the rule matcher and to the LLM extractor. A short response that contains the gold as a substring earns credit (`can_infer_text`). With a judge configured, the last-resort fallback draws from $\{A, B, Z\}$, so it hits with probability $1/3$. None of this is the official `eval_open` rule (**O**, CLM-005).
 
 **Worked Example (synthetic):**
 - Aggregation: subject A has 100 items with 80 correct; subject B has 20 items with 8 correct. Micro: $88/120 = 0.7333$. Macro: $(0.80 + 0.40)/2 = 0.60$ (**D**, CLM-008).
@@ -176,6 +176,7 @@ Step by step:
   - Options plus an invalid label ($q = 1/5$): expected $(540 + 20)/1000 = 0.560$.
   - The fallback credit itself is binomial: standard deviation $\sqrt{100 \cdot 0.25 \cdot 0.75} = 4.33$ items, 0.43 points, on top of model noise (**D**, CLM-008).
 - Option count: going from 4 to 10 options (MMMU-Pro) moves the random baseline from 0.25 to 0.10.
+- Open MMMU question under VLMEvalKit's rewrite: gold `5`, response `15 m`. The options become A = `5`, B = `Other Answers`. `can_infer_option` finds no letter. `can_infer_text` checks the length limit ($4 \le 2 \cdot (1 + 13) = 28$ characters) and finds `5` inside `15 m`, so it returns A = gold and the item is credited. The official `eval_open` matches whole tokens, so `15` is not `5` and the item is wrong there (**O**, CLM-002, CLM-005). If no rule matches and all three extractor tries fail, the fallback credits $1/3$ of such items in expectation, against 0 under the official scorer (**D**, CLM-008).
 
 **Knowledge Check:** Why can two harnesses give different MMMU numbers for the same saved outputs? Name three stages that could differ. Why does a fixed random seed not make a random fallback acceptable?
 
@@ -184,7 +185,7 @@ Step by step:
 **Feedback Contract:**
 - *Expected Evidence*:
   - (a) Before: strict $0.95 \cdot 0.60 = 0.570$, fallback $0.570 + 0.05 \cdot 0.25 = 0.5825$. After: strict $0.480$, fallback $0.480 + 0.20 \cdot 0.25 = 0.530$. The strict score falls 9 points; the fallback score falls 5.25, so the fallback hides 3.75 points of the drop.
-  - (b) A per-item table: official prediction, harness prediction, gold, and the stage that caused the difference (extraction rule, fallback, gold mapping).
+  - (b) A per-item table: official prediction, harness prediction, gold, and the stage that caused the difference (extraction rule, fallback, open-question rewrite).
 - *Common Failure*: Reporting only the final number, so a parse-rate drop looks like a capability drop (or the reverse).
 - *Diagnostic Hint*: Log parse rate and fallback count beside every score; if they move, the score moved for a measurement reason first.
 - *Concept to Revisit*: Fallback policy; micro-averaged accuracy.
@@ -265,7 +266,7 @@ Step by step:
 
 **Concepts & Definitions:**
 - **Rule extractor:** regular expressions or string heuristics that look for a letter, an option text or a number.
-- **LLM extractor:** a second model prompted with the question, options and response to return one option. MMBench adopts `gpt-4-0125` as its default extractor (**O**, CLM-004).
+- **LLM extractor:** a second model prompted with the question, options and response to return one option. MMBench adopts `gpt-4-0125` as its default extractor (**O**, CLM-004). VLMEvalKit's `build_judge` maps that alias to `gpt-4-0125-preview`, which OpenAI shut down on 2026-03-26, so the published default can no longer be called on the OpenAI API (**O**, CLM-029; Lesson 11.7).
 - **Extractor alignment:** agreement of the extractor with human reading. MMBench reports 91.5% GPT-4 alignment with humans on about 420 hard cases, and a lowest heuristic match rate of 65% (VisualGLM outputs) (author-reported) (**O**, CLM-004). MathVista reports GPT-4 extraction above 99.5% accuracy on 200 examples (author-reported) (**O**, CLM-009).
 - **Reject list:** VLMEvalKit's `can_infer_option` returns `'Z'` (scored wrong) when the answer contains one of a few refusal strings, before any letter matching (**O**, CLM-005).
 - **Nearest-option mapping:** MathVista's `normalize_extracted_answer` maps a multiple-choice extraction that matches no option to the option with the smallest Levenshtein distance (`get_most_similar`); `is_non_answer` is applied only with `--ignore_empty_extractions`, which is off by default (**O**, CLM-010).
@@ -499,7 +500,7 @@ Derivations (shown because these four are taught as **D**):
 
 **Concepts & Definitions:**
 - **Blind baseline:** the same items with no image (or a blank image); its accuracy is what the language prior and memory can reach.
-- **Multi-modal gain (MG) and leakage (ML):** MMStar defines $MG = S_v - S_{wv}$ and $ML = \max(0, S_{wv} - S_t)$, where $S_v$ and $S_{wv}$ are the VLM's scores with and without the image and $S_t$ is the score of its LLM base without multimodal training; MMStar itself is 1,500 human-reviewed items (**O**, CLM-020). Its venue is `TODO_VERIFY` (CLM-030).
+- **Multi-modal gain (MG) and leakage (ML):** MMStar defines $MG = S_v - S_{wv}$ and $ML = \max(0, S_{wv} - S_t)$, where $S_v$ and $S_{wv}$ are the VLM's scores with and without the image and $S_t$ is the score of its LLM base without multimodal training; MMStar itself is 1,500 human-reviewed items (**O**, CLM-020). It was published in the NeurIPS 2024 main track (**O**, CLM-030).
 - **Text-only filter:** MMMU-Pro removed a question when at least 3 of 4 text-only LLMs answered it correctly in more than 5 of 10 trials (**O**, CLM-003).
 - **Test-set stress test:** Brown et al. cross-validate a blind model on a benchmark's own test text to find learnable non-visual shortcuts; they also report that GPT-4o answers 52.3% of MMMU's multiple-choice questions without the image (v2 numbers, author-reported) (**O**, CLM-021).
 - **MM-Detect statistics:** Song et al. perturb items (Option Order Sensitivity Test for multiple choice, Slot Guessing for captions) and define $CR = N/|D|$, $PCR = N'/|D|$, $\Delta = PCR - CR$ for dataset-level leakage, and $\Phi = X/|D|$ for instance-level leakage, where $X$ counts items right before and wrong after perturbation (**O**, CLM-022).
@@ -577,7 +578,7 @@ Step by step:
 - A judge's errors depend on the answer style it grades, so they are not constant across the models being compared. A judge that prefers longer answers favours verbose models.
 - A judge that cannot see the image can only grade agreement with the reference text. That suits short-answer semantic matching (Ye et al.'s use) and fails for free-form descriptions where the reference is incomplete.
 - Judge pipelines fail silently. lmms-eval #1799 (closed) reports a judge path that never received the question and answers and so scored 0; #1953 (open) reports that a judge outage crashes scoring (**O**, CLM-028).
-- Hosted judges are retired. VLMEvalKit #1858 (open) asks for a replacement judge and its title states a gpt-4o / gpt-4o-mini retirement date; that date is the reporter's claim and is `TODO_VERIFY` (CLM-029). Either way, a score graded by a model that no longer exists cannot be reproduced.
+- Hosted judges are retired, and their aliases resolve to retired snapshots. OpenAI's deprecations page (https://developers.openai.com/api/docs/deprecations, checked 2026-12-23) lists `gpt-4o`, `gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini` and `gpt-4o-mini-2024-07-18` for shutdown on 2027-01-14, with `gpt-6-luna` as the replacement (announced 2026-10-14). That list includes lmms-eval's MMBench default `gpt-4o-2024-11-20`. At the pinned VLMEvalKit commit, `build_judge` maps the alias `gpt-4o` to `gpt-4o-2024-05-13`, which was shut down on 2026-10-23, and `gpt-4-0125` to `gpt-4-0125-preview`, shut down on 2026-03-26. Its `warn_judge_model_retirement` says default judges "will be replaced with gpt-6-luna after the shutdown; evaluation scores may change" (**O**, CLM-029). VLMEvalKit #1858 (open) asks for that replacement (**O**, CLM-028). A score graded by a model that no longer exists cannot be reproduced, and a score from its replacement is a new measurement that needs a fresh judge validation.
 
 **Quantitative Model / Derivation:**
 
@@ -599,7 +600,7 @@ Step by step:
 4. Pin judge model id, prompt, temperature and parsing; store raw judge outputs.
 
 **Break cases:**
-- A judge model alias that silently points to a newer snapshot.
+- A judge model alias that silently points to a newer snapshot, or to an older one that has been shut down (VLMEvalKit `gpt-4o` → `gpt-4o-2024-05-13`).
 - An environment variable unset in CI, so the default judge grades one run and a different one grades another.
 - High raw agreement with very unbalanced labels: $\kappa$ can be low even when $p_o$ is 0.9.
 - Using a text-only judge on items whose correctness depends on the image.
@@ -637,7 +638,7 @@ Hypothesis for LAB E: on your own VLM outputs, rewording the judge prompt withou
 - [Scene Text Visual Question Answering](https://arxiv.org/abs/1905.13648) — Biten et al., ICCV 2019. Reading pointer: Eq. 1 (ANLS, $\tau = 0.5$) (**O**, CLM-013).
 - [Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations](https://arxiv.org/abs/2411.00640) — Miller (2024). Reading pointers: Eq. 3–4, Table 4, §4.2, §5, Appendix A (**O**, CLM-016).
 - [Position: Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints](https://arxiv.org/abs/2503.01747) — Bowyer et al., ICML 2025 position track. Reading pointer: coverage results (**O**, CLM-017).
-- [Are We on the Right Way for Evaluating Large Vision-Language Models?](https://arxiv.org/abs/2403.20330) — Chen et al. (MMStar). Reading pointer: §4.3 Eq. 1–2 (MG, ML) (**O**, CLM-020). Venue `TODO_VERIFY` (CLM-030).
+- [Are We on the Right Way for Evaluating Large Vision-Language Models?](https://arxiv.org/abs/2403.20330) — Chen et al. (MMStar), NeurIPS 2024 (main track). Reading pointer: §4.3 Eq. 1–2 (MG, ML) (**O**, CLM-020, CLM-030).
 - [MLLM-as-a-Judge: Assessing Multimodal LLM-as-a-Judge with Vision-Language Benchmark](https://arxiv.org/abs/2402.04788) — Chen et al., ICML 2024. Reading pointer: §4.6 biases (**O**, CLM-025).
 - [VLMEvalKit: An Open-Source Toolkit for Evaluating Large Multi-Modality Models](https://arxiv.org/abs/2407.11691) — Duan et al. (2024, updated 2026). The toolkit traced below; its paper describes exact matching followed by an LLM extractor and an optional circular mode (**O**, CLM-005).
 
@@ -675,6 +676,8 @@ Hypothesis for LAB E: on your own VLM outputs, rewording the judge prompt withou
 | Repository @ commit | File | Symbol | What to observe |
 |---|---|---|---|
 | open-compass/VLMEvalKit @ `3af744d122d4fff02dbd3edd663b34ca78957e7a` | `vlmeval/dataset/utils/multiple_choice.py` | `extract_answer_from_item` (L361), `eval_circular_group` (L443), `mcq_circular_eval` (L513) | rules → 3 LLM tries → `rd.choice(list(choices) + ['Z'])`; `'Z'` with no model; early return at first wrong rotation; `g_index = index mod 1e6` (**O**, CLM-005) |
+| open-compass/VLMEvalKit @ same | `vlmeval/dataset/utils/multiple_choice.py` | `MMMU_preproc` (L62), `mcq_vanilla_eval` `answer_map` (L485) | open MMMU items rewritten at evaluation time as A = gold text, B = `"Other Answers"`, gold `'A'` (**O**, CLM-005) |
+| open-compass/VLMEvalKit @ same | `vlmeval/dataset/utils/judge_util.py` | `warn_judge_model_retirement` (L9), `build_judge` alias map (L66–73) | `gpt-4o` → `gpt-4o-2024-05-13`; `gpt-4-0125` → `gpt-4-0125-preview`; shutdown warning for 2027-01-14 (**O**, CLM-029) |
 | open-compass/VLMEvalKit @ same | `vlmeval/utils/matching_util.py` | `can_infer_option` (L45) | reject list → `'Z'` before letter matching (**O**, CLM-005) |
 | open-compass/VLMEvalKit @ same | `vlmeval/dataset/utils/vqa_eval.py` | `hit_calculate` (L163), `relaxed_correctness` (L175), `anls_compute` (L235) | threshold on similarity (0.5 kept); raw-length denominator; 5% relative change (**O**, CLM-014) |
 | EvolvingLMMs-Lab/lmms-eval @ `b328f2b282eca509fe9f78a15b29748cf48a404a` | `lmms_eval/tasks/mmbench/mmbench_evals.py` | `MMBench_Evaluator.eval_sub_data` (L208), fallback (L202–204), `rd.seed(2680)` (L255) | 0 at first wrong rotation; random over options plus `"E"` (**O**, CLM-006) |
@@ -782,6 +785,12 @@ assert round(math.sqrt(100 * 0.25 * 0.75), 2) == 4.33
 assert math.isclose(0.95 * 0.60, 0.570) and math.isclose(0.570 + 0.05 * 0.25, 0.5825)
 assert math.isclose(0.80 * 0.60, 0.480) and math.isclose(0.480 + 0.20 * 0.25, 0.530)
 assert math.isclose((0.570 - 0.480) - (0.5825 - 0.530), 0.0375)   # 9-point drop shows as 5.25
+gold, resp = "5", "15 m"                                           # VLMEvalKit MMMU open-question rewrite
+opts = {"A": gold, "B": "Other Answers"}
+assert len(resp) <= 2 * sum(len(v) for v in opts.values()) == 28     # can_infer_text length limit
+assert [k for k, v in opts.items() if v.lower() in resp.lower()] == ["A"]   # substring hit -> gold 'A'
+assert gold not in resp.split()                                     # whole-token rule: wrong
+assert math.isclose(1 / len(list(opts) + ["Z"]), 1 / 3)             # fallback over {A, B, Z}
 
 # Lesson 11.2: guessing floors, circular, MME
 def single(k, n):

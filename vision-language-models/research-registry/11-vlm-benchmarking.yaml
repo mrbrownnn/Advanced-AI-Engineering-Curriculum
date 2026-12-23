@@ -1,7 +1,7 @@
 module: "11-vlm-benchmarking"
 registry_version: "1.0.0"
-research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of the VLM benchmarking module, split from vision-language-models/06-vlm-evaluation (CHAIR/POPE moved to Module 10, document tasks to Module 09). Papers were read through arXiv HTML at the named sections, or at abstract level where stated, on 2026-12-22. Source files were read statically at the pinned default-branch heads on 2026-12-22; the previous VLMEvalKit (68f427...) and lmms-eval (f95f68...) pins are superseded. Design effect, Wilson, McNemar, Bonferroni and Cohen's kappa are standard statistics with no primary source opened in this revision, so they are DERIVED with the derivation shown. Worked numbers are checked by the README python block."
+research_cutoff: "2026-12-23"
+change_reason: "First core-format revision of the VLM benchmarking module, split from vision-language-models/06-vlm-evaluation (CHAIR/POPE moved to Module 10, document tasks to Module 09). Papers were read through arXiv HTML at the named sections, or at abstract level where stated, on 2026-12-22. Source files were read statically at the pinned default-branch heads on 2026-12-22; the previous VLMEvalKit (68f427...) and lmms-eval (f95f68...) pins are superseded. Design effect, Wilson, McNemar, Bonferroni and Cohen's kappa are standard statistics with no primary source opened in this revision, so they are DERIVED with the derivation shown. Worked numbers are checked by the README python block. 2026-12-23 verification: CLM-029 and CLM-030 resolved from OpenAI's deprecations page and the NeurIPS 2024 proceedings; CLM-005 corrected (MMMU_preproc preserves the gold and turns open MMMU questions into 2-option items)."
 out_of_scope_candidates:
   - "CHAIR, POPE, RePOPE and object-hallucination mitigation: Vision-Language Module 10."
   - "DocVQA, ChartQA and OCRBench as tasks (pixel budgets, OCR pipelines, groundedness-aware document metrics): Vision-Language Module 09."
@@ -71,7 +71,7 @@ claims:
     applicability: "Multiple-choice scoring and extractor choice."
     curriculum_usage: { lessons: ["11.2", "11.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-11"] }
   - id: CLM-005
-    claim: "At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, extract_answer_from_item (multiple_choice.py L361) tries can_infer rules, returns opt 'Z' if no judge model is configured, otherwise tries the LLM up to 3 times and finally returns rd.choice(options) with options = list(choices) + ['Z']; eval_circular_group (L443) returns hit=0 at the first rotation whose prediction differs from the gold and hit=1 only if all match; mcq_circular_eval (L513) groups rotations by g_index = int(index % 1e6); mcq_vanilla_eval maps non-letter MMMU gold answers to 'A' (L485); matching_util.can_infer_option (L45) returns 'Z' when the answer contains a reject-list string, before letter matching."
+    claim: "At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, extract_answer_from_item (multiple_choice.py L361) tries can_infer rules, returns opt 'Z' if no judge model is configured, otherwise tries the LLM up to 3 times and finally returns rd.choice(options) with options = list(choices) + ['Z']; eval_circular_group (L443) returns hit=0 at the first rotation whose prediction differs from the gold and hit=1 only if all match; mcq_circular_eval (L513) groups rotations by g_index = int(index % 1e6); for MMMU, mcq_vanilla_eval first calls MMMU_preproc (L62), which at evaluation time rewrites each open question (option A empty) as A = the gold answer text and B = 'Other Answers', and then maps the non-letter gold to 'A' (L485), so the gold is preserved but open questions are scored as 2-option items with the gold text given to can_infer_text and the LLM extractor (a short response containing the gold as a substring is credited; the fallback draws from {A, B, Z}); matching_util.can_infer_option (L45) returns 'Z' when the answer contains a reject-list string, before letter matching."
     provenance: VERIFIED_FACT
     domain: answer_extraction
     concepts: [answer_extraction, fallback_policy, circular_eval, reject_list]
@@ -84,7 +84,7 @@ claims:
         commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
         verification_date: "2026-12-22"
         file: "vlmeval/dataset/utils/multiple_choice.py"
-        symbol: "extract_answer_from_item (L361); eval_circular_group (L443); mcq_vanilla_eval answer_map (L485); mcq_circular_eval (L513)"
+        symbol: "MMMU_preproc (L62); extract_answer_from_item (L361); eval_circular_group (L443); mcq_vanilla_eval answer_map (L485); mcq_circular_eval (L513)"
         entry_point: "mcq_circular_eval(model, data, meta, nproc, result_file, dataset_name)"
         execution_path: "mcq_circular_eval -> eval_circular_group -> prefetch_circular_group (can_infer) -> extract_answer_from_item (LLM x3) -> rd.choice(choices + ['Z'])"
         url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/dataset/utils/multiple_choice.py"
@@ -100,7 +100,7 @@ claims:
         url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/utils/matching_util.py"
         accessed_at: "2026-12-22"
       - { source_type: paper, tier: 1, title: "VLMEvalKit: An Open-Source Toolkit for Evaluating Large Multi-Modality Models", authors: "Haodong Duan et al.", year: "2024", url: "https://arxiv.org/abs/2407.11691", section: "Evaluation: exact matching, then LLM-based choice extraction; optional circular mode (v5, 2026)", accessed_at: "2026-12-22" }
-    limitations: ["Static reading; not executed.", "Dataset-specific branches (BLINK, WeMath, LEGO, Chinese prompts) differ and were not traced."]
+    limitations: ["Static reading at authoring; on 2026-12-23 MMMU_preproc was re-read and matching_util.can_infer was executed on the README strings (gold '5', response '15 m' -> 'A'); no harness run.", "Dataset-specific branches (BLINK, WeMath, LEGO, Chinese prompts) differ and were not traced."]
     applicability: "Knowing what a VLMEvalKit multiple-choice score credits."
     curriculum_usage: { lessons: ["11.1", "11.2", "11.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Incident-11.1"] }
   - id: CLM-006
@@ -396,25 +396,40 @@ claims:
       - { source_type: official_docs, tier: 2, title: "EvolvingLMMs-Lab/lmms-eval issue #1953 (judge down crashes scoring; open)", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1953", accessed_at: "2026-12-22" }
       - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1615 (leaderboard leads inside noise; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1615", accessed_at: "2026-12-22" }
       - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1858 (replacement judge request; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1858", accessed_at: "2026-12-22" }
-    limitations: ["Reporter claims, not rerun; the retirement date in #1858's title is CLM-029 (TODO_VERIFY)."]
+    limitations: ["Reporter claims, not rerun. The retirement date in #1858's title is confirmed separately on OpenAI's deprecations page (CLM-029)."]
     applicability: "Incident evidence for judge pinning and failing loudly."
     curriculum_usage: { lessons: ["11.5", "11.7"], labs: ["LAB-E"], assessments: ["Incident-11.1"] }
   - id: CLM-029
-    claim: "gpt-4o and gpt-4o-mini, used as default judges/extractors in VLM harnesses, retire on 2027-01-14 (date stated in the title of VLMEvalKit issue #1858)."
-    provenance: TODO_VERIFY
+    claim: "OpenAI's API deprecations page lists gpt-4o, gpt-4o-2024-08-06, gpt-4o-2024-11-20, gpt-4o-mini and gpt-4o-mini-2024-07-18 for shutdown on 2027-01-14 (announced 2026-10-14, replacement gpt-6-luna); it lists gpt-4o-2024-05-13 as shut down on 2026-10-23 and gpt-4-0125-preview on 2026-03-26. At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, build_judge maps the alias gpt-4o to gpt-4o-2024-05-13 and gpt-4-0125 (MMBench's default extractor) to gpt-4-0125-preview, and warn_judge_model_retirement warns that judges on the 2027-01-14 list 'will be replaced with gpt-6-luna after the shutdown; evaluation scores may change'."
+    provenance: VERIFIED_FACT
     domain: llm_judges
     concepts: [judge_identity]
-    confidence: low
-    limitations: ["Reporter claim only; no provider deprecation page was opened. Nothing in the module depends on the date."]
-    applicability: "Judge replacement planning."
-    curriculum_usage: { lessons: ["11.7"], labs: [], assessments: [] }
+    confidence: high
+    evidence:
+      - { source_type: official_docs, tier: 1, title: "OpenAI API deprecations (table '2026-10-14 gpt-4 series model deprecations'; 2026-04-22 legacy snapshots; gpt-4-0125-preview row)", url: "https://developers.openai.com/api/docs/deprecations", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "VLMEvalKit judge construction and retirement warning"
+        repository: "https://github.com/open-compass/VLMEvalKit"
+        commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
+        verification_date: "2026-12-22"
+        file: "vlmeval/dataset/utils/judge_util.py"
+        symbol: "warn_judge_model_retirement (L9); build_judge model_map (L66-73)"
+        url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/dataset/utils/judge_util.py"
+        accessed_at: "2026-12-23"
+    limitations: ["Provider pages change; the dates are as listed on 2026-12-23, 22 days before the 2027-01-14 shutdown.", "Whether a VLMEvalKit run that requests the alias gpt-4o fails or is rerouted was not tested."]
+    applicability: "Judge replacement planning; reading whether an old judged score can be reproduced."
+    curriculum_usage: { lessons: ["11.3", "11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }
   - id: CLM-030
-    claim: "MMStar ('Are We on the Right Way for Evaluating Large Vision-Language Models?') was published at NeurIPS 2024."
-    provenance: TODO_VERIFY
+    claim: "MMStar ('Are We on the Right Way for Evaluating Large Vision-Language Models?') was published in the NeurIPS 2024 main conference track."
+    provenance: VERIFIED_FACT
     domain: image_free_solvability
     concepts: [multimodal_gain]
-    confidence: low
-    limitations: ["Carried from the previous module revision; not re-confirmed against the arXiv comment or proceedings on 2026-12-22."]
+    confidence: high
+    evidence:
+      - { source_type: official_docs, tier: 1, title: "NeurIPS 2024 proceedings entry (2f8ee6a3d766b426d2618e555b5aeb39-Abstract-Conference)", url: "https://proceedings.neurips.cc/paper_files/paper/2024/hash/2f8ee6a3d766b426d2618e555b5aeb39-Abstract-Conference.html", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "NeurIPS 2024 virtual poster 94237", url: "https://neurips.cc/virtual/2024/poster/94237", accessed_at: "2026-12-23" }
+    limitations: ["The arXiv comment gives only the project page; the venue comes from the proceedings."]
     applicability: "Citation metadata only."
     curriculum_usage: { lessons: ["11.6"], labs: [], assessments: [] }
   - id: CLM-031
