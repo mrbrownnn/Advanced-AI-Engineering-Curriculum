@@ -1,7 +1,7 @@
 module: "04-zero-shot-transfer-multimodal-retrieval"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of zero-shot transfer and multimodal retrieval, split from the satellite vision-language-models/02-contrastive-learning (audited 2026-11-28). Written from dossier 04 (verified 2026-12-22): papers read from the PDFs stored under .work/vlm/raw/04 or at abstract level as stated per claim; openai/CLIP, open_clip, colpali and ColBERT source read at the default-branch HEAD SHAs of 2026-12-22. The open_clip pin moves from 0b347c22 (old README) to 8a018929. ViDoRe V3, 2602.24264 and 2601.20844 were checked by id and title only; their contents are not cited. Unconfirmed venues and modality-gap median cosines stay TODO_VERIFY. Worked numbers are checked by the README python block."
+change_reason: "First core-format revision of zero-shot transfer and multimodal retrieval, split from the satellite vision-language-models/02-contrastive-learning (audited 2026-11-28). Written from dossier 04 (verified 2026-12-22): papers read from the PDFs stored under .work/vlm/raw/04 or at abstract level as stated per claim; openai/CLIP, open_clip, colpali and ColBERT source read at the default-branch HEAD SHAs of 2026-12-22. The open_clip pin moves from 0b347c22 (old README) to 8a018929. Worked numbers are checked by the README python block. Review of 2026-12-23 (verify/04): ColbertPairwiseCELoss defaults corrected to temperature 1.0 with query-length score normalization (was 0.02); HierarchicalTokenPooler described as Ward on rows of the 1 - cos matrix; contents of 2601.20844, 2602.24264 and ViDoRe V3 now read and cited (CLM-019); venues of CLIP, Menon and Vondrick, SugarCrepe, CountBench and MUVERA confirmed from proceedings pages; modality-gap median cosines stay TODO_VERIFY (Liang et al. report only a centre distance) and ViDoRe V3's venue stays unconfirmed."
 out_of_scope_candidates:
   - "InfoNCE, CLIP symmetric loss, learned temperature, batch size and SigLIP sigmoid loss: Vision-Language Module 03."
   - "Feeding image-encoder features to a language model (projectors, Q-Former, cross-attention): Vision-Language Module 05."
@@ -29,7 +29,7 @@ claims:
         symbol: "Out-of-Scope Use Cases (L46); Limitations (L106)"
         url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/model-card.md"
         accessed_at: "2026-12-22"
-    limitations: ["76.2% is the paper's best model on ImageNet with its prompt ensemble; it is not a property of every CLIP checkpoint.", "The venue (ICML 2021) is not stated in the arXiv comment and is not confirmed here."]
+    limitations: ["76.2% is the paper's best model on ImageNet with its prompt ensemble; it is not a property of every CLIP checkpoint.", "Venue ICML 2021 (PMLR 139:8748-8763), confirmed from the proceedings page, not from the arXiv comment."]
     applicability: "Turning any contrastive dual encoder into a classifier and scoping where it should not be trusted."
     curriculum_usage: { lessons: ["4.1", "4.5"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
   - id: CLM-002
@@ -93,7 +93,7 @@ claims:
         entry_point: "open_clip.build_zero_shot_classifier(model, tokenizer, classnames, templates, ...)"
         url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip/zero_shot_classifier.py"
         accessed_at: "2026-12-22"
-    limitations: ["Template counts were taken by AST count in the dossier; the classifier was not run here.", "open_clip mean-pools template embeddings as returned by the model; whether they are pre-normalized depends on the encode_text call at the pin."]
+    limitations: ["Template counts were taken by AST count in the dossier; the classifier was not run here.", "For the CLIP class at the pin, the model forward normalizes text features (src/open_clip/model.py L615), so template embeddings are unit vectors before the mean; other model classes were not checked."]
     applicability: "Evaluating and shipping zero-shot classifiers with OpenCLIP checkpoints."
     curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
   - id: CLM-005
@@ -133,9 +133,9 @@ claims:
     currentness_status: "WORKLOAD-DEPENDENT"
     evidence:
       - { source_type: paper, tier: 1, title: "Learning to Prompt for Vision-Language Models", authors: "Kaiyang Zhou, Jingkang Yang, Chen Change Loy, Ziwei Liu", year: "2021", url: "https://arxiv.org/abs/2109.01134", section: "Abstract; Section 3.2 (IJCV 2022 per arXiv comment)", accessed_at: "2026-12-22" }
-      - { source_type: paper, tier: 1, title: "Visual Classification via Description from Large Language Models", authors: "Sachit Menon, Carl Vondrick", year: "2022", url: "https://arxiv.org/abs/2210.07183", section: "Section 2.1, Eq. 1 (venue not confirmed: PDF says preprint version)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Visual Classification via Description from Large Language Models", authors: "Sachit Menon, Carl Vondrick", year: "2022", url: "https://arxiv.org/abs/2210.07183", section: "Section 2.1, Eq. 1 (ICLR 2023, oral, per https://iclr.cc/virtual/2023/oral/12774)", accessed_at: "2026-12-23" }
       - { source_type: paper, tier: 1, title: "Waffling around for Performance: Visual Classification with Random Words and Broad Concepts", authors: "Karsten Roth, Jae Myung Kim, A. Sophia Koepke, et al.", year: "2023", url: "https://arxiv.org/abs/2306.07282", section: "Abstract (ICCV 2023 per arXiv comment)", accessed_at: "2026-12-22" }
-    limitations: ["CoOp needs labelled examples, so it is few-shot adaptation, not zero-shot.", "Menon and Vondrick's venue is not confirmed here."]
+    limitations: ["CoOp needs labelled examples, so it is few-shot adaptation, not zero-shot.", "Menon and Vondrick: ICLR 2023 (confirmed from the ICLR virtual site)."]
     applicability: "Choosing between templates, learned prompts and descriptors."
     curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
   - id: CLM-008
@@ -191,17 +191,17 @@ claims:
     concepts: [modality_gap, cosine_threshold]
     confidence: high
     currentness_status: "REFERENCE"
-    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang, Yuhui Zhang, et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "Abstract (NeurIPS 2022 per arXiv comment)", accessed_at: "2026-12-22" }]
-    limitations: ["Abstract-level; no numeric gap values are taken from the paper (see CLM-012)."]
+    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang, Yuhui Zhang, et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "Abstract; Sec. 4.2, Fig. 3 (NeurIPS 2022 per arXiv comment)", accessed_at: "2026-12-23" }]
+    limitations: ["Sec. 4.2 / Fig. 3 report the gap as the Euclidean distance between the mean image and mean text embedding, 0.82 for CLIP on 5,000 MSCOCO validation pairs; this is a centre distance, not a cosine, and no matched/random cosine medians are reported (CLM-012)."]
     applicability: "Why absolute cross-modal cosine thresholds do not transfer."
     curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
   - id: CLM-012
-    claim: "Typical values of matched and unmatched image-text cosine similarity in CLIP (for example median cosine of paired versus random pairs) were not extracted from Liang et al. or any other source; any absolute numbers for them are unverified."
+    claim: "Typical values of matched and unmatched image-text cosine similarity in CLIP (for example median cosine of paired versus random pairs) are not reported by Liang et al. (the word median does not occur in v2; the paper reports only a centre distance, CLM-011) and were not found in any other source read; any absolute numbers for them are unverified and LAB B measures them per checkpoint."
     provenance: TODO_VERIFY
     domain: embedding_geometry
     concepts: [modality_gap, cosine_threshold]
     confidence: low
-    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "numeric figures not extracted" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "v2 checked in full (Sections 3-5, Figs 2-3): no paired/random cosine medians; Fig. 2 averages are within-encoder cosines, not CLIP cross-modal pairs" }]
     limitations: ["Measure your own checkpoint's distributions in LAB B instead of quoting a number."]
     curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"] }
   - id: CLM-013
@@ -224,8 +224,8 @@ claims:
     concepts: [compositionality_probe, benchmark_hackability, text_only_baseline]
     confidence: high
     currentness_status: "REFERENCE / CURRENT DEFAULT PROBE"
-    evidence: [{ source_type: paper, tier: 1, title: "SugarCrepe: Fixing Hackable Benchmarks for Vision-Language Compositionality", authors: "Cheng-Yu Hsieh, Jieyu Zhang, Zixian Ma, Aniruddha Kembhavi, Ranjay Krishna", year: "2023", url: "https://arxiv.org/abs/2306.14610", section: "Section 1; Tables 5-6 (venue not confirmed: v1 PDF says under review)", accessed_at: "2026-12-22" }]
-    limitations: ["Venue not confirmed here.", "Scores are for the listed checkpoint; other checkpoints differ."]
+    evidence: [{ source_type: paper, tier: 1, title: "SugarCrepe: Fixing Hackable Benchmarks for Vision-Language Compositionality", authors: "Cheng-Yu Hsieh, Jieyu Zhang, Zixian Ma, Aniruddha Kembhavi, Ranjay Krishna", year: "2023", url: "https://arxiv.org/abs/2306.14610", section: "Section 1; Tables 5-6 (NeurIPS 2023 Datasets and Benchmarks track, per proceedings.neurips.cc)", accessed_at: "2026-12-23" }]
+    limitations: ["Scores are for the listed checkpoint; other checkpoints differ."]
     applicability: "Designing compositional probes with a text-only control."
     curriculum_usage: { lessons: ["4.4"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
   - id: CLM-015
@@ -250,9 +250,9 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / FRONTIER"
     evidence:
-      - { source_type: paper, tier: 1, title: "Teaching CLIP to Count to Ten", authors: "Roni Paiss, Ariel Ephrat, Omer Tov, et al.", year: "2023", url: "https://arxiv.org/abs/2302.12066", section: "CountBench section; Tables 1-2 (venue not confirmed here)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Teaching CLIP to Count to Ten", authors: "Roni Paiss, Ariel Ephrat, Omer Tov, et al.", year: "2023", url: "https://arxiv.org/abs/2302.12066", section: "CountBench section; Tables 1-2 (ICCV 2023, pp. 3170-3180, per openaccess.thecvf.com)", accessed_at: "2026-12-23" }
       - { source_type: paper, tier: 1, title: "Vision-Language Models Do Not Understand Negation", authors: "Kumail Alhamoud et al.", year: "2025", url: "https://arxiv.org/abs/2501.09425", section: "Abstract (CVPR 2025 per arXiv comment)", accessed_at: "2026-12-22" }
-    limitations: ["Paiss et al. venue not confirmed here.", "NegBench numbers are abstract-level."]
+    limitations: ["NegBench numbers are abstract-level."]
     applicability: "Scoping queries with counts or negations away from dual-encoder-only retrieval."
     curriculum_usage: { lessons: ["4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
   - id: CLM-017
@@ -263,7 +263,7 @@ claims:
     confidence: high
     currentness_status: "FRONTIER / CONTESTED"
     evidence: [{ source_type: paper, tier: 1, title: "On the Theoretical Limitations of Embedding-Based Retrieval", authors: "Orion Weller, Michael Boratko, Iftekhar Naim, Jinhyuk Lee", year: "2025", url: "https://arxiv.org/abs/2508.21038", section: "Abstract; Section 5; Tables 4-5 (ICLR 2026 per arXiv comment)", accessed_at: "2026-12-22" }]
-    limitations: ["Text retrieval benchmark; transfer to image-text retrieval is an inference, not a measured result.", "A 2026 counterpoint (CLM-019) was checked by title only."]
+    limitations: ["Text retrieval benchmark; transfer to image-text retrieval is an inference, not a measured result.", "The 2026 counterpoint 2601.20844 (CLM-019) shows exact (zero-margin) top-k representability needs only Theta(k) dimensions (at most 2k+1 for cosine) and states it does not refute LIMIT's positive-margin lower bound."]
     applicability: "Deciding when a single-vector index cannot express the needed result sets."
     curriculum_usage: { lessons: ["4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
   - id: CLM-018
@@ -279,17 +279,19 @@ claims:
     applicability: "Setting chance baselines and sizing combinatorial probes."
     curriculum_usage: { lessons: ["4.4", "4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
   - id: CLM-019
-    claim: "Three related 2026 papers were checked by arXiv id and title only and their contents are not used: 2601.20844 'R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval' (ICML 2026 per its arXiv comment; a counterpoint to LIMIT by title), 2602.24264 'Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models' (ICML 2026 per comment), and 2601.08620 'ViDoRe V3: A Comprehensive Evaluation of Retrieval Augmented Generation in Complex Real-World Scenarios' (venue unconfirmed)."
-    provenance: TODO_VERIFY
+    claim: "Three 2026 papers, read for the claims used here (author-reported). (1) Wang et al., 2601.20844 (ICML 2026 per arXiv comment, v3): the minimal dimension that realizes every top-at-most-k set exactly (zero margin) is Theta(k) and independent of corpus size m, with k-1 <= MED <= 2k for inner product and Euclidean scores and at most 2k+1 for cosine (Thm 3.3, 3.5, 3.7, cyclic-polytope construction); with a positive margin on normalized vectors m reappears (margin ceiling about 1/sqrt(k), O(k^2 log m) centroid-query construction, Thm 4.1-4.3); on LIMIT, untrained random token-sum single vectors at d = 4096 reach R@2 0.706 (full) and 0.9545 (small) against the cited Promptriever 4096-d 0.030 and 0.543; the paper states it does not refute Weller et al.'s positive-margin lower bound nor imply that learned retrieval is easy. (2) Uselis, Dittadi and Oh, 2602.24264 (ICML 2026 per arXiv comment): under divisibility, transferability and stability desiderata with linear readouts trained by gradient descent and cross-entropy, embeddings must decompose into a sum of per-concept components with orthogonal cross-concept difference directions (Prop. 1, stated in the main text for a binary concept grid), and linear probes over k concepts need d >= k (Prop. 2); CLIP, SigLIP and DINO show only partial factorization (projected R^2 about 0.4-0.6 against a random baseline of 0.12-0.42) that correlates with compositional accuracy. (3) Loison et al., ViDoRe V3, 2601.08620 (v2, April 2026; venue not confirmed): 10 datasets (7 English, 3 French), 26,000 pages and 3,099 human-verified queries in 6 languages, 2 datasets private, evaluating retrieval, answer generation and bounding boxes; Table 1 macro-average NDCG@10: ColEmbed-3B-v2 59.8, Jina-v4 57.6 (visual late interaction) and 50.4 (textual), ColPali 43.1, BM25S 20.3; the authors report visual retrievers beating textual ones at comparable size, late interaction beating dense, large gains from textual reranking, and weak results on open-ended, multi-hop and visual-content queries."
+    provenance: VERIFIED_FACT
     domain: dual_encoder_limits
     concepts: [top_k_representability, compositionality_probe, visual_document_retrieval]
-    confidence: low
+    confidence: medium
+    currentness_status: "FRONTIER / CONTESTED"
     evidence:
-      - { source_type: paper, tier: 1, title: "R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval", authors: "Zihao Wang et al.", year: "2026", url: "https://arxiv.org/abs/2601.20844", section: "title and arXiv comment only" }
-      - { source_type: paper, tier: 1, title: "Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models", authors: "Arnas Uselis et al.", year: "2026", url: "https://arxiv.org/abs/2602.24264", section: "title and arXiv comment only" }
-      - { source_type: paper, tier: 1, title: "ViDoRe V3: A Comprehensive Evaluation of Retrieval Augmented Generation in Complex Real-World Scenarios", authors: "António Loison et al.", year: "2026", url: "https://arxiv.org/abs/2601.08620", section: "title only" }
-    limitations: ["Do not attribute any result, bound or benchmark number to these papers until read."]
-    curriculum_usage: { lessons: ["4.5", "4.7"] }
+      - { source_type: paper, tier: 1, title: "R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval", authors: "Zihao Wang et al.", year: "2026", url: "https://arxiv.org/abs/2601.20844", section: "Abstract; Sections 3-5; App. B.2 (v3; ICML 2026 per arXiv comment)", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models", authors: "Arnas Uselis, Andrea Dittadi, Seong Joon Oh", year: "2026", url: "https://arxiv.org/abs/2602.24264", section: "Sections 4, 5.1, 6 (ICML 2026 per arXiv comment)", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "ViDoRe V3: A Comprehensive Evaluation of Retrieval Augmented Generation in Complex Real-World Scenarios", authors: "António Loison et al.", year: "2026", url: "https://arxiv.org/abs/2601.08620", section: "Sections 1, 4.1, 5; Table 1 (v2; venue not confirmed)", accessed_at: "2026-12-23" }
+    limitations: ["All three are 2026 work with author-reported results.", "2601.20844 concerns exact (zero-margin) representability of free embeddings, not what training finds.", "ViDoRe V3 authors include Illuin (ColPali) and NVIDIA (ColEmbed) staff, so the benchmark's builders also evaluate their own models.", "ViDoRe V3 uses NDCG@10 on different tasks from ViDoRe v1's nDCG@5, so ColPali's 43.1 and 81.3 are not a like-for-like comparison.", "ViDoRe V3 venue not confirmed."]
+    applicability: "Reading LIMIT against its counterpoint, the factorization account of compositionality, and newer visual document benchmarks."
+    curriculum_usage: { lessons: ["4.4", "4.5", "4.7"], labs: ["LAB-C", "LAB-D"] }
   - id: CLM-020
     claim: "ColBERT (SIGIR 2020) encodes queries and passages separately into per-token embeddings (with [Q] and [D] marker tokens and queries padded with [mask] tokens as query augmentation) and scores them by late interaction, the sum over query tokens of the maximum similarity to any document token; the paper reports over 170x speedup and 14,000x fewer FLOPs per query than BERT-based re-rankers (author-reported). At stanford-futuredata/ColBERT commit cc4f3dc91c0b45d2d08c251d9d95178285c65f1c, colbert/modeling/colbert.py colbert_score_reduce (L132) takes scores_padded.max(1).values and returns scores.sum(-1); colbert_score is at L158 and ColBERT.score (L117-121) also offers a negative squared-L2 variant."
     provenance: VERIFIED_FACT
@@ -320,7 +322,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
     evidence: [{ source_type: paper, tier: 1, title: "ColPali: Efficient Document Retrieval with Vision Language Models", authors: "Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo", year: "2024", url: "https://arxiv.org/abs/2407.01449", section: "Section 4.1 Eq. 1-2; Section 4.2; Section 5.2 footnote 10 (ICLR 2025 per PDF header)", accessed_at: "2026-12-22" }]
-    limitations: ["Describes the paper's ColPali; the current colpali-engine code differs in query padding and loss temperature (CLM-023)."]
+    limitations: ["Describes the paper's ColPali; the current colpali-engine code differs in query augmentation (10 pad tokens) and in dividing training scores by query length (CLM-023)."]
     applicability: "Reasoning about visual document retrieval with multi-vector page embeddings."
     curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
   - id: CLM-022
@@ -331,11 +333,11 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
     evidence: [{ source_type: paper, tier: 1, title: "ColPali: Efficient Document Retrieval with Vision Language Models", authors: "Manuel Faysse et al.", year: "2024", url: "https://arxiv.org/abs/2407.01449", section: "Table 2; Section 5.2; Tables 4-5; Figure 3; Section 6; Table 7", accessed_at: "2026-12-22" }]
-    limitations: ["ViDoRe (v1) results; newer benchmarks are harder (CLM-019 lists ViDoRe V3 by title only).", "Latency on the paper's hardware and corpus sizes."]
+    limitations: ["ViDoRe (v1) results; on ViDoRe V3 (CLM-019, NDCG@10, different tasks) ColPali scores 43.1, which is not directly comparable with 81.3.", "Latency on the paper's hardware and corpus sizes."]
     applicability: "Choosing between OCR pipelines, single-vector and late-interaction page retrieval."
     curriculum_usage: { lessons: ["4.6", "4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
   - id: CLM-023
-    claim: "At illuin-tech/colpali commit 97487f8871ff4d5d2284411fe61bdcd2cfe99894: modeling_colpali.py sets self.dim = 128, L2-normalizes projections and multiplies them by the attention mask (optional mask_non_image_embeddings); utils/maxsim.py _torch_maxsim (L29-31) computes torch.einsum('bnd,csd->bcns', query, doc).amax(dim=3).sum(dim=2); utils/processing_utils.py score_multi_vector (L134) pads with padding_value=0 and batch_size=128, and process_queries (L56) appends query_augmentation_token * 10; processing_colpali.py sets visual_prompt_prefix '<image><bos>Describe the image.' and query_augmentation_token returns tokenizer.pad_token; compression/token_pooling/hierarchical_token_pooling.py HierarchicalTokenPooler (L122, L138) clusters with Ward linkage on 1 - cosine, max_clusters = max(token_length // pool_factor, 1), takes cluster means and L2-normalizes; loss/late_interaction_losses.py ColbertPairwiseCELoss (L274) computes softplus((neg_scores - pos_scores) / self.temperature) with temperature defaulting to 0.02. The 10 pad tokens differ from the paper's 5 <unused0> tokens and the temperature is absent from the paper's Eq. 2."
+    claim: "At illuin-tech/colpali commit 97487f8871ff4d5d2284411fe61bdcd2cfe99894: modeling_colpali.py sets self.dim = 128, L2-normalizes projections and multiplies them by the attention mask (optional mask_non_image_embeddings); utils/maxsim.py _torch_maxsim (L29-31) computes torch.einsum('bnd,csd->bcns', query, doc).amax(dim=3).sum(dim=2); utils/processing_utils.py score_multi_vector (L134) pads with padding_value=0 and batch_size=128, and process_queries (L56) appends query_augmentation_token * 10; processing_colpali.py sets visual_prompt_prefix '<image><bos>Describe the image.' and query_augmentation_token returns tokenizer.pad_token; compression/token_pooling/hierarchical_token_pooling.py HierarchicalTokenPooler (L122, L138) builds the n x n matrix 1 - cosine and passes it to scipy linkage(metric='euclidean', method='ward') (L118-121), which reads a 2-D array as observation vectors, so the clustering is Ward on Euclidean distances between rows of that matrix, max_clusters = max(token_length // pool_factor, 1), takes cluster means and L2-normalizes; loss/late_interaction_losses.py ColbertPairwiseCELoss (L274; defaults L287-288), the loss the ColPali train configs (scripts/configs/pali/train_colpali_model.yaml and the pt variants) instantiate without arguments, defaults to temperature=1.0 and normalize_scores=True: _inbatch_scores divides each MaxSim score by the query's count of non-zero vectors before softplus((neg_scores - pos_scores) / temperature). The 0.02 default belongs to the other losses in the file (ColbertLoss, ColbertNegativeCELoss, ColbertPairwiseNegativeCELoss, ColbertSigmoidLoss); the hard-negative config uses ColbertPairwiseNegativeCELoss and the trainer's fallback loss is ColbertLoss(). The 10 pad tokens differ from the paper's 5 <unused0> tokens, and the query-length normalization is absent from the paper's Eq. 2; with temperature 1.0 the temperature itself matches Eq. 2. score_multi_vector returns raw (unnormalized) sums."
     provenance: VERIFIED_FACT
     domain: runtime_implementation
     concepts: [colpali, maxsim, query_augmentation, token_pooling, padding_mask]
@@ -349,11 +351,11 @@ claims:
         commit: "97487f8871ff4d5d2284411fe61bdcd2cfe99894"
         verification_date: "2026-12-22"
         file: "colpali_engine/models/paligemma/colpali/modeling_colpali.py; colpali_engine/models/paligemma/colpali/processing_colpali.py; colpali_engine/utils/maxsim.py; colpali_engine/utils/processing_utils.py; colpali_engine/compression/token_pooling/hierarchical_token_pooling.py; colpali_engine/loss/late_interaction_losses.py"
-        symbol: "ColPali.forward (dim, normalize, mask); _torch_maxsim (L29-31); score_multi_vector (L134); process_queries (L56); query_augmentation_token; HierarchicalTokenPooler (L122, L138); ColbertPairwiseCELoss (L274)"
+        symbol: "ColPali.forward (dim, normalize, mask); _torch_maxsim (L29-31); score_multi_vector (L134); process_queries (L56); query_augmentation_token; HierarchicalTokenPooler (L118-121, L122, L138); ColbertModule._inbatch_scores (L95, L107-109); ColbertPairwiseCELoss (L274, L287-288)"
         execution_path: "process_queries -> model forward (project to 128, L2-normalize, mask) -> score_multi_vector (pad 0, batch 128) -> maxsim backend selected by COLPALI_SCORES_BACKEND, _torch_maxsim reference"
         url: "https://github.com/illuin-tech/colpali/tree/97487f8871ff4d5d2284411fe61bdcd2cfe99894/colpali_engine"
         accessed_at: "2026-12-22"
-    limitations: ["Static reading; version-pinned: padding and temperature defaults can change between releases."]
+    limitations: ["Static reading; version-pinned: padding, temperature and normalization defaults can change between releases.", "Loss defaults re-read at the pin on 2026-12-23 (verify/04)."]
     applicability: "Tracing and reproducing ColPali scoring at a pinned version."
     curriculum_usage: { lessons: ["4.6", "4.7"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-04.1"] }
   - id: CLM-024
@@ -404,8 +406,8 @@ claims:
     evidence:
       - { source_type: paper, tier: 1, title: "Nemotron ColEmbed V2: Top-Performing Late Interaction Embedding Models for Visual Document Retrieval", authors: "Gabriel de Souza P. Moreira et al.", year: "2026", url: "https://arxiv.org/abs/2602.03992", section: "Table 7 (LIR workshop @ ECIR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
       - { source_type: paper, tier: 1, title: "MetaEmbed: Scaling Multimodal Retrieval at Test-Time with Flexible Late Interaction", authors: "Zilin Xiao et al.", year: "2025", url: "https://arxiv.org/abs/2509.18095", section: "Abstract; budget settings (ICLR 2026 Oral per arXiv comment)", accessed_at: "2026-12-22" }
-      - { source_type: paper, tier: 1, title: "MUVERA: Multi-Vector Retrieval via Fixed Dimensional Encodings", authors: "Laxman Dhulipala et al.", year: "2024", url: "https://arxiv.org/abs/2405.19504", section: "Abstract (venue not confirmed here)", accessed_at: "2026-12-22" }
-    limitations: ["MetaEmbed leaderboard numbers were not extracted and are not used.", "MUVERA venue not confirmed here."]
+      - { source_type: paper, tier: 1, title: "MUVERA: Multi-Vector Retrieval via Fixed Dimensional Encodings", authors: "Laxman Dhulipala et al.", year: "2024", url: "https://arxiv.org/abs/2405.19504", section: "Abstract (NeurIPS 2024 main conference, per proceedings.neurips.cc)", accessed_at: "2026-12-23" }
+    limitations: ["MetaEmbed leaderboard numbers were not extracted and are not used.", "MUVERA: NeurIPS 2024 (proceedings title ends Encoding, arXiv Encodings)."]
     applicability: "Choosing vector count and dimension for a page index."
     curriculum_usage: { lessons: ["4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
   - id: CLM-028

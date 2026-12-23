@@ -133,11 +133,11 @@ mechanisms:
     evidence_ids: ["CLM-009", "CLM-011", "CLM-012"]
     derived_from: ["MECH-01"]
   - id: "MECH-04"
-    description: "A single pooled vector per side often fails to separate captions that share words but differ in order or binding; probes measure this, but text-only baselines show which probes are hackable, and the cause (lost vs misaligned information, pooling, objective) is contested."
-    evidence_ids: ["CLM-013", "CLM-014", "CLM-015"]
+    description: "A single pooled vector per side often fails to separate captions that share words but differ in order or binding; probes measure this, but text-only baselines show which probes are hackable, and the cause (lost vs misaligned information, pooling, objective, partial linear factorization) is contested."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015", "CLM-019"]
     derived_from: ["MECH-01"]
   - id: "MECH-05"
-    description: "Counting, negation and combinatorial top-k sets are further limits of single-vector retrieval; LIMIT argues embedding dimension bounds representable top-k sets, a claim with an unread counterpoint."
+    description: "Counting, negation and combinatorial top-k sets are further limits of single-vector retrieval; LIMIT argues embedding dimension bounds representable top-k sets with a margin, while a 2026 counterpoint shows exact zero-margin representability needs only Theta(k) dimensions; representability is not learnability."
     evidence_ids: ["CLM-001", "CLM-016", "CLM-017", "CLM-019"]
     derived_from: ["MECH-03", "MECH-04"]
   - id: "MECH-06"
@@ -145,8 +145,8 @@ mechanisms:
     evidence_ids: ["CLM-020", "CLM-021", "CLM-022", "CLM-023", "CLM-024"]
     derived_from: ["MECH-03"]
   - id: "MECH-07"
-    description: "Multi-vector page indexes trade storage against quality through vector count (pooling, pruning, meta tokens), dimension and precision."
-    evidence_ids: ["CLM-022", "CLM-023", "CLM-027", "CLM-028"]
+    description: "Multi-vector page indexes trade storage against quality through vector count (pooling, pruning, meta tokens), dimension and precision; newer benchmarks such as ViDoRe V3 use different tasks and metrics from ViDoRe v1."
+    evidence_ids: ["CLM-019", "CLM-022", "CLM-023", "CLM-027", "CLM-028"]
     derived_from: ["MECH-06"]
 
 mathematical_models:
@@ -185,7 +185,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-004", "CLM-009"]
     derived_from: ["MECH-02", "MECH-03"]
   - id: "IMPL-03"
-    description: "colpali-engine: 128-d normalized masked projections, einsum MaxSim, zero-padded batched scoring, 10 pad-token query suffix (paper: 5 <unused0>), hierarchical token pooler, pairwise CE loss with temperature 0.02; ColBERT colbert_score_reduce."
+    description: "colpali-engine: 128-d normalized masked projections, einsum MaxSim, zero-padded batched scoring, 10 pad-token query suffix (paper: 5 <unused0>), hierarchical token pooler (Ward on rows of the 1 - cos matrix), ColbertPairwiseCELoss with temperature 1.0 and training scores divided by query length (paper Eq. 2: raw sums), raw-sum scores at inference; ColBERT colbert_score_reduce."
     evidence_ids: ["CLM-020", "CLM-023"]
     derived_from: ["MECH-06", "MECH-07"]
 
@@ -237,13 +237,9 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "Extract modality-gap cosine distributions (matched vs random pairs) from a primary source or measure them in LAB B."
+    description: "Modality-gap cosine distributions (matched vs random pairs): Liang et al. report only a 0.82 centre distance, not cosine medians; measure them per checkpoint in LAB B."
     evidence_ids: ["CLM-012"]
     derived_from: ["MECH-03"]
-  - id: "TODO-02"
-    description: "Read 2601.20844 (R^{2k} counterpoint to LIMIT), 2602.24264 and ViDoRe V3 before citing any of their content."
-    evidence_ids: ["CLM-019"]
-    derived_from: ["MECH-05", "MECH-07"]
 
 candidate_capabilities:
   - { capability: "Build, ensemble and read zero-shot classifiers with pinned templates and preprocessing.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "IMPL-02", "FAIL-01", "PROD-01"] }

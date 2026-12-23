@@ -32,9 +32,9 @@ Scope boundaries:
 - BM25, ANN indexes, hybrid fusion and text ColBERT engineering belong to core [Module 09](../../advanced-ai-engineering/09-retrieval-engineering/README.md). Serving encoders and visual-token prefill belong to [Vision-Language Module 12](../12-vlm-serving/README.md).
 
 **Research cutoff:** 2026-12-22.
-- CLIP (arXiv 2103.00020), Winoground, ARO, SugarCrepe, CountBench, ColBERT, ColPali, LIMIT and Nemotron ColEmbed V2 were read from their PDFs; the other papers were read at abstract level. The registry records which.
+- CLIP (arXiv 2103.00020), Winoground, ARO, SugarCrepe, CountBench, ColBERT, ColPali, LIMIT and Nemotron ColEmbed V2 were read from their PDFs; 2601.20844, 2602.24264 and ViDoRe V3 were read for the claims cited (CLM-019); the other papers were read at abstract level. The registry records which.
 - Source files were read at pinned commits of openai/CLIP, mlfoundations/open_clip, illuin-tech/colpali and stanford-futuredata/ColBERT on 2026-12-22. The open_clip pin moves to `8a01892…` from the older `0b347c22…` used by the previous satellite README.
-- Open verification items: typical modality-gap cosine values (`TODO_VERIFY`, CLM-012), and three 2026 papers checked by id and title only (`TODO_VERIFY`, CLM-019). Venues not stated in an arXiv comment or PDF header are not given.
+- Open verification item: typical matched and random-pair cosine values (`TODO_VERIFY`, CLM-012; LAB B measures them). Venues come from an arXiv comment, a PDF header or the proceedings page; ViDoRe V3's venue is not confirmed and is not given.
 
 **Module Orientation**
 
@@ -265,7 +265,7 @@ Hypothesis for LAB A: the 7-template embedding-space ensemble beats the single d
 - **Recall@K (one positive per query):** the share of queries whose positive has rank $< K$. open_clip reports `np.mean(ranks < k)` for $k \in \{1, 5, 10\}$, plus mean rank (mean + 1) and median rank (`floor(median) + 1`), in both directions (**O**, CLM-009).
 - **One-positive assumption:** `_paired_retrieval_ranks` raises `ValueError` unless image and text features have the same shape: item $i$ matches item $i$ only (**O**, CLM-009). Protocols with five captions per image need other code.
 - **Multi-positive protocol:** with several captions per image, image→text rank is usually the best (minimum) rank over the image's positives. This is the common COCO/Flickr convention assumed here, not read from a pinned codebase (**D**, CLM-010).
-- **Modality gap:** image and text embeddings of a contrastive model sit apart in the shared space, a gap the authors tie to initialization and to temperature-dependent contrastive optimization (**O**, CLM-011). Absolute cross-modal cosine values are therefore not comparable with within-modality cosines. Typical matched and random-pair cosine values were not extracted from any source (`TODO_VERIFY`, CLM-012).
+- **Modality gap:** image and text embeddings of a contrastive model sit apart in the shared space, a gap the authors tie to initialization and to temperature-dependent contrastive optimization (**O**, CLM-011). Absolute cross-modal cosine values are therefore not comparable with within-modality cosines. Liang et al. measure the gap as the Euclidean distance between the mean image and mean text embedding, 0.82 for CLIP on 5,000 MSCOCO validation pairs (Section 4.2; a centre distance, not a cosine) (**O**, CLM-011). They do not report typical matched and random-pair cosines, and no other source read does (`TODO_VERIFY`, CLM-012); LAB B measures them per checkpoint.
 - **nDCG@K:** graded, position-discounted metric used for document retrieval (ColPali reports nDCG@5). Its definition and conventions are taught in core Lesson 9.6.
 
 **Mechanism Explanation:**
@@ -342,12 +342,14 @@ Hypothesis for LAB B: a contract break (crop, missing normalization, checkpoint 
   - Koishigarina et al. report that binding is linearly recoverable *within* each modality's embedding, and that a linear map on text embeddings improves cross-modal binding: present but misaligned.
   - Pham et al. (C2LIP) name long training captions and final global pooling as root causes and train with short concept-centric caption parts plus attention pooling, without hard negatives.
   - Lo proves conditional obstructions for single-inner-product dual encoders, including a bound on how much the contrastive objective rewards binding (theory preprint, unreviewed).
+  - Uselis, Dittadi and Oh argue that, for linear readouts trained by gradient descent to generalize to unseen concept combinations, embeddings must be a sum of per-concept components with orthogonal cross-concept difference directions, and that linear probes over $k$ concepts need $D \ge k$. They measure only partial factorization in CLIP, SigLIP and DINO (projected $R^2$ about 0.4–0.6 against a random baseline of 0.12–0.42), and the degree correlates with compositional accuracy (author-reported) (**O**, CLM-019).
 
 | account | where the binding information is | cheapest test on your system |
 |---|---|---|
 | misaligned but present (Koishigarina et al.) | inside each modality's embedding | linear probe for binding on frozen text and image embeddings; a linear map on text embeddings |
 | captions and pooling (C2LIP) | lost at global pooling during training | compare probe scores of a model with attention pooling, if one is available |
 | objective-level limit (Lo) | not rewarded by the contrastive objective | none directly; check whether swap-type gains survive on fresh probes |
+| partial linear factorization (Uselis et al.) | present, but only partly as additive orthogonal per-concept parts | fit per-concept components to embeddings of a concept grid and report $R^2$ against a random-embedding baseline |
 
 - Engineering consequence: before retraining, test a linear head on frozen embeddings (cheap); treat the C2LIP and theory results as hypotheses to measure on your probes.
 
@@ -414,7 +416,8 @@ Step by step:
 - LIMIT is a different, structural argument. A single vector per document and per query defines top-k by inner product. As the number of distinct required top-k sets grows, a fixed dimension eventually cannot realize them all, whatever the training.
 - Results on full LIMIT (R@2/10/100): Qwen3 4096-d 0.8/1.8/4.8, GTE-ModernColBERT 23.1/34.6/54.8, BM25 85.7/90.4/93.6. On the 46-document version (R@2/10/20): E5-Mistral 4096-d 29.5/68.1/85.2, GTE-ModernColBERT 83.5/97.6/99.1, BM25 97.8/100/100 (author-reported) (**O**, CLM-017).
 - Reading: lexical BM25 does best, late interaction (many vectors per document) is far better than single-vector but not solved. LIMIT is a text benchmark; transfer to image retrieval is an inference.
-- Counterpoint: 2601.20844, "R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval", argues by its title that $2k$ dimensions suffice in theory; it was checked by title and arXiv comment only, so no content is used (`TODO_VERIFY`, CLM-019). Teach the tension as *representability is not learnability*: a dimension that can represent every top-k set does not mean training finds those embeddings.
+- Counterpoint: Wang et al. (2601.20844) prove that realizing every top-$\le k$ set *exactly* (zero margin) needs only $\Theta(k)$ dimensions, independent of corpus size: between $k-1$ and $2k$ for inner-product and Euclidean scores, at most $2k+1$ for cosine. With a positive margin on normalized vectors, corpus size returns. On LIMIT, untrained random token-sum single vectors at 4096-d reach R@2 0.706 (full) and 0.9545 (small). The paper states it does not refute LIMIT's positive-margin lower bound and does not claim learned retrieval is easy (author-reported) (**O**, CLM-019).
+- Teach the tension as *representability is not learnability*: a dimension that can represent every top-k set exactly does not mean training finds those embeddings, or finds them with a usable margin.
 
 **Quantitative Model / Derivation:**
 
@@ -436,7 +439,7 @@ Step by step:
 **Break cases:**
 - "Photos with exactly three people" or "pages that mention X but not Y" sent to a single-vector index: results look plausible and are wrong.
 - Concluding "dimension is the bottleneck" without a lexical or multi-vector baseline on the same queries.
-- Taking LIMIT as settled while its 2026 counterpoint is unread.
+- Reading 2601.20844 as refuting LIMIT: it bounds exact, zero-margin representability of free embeddings, while LIMIT's bound is about a positive margin.
 
 **Worked Example (scoping a query log):** a product-image search logs 10,000 queries. Classify them by type with the probes of LAB C.
 - Assume (synthetic) 6% contain a number word and 3% contain a negation ("without", "no").
@@ -450,7 +453,7 @@ Step by step:
 **Feedback Contract:**
 - *Expected Evidence*:
   - (a) 190 and 1140; the triples are closer to 1000.
-  - (b) A plot of realized share against $D$, with the optimizer, seeds and stopping rule recorded; stated as free-embedding representability, not as a trained model's ability.
+  - (b) A plot of realized share against $D$, with the optimizer, seeds and stopping rule recorded; stated as free-embedding representability, not as a trained model's ability. Prediction from 2601.20844: an exact inner-product solution exists for every top-2 set at $D = 4$ ($\le 2k$), so a realized share below 1 at $D \ge 4$ is an optimization or margin result, not a dimension limit (bound: **O**, CLM-019).
 - *Common Failure*: Reading a low realized share at small $D$ as proof for real models of 1024 dimensions.
 - *Diagnostic Hint*: Run BM25 or exact attribute filters on the same queries; if they solve it, the limit is in the embedding, not the data.
 - *Concept to Revisit*: Top-k representability; counting and negation failures.
@@ -467,7 +470,7 @@ Step by step:
 - **Late interaction:** encode query and document separately into one vector per token (or patch), then score with MaxSim: for each query vector, the best-matching document vector, summed over query vectors. ColBERT introduced it for passages, with `[Q]`/`[D]` markers and `[mask]` padding of queries as query augmentation, and reports over 170× speedup and 14,000× fewer FLOPs than BERT re-rankers (author-reported) (**O**, CLM-020).
 - **ColPali:** a page image goes through PaliGemma-3B; each output token is projected to $D = 128$ and scored with $LI(q,d) = \sum_i \max_j \langle E_q(i) \mid E_d(j) \rangle$ (Eq. 1). A page yields 1024 image-patch vectors plus 6 text-token vectors. Training: 118,695 query-page pairs, LoRA $\alpha = 32$, $r = 32$, batch 32, lr 5e-5, 1 epoch, loss = softplus of hardest in-batch negative minus positive (Eq. 2) (**O**, CLM-021).
 - **Query augmentation (version-pinned fact):** the paper appends **5 `<unused0>` tokens** to the query (**O**, CLM-021). colpali-engine at commit `97487f8` appends `query_augmentation_token * 10`, and `query_augmentation_token` returns the tokenizer's **pad token** (**O**, CLM-023). Same idea, different count and token; query vectors and raw score ranges differ between the paper and the code.
-- **Loss temperature:** `ColbertPairwiseCELoss` computes `softplus((neg_scores - pos_scores) / self.temperature)` with default 0.02; the paper's Eq. 2 has no temperature (**O**, CLM-023).
+- **Training loss at the pin:** `ColbertPairwiseCELoss`, which the ColPali train configs instantiate with no arguments, defaults to `temperature=1.0` and `normalize_scores=True`. It divides each MaxSim score by the query's count of non-zero vectors, then computes `softplus((neg_scores - pos_scores) / self.temperature)`. The paper's Eq. 2 uses raw sums with no temperature, so the real paper-versus-code difference is the length normalization. The 0.02 default in the same file belongs to the other losses (`ColbertLoss`, the negative-CE variants, `ColbertSigmoidLoss`) (**O**, CLM-023).
 - **MaxSim asymmetry:** $s(q,d) \ne s(d,q)$ in general; a colpali contributor states this is by design (colpali#239) (**O**, CLM-024).
 
 **Mechanism Explanation:**
@@ -490,7 +493,7 @@ sequenceDiagram
     S-->>U: "one raw score per page"
 ```
 
-- What the score is not: it is a sum over query vectors, so it grows with query length. A repository collaborator in colpali#64 explains this and that padding must be removed when normalizing by length (**O**, CLM-024). A raw-score threshold is not a relevance probability.
+- What the score is not: it is a sum over query vectors, so it grows with query length. A repository collaborator in colpali#64 explains this and that padding must be removed when normalizing by length (**O**, CLM-024). Training divides by query length but `score_multi_vector` returns raw sums (**O**, CLM-023). A raw-score threshold is not a relevance probability.
 - Direction: page→text retrieval with a model trained for text→page is a different function. In colpali#239 a user saw image→text Top-1 0.0022 against text→image 0.4708 on their data (which also had duplicate images with different texts) (**O**, CLM-024).
 - Variable-length pages: ColQwen2 pages have about 768 vectors varying per image; zeros in stored embeddings are batch padding (colpali#79) (**O**, CLM-024).
 - Ablations: halving patches to 512 costs 24.8 nDCG@5; ColQwen2 adds 5.3; removing query augmentation makes no significant difference in English (author-reported) (**O**, CLM-022).
@@ -546,7 +549,7 @@ Step by step:
 
 **Concepts & Definitions:**
 - **Storage ledger:** bytes per page = vectors × dimension × bytes per value; index metadata comes on top.
-- **Token pooling:** merge similar page vectors. ColPali reports hierarchical mean pooling with factor 3 removes 66.7% of vectors while keeping 97.8% of performance, with the text-dense Shift set the outlier (author-reported) (**O**, CLM-022). colpali-engine's `HierarchicalTokenPooler` clusters with Ward linkage on $1 - \cos$, keeps `max(token_length // pool_factor, 1)` clusters, and L2-normalizes cluster means (**O**, CLM-023).
+- **Token pooling:** merge similar page vectors. ColPali reports hierarchical mean pooling with factor 3 removes 66.7% of vectors while keeping 97.8% of performance, with the text-dense Shift set the outlier (author-reported) (**O**, CLM-022). colpali-engine's `HierarchicalTokenPooler` builds the $N_d \times N_d$ matrix $1 - \cos$ and passes it to SciPy's `linkage(..., method="ward", metric="euclidean")`, which treats a 2-D array as observation vectors. The clustering is therefore Ward on Euclidean distances between *rows* of that matrix, not on $1 - \cos$ as a distance. It keeps `max(token_length // pool_factor, 1)` clusters, and L2-normalizes cluster means (**O**, CLM-023).
 - **Token pruning:** drop page vectors. Ma et al. report random pruning beats more elaborate pruning but is still unsatisfactory and argue pruning needs query information; their merging method keeps 98.2% of performance at 11.8% of memory. Liu et al. (Structural Anchor Pruning) dispute that, keeping 93–96% of NDCG@5 on ViDoRe v1 while pruning 90% of visual tokens, training-free and query-agnostic; Yan et al. propose prune-then-merge (author-reported) (**O**, CLM-028).
 - **Dimension:** Nemotron ColEmbed V2 Table 7 (1M pages, fp16, 773 vectors per page, 8B model): 4096-d 5897.5 GB at NDCG@10 62.29, 512-d 737.2 GB at 59.81, 128-d 184.3 GB at 59.40 (a 4-seed ablation average; do not mix with the 63.42 headline of the merged model) (author-reported) (**O**, CLM-027).
 - **Test-time vector budget:** MetaEmbed appends a fixed number of learnable Meta Tokens and trains them Matryoshka-style so the number of query and candidate vectors can be chosen at test time, from (1,1) to (16,64) (**O**, CLM-027).
@@ -557,7 +560,8 @@ Step by step:
 - Three independent knobs act on the ledger: vectors per page (pooling, pruning, meta tokens), dimension (128 in ColPali; Nemotron shows 4096→128 costs about 2.9 NDCG@10 points for 32× less space), and precision (fp16 → int8 or 1-bit codes).
 - Pooling works because many patches are redundant (white background). It hurts where every patch carries text, which is why the text-dense set is the outlier (**O**, CLM-022).
 - The pruning debate is live: whether a page's important patches can be found without the query (F10 says largely no; SAP says yes from middle layers). Treat each as a method to benchmark on your own slices (**O**, CLM-028).
-- Newer benchmarks are harder than ViDoRe v1. ViDoRe V3 exists (2601.08620) but was checked by title only, so no number from it is used (`TODO_VERIFY`, CLM-019).
+- ViDoRe V3 (2601.08620) has 10 datasets (2 private), 26,000 pages and 3,099 human-verified queries in 6 languages, and scores retrieval with NDCG@10. Table 1 macro-averages: ColEmbed-3B-v2 59.8, Jina-v4 57.6 (visual late interaction) and 50.4 (textual), ColPali 43.1, BM25S 20.3 (author-reported) (**O**, CLM-019).
+- Read with care. ColPali's 43.1 there and 81.3 on ViDoRe v1 use different tasks and metrics (NDCG@10 against nDCG@5), so they are not a like-for-like drop. The authors include Illuin (ColPali) and NVIDIA (ColEmbed) staff, so the benchmark's builders also evaluate their own models.
 
 **Quantitative Model / Derivation:**
 
@@ -609,11 +613,11 @@ Hypothesis for LAB D: pool factor 3 keeps most nDCG@5 on visually sparse pages b
 ## 05 Literature & Production Source Map
 
 **REFERENCE / BASELINE**
-- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al. (2021). Reading pointers: Section 3.1.2 (zero-shot transfer), Section 3.1.4 and Figure 4 (prompt engineering and ensembling), Section 6 (limitations) (**O**, CLM-001, CLM-002). Venue not stated in the arXiv comment and not confirmed here.
-- [Mind the Gap](https://arxiv.org/abs/2203.02053) — Liang et al., NeurIPS 2022. Abstract-level (**O**, CLM-011).
+- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al. (2021). Reading pointers: Section 3.1.2 (zero-shot transfer), Section 3.1.4 and Figure 4 (prompt engineering and ensembling), Section 6 (limitations) (**O**, CLM-001, CLM-002). ICML 2021 (PMLR 139).
+- [Mind the Gap](https://arxiv.org/abs/2203.02053) — Liang et al., NeurIPS 2022. Abstract; Section 4.2 and Figure 3 for the 0.82 centre distance (**O**, CLM-011).
 - [Winoground](https://arxiv.org/abs/2204.03162) — Thrush et al., CVPR 2022. Section 3.2, Table 3 (**O**, CLM-013).
 - [When and why vision-language models behave like bags-of-words (ARO)](https://arxiv.org/abs/2210.01936) — Yuksekgonul et al., ICLR 2023. Sections 3–4 (**O**, CLM-013).
-- [SugarCrepe](https://arxiv.org/abs/2306.14610) — Hsieh et al. (2023). Tables 5–6 (**O**, CLM-014). Venue not confirmed.
+- [SugarCrepe](https://arxiv.org/abs/2306.14610) — Hsieh et al., NeurIPS 2023 Datasets and Benchmarks. Tables 5–6 (**O**, CLM-014).
 - [ColBERT](https://arxiv.org/abs/2004.12832) — Khattab and Zaharia, SIGIR 2020. Section 3 (**O**, CLM-020).
 - [ColPali](https://arxiv.org/abs/2407.01449) — Faysse et al., ICLR 2025. Sections 4.1–4.2, 5.2, 6; Tables 2, 4, 5, 7; Figure 3 (**O**, CLM-021, CLM-022).
 
@@ -621,21 +625,21 @@ Hypothesis for LAB D: pool factor 3 keeps most nDCG@5 on visually sparse pages b
 
 **WORKLOAD-DEPENDENT:**
 - template lists and task-specific prompts; embedding-space versus probability-space ensembles (Lesson 4.2);
-- [CoOp](https://arxiv.org/abs/2109.01134) (IJCV 2022) when labelled examples exist; [descriptor classification](https://arxiv.org/abs/2210.07183) (venue not confirmed) always against the [WaffleCLIP](https://arxiv.org/abs/2306.07282) (ICCV 2023) random control (**O**, CLM-007);
-- [Teaching CLIP to Count to Ten](https://arxiv.org/abs/2302.12066) (venue not confirmed) and [NegBench](https://arxiv.org/abs/2501.09425) (CVPR 2025) when counts or negation matter (**O**, CLM-016);
+- [CoOp](https://arxiv.org/abs/2109.01134) (IJCV 2022) when labelled examples exist; [descriptor classification](https://arxiv.org/abs/2210.07183) (ICLR 2023) always against the [WaffleCLIP](https://arxiv.org/abs/2306.07282) (ICCV 2023) random control (**O**, CLM-007);
+- [Teaching CLIP to Count to Ten](https://arxiv.org/abs/2302.12066) (ICCV 2023) and [NegBench](https://arxiv.org/abs/2501.09425) (CVPR 2025) when counts or negation matter (**O**, CLM-016);
 - pool factor, dimension and precision for page indexes (Lesson 4.7).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured baseline):
 - [CLIP Behaves like a Bag-of-Words Model Cross-modally but not Uni-modally](https://arxiv.org/abs/2502.03566) — Koishigarina, Uselis and Oh, ICLR 2026: binding present unimodally, recoverable with a linear map (**O**, CLM-015).
 - [No Hard Negatives Required (C2LIP)](https://arxiv.org/abs/2603.25722) — Pham et al., CVPR 2026: long captions and global pooling as causes (**O**, CLM-015).
 - [The Limits of Binding in Dual Encoders](https://arxiv.org/abs/2608.15971) — Lo (2026 preprint, theory) (**O**, CLM-015).
-- [On the Theoretical Limitations of Embedding-Based Retrieval (LIMIT)](https://arxiv.org/abs/2508.21038) — Weller et al., ICLR 2026 (**O**, CLM-017). Counterpoint [R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval](https://arxiv.org/abs/2601.20844) (ICML 2026 per arXiv comment) checked by title only (`TODO_VERIFY`, CLM-019).
-- [Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models](https://arxiv.org/abs/2602.24264) (ICML 2026 per arXiv comment), title only (`TODO_VERIFY`, CLM-019).
+- [On the Theoretical Limitations of Embedding-Based Retrieval (LIMIT)](https://arxiv.org/abs/2508.21038) — Weller et al., ICLR 2026 (**O**, CLM-017). Counterpoint [R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval](https://arxiv.org/abs/2601.20844) — Wang et al., ICML 2026 per arXiv comment: exact top-k representability in $\Theta(k)$ dimensions, with no refutation of LIMIT's margin bound (**O**, CLM-019).
+- [Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models](https://arxiv.org/abs/2602.24264) — Uselis, Dittadi and Oh, ICML 2026 per arXiv comment: partial linear factorization in CLIP, SigLIP and DINO (**O**, CLM-019).
 - [Nemotron ColEmbed V2](https://arxiv.org/abs/2602.03992) — de Souza P. Moreira et al., LIR workshop @ ECIR 2026: dimension versus storage, Table 7 (**O**, CLM-027).
 - [MetaEmbed](https://arxiv.org/abs/2509.18095) — Xiao et al., ICLR 2026 Oral: test-time vector budgets; leaderboard numbers not extracted (**O**, CLM-027).
-- [MUVERA](https://arxiv.org/abs/2405.19504) — Dhulipala et al. (2024), venue not confirmed: fixed-dimensional encodings (**O**, CLM-027).
+- [MUVERA](https://arxiv.org/abs/2405.19504) — Dhulipala et al., NeurIPS 2024: fixed-dimensional encodings (**O**, CLM-027).
 - [Towards Storage-Efficient Visual Document Retrieval](https://arxiv.org/abs/2506.04997) (ACL 2025 Findings), [Structural Anchor Pruning](https://arxiv.org/abs/2601.20107) (EMNLP 2026 Main) and [Prune-then-Merge](https://arxiv.org/abs/2602.19549) (ACL 2026 Findings): the pruning-versus-merging debate (**O**, CLM-028).
-- [ViDoRe V3](https://arxiv.org/abs/2601.08620) — Loison et al. (2026): a newer document retrieval benchmark, title only (`TODO_VERIFY`, CLM-019).
+- [ViDoRe V3](https://arxiv.org/abs/2601.08620) — Loison et al. (2026; venue not confirmed): a newer, multilingual document retrieval benchmark built partly by the authors of the models it ranks (**O**, CLM-019).
 
 **LEGACY / INSUFFICIENT:**
 - softmax zero-shot probabilities read as presence or calibrated confidence;
@@ -654,10 +658,10 @@ Hypothesis for LAB D: pool factor 3 keeps most nDCG@5 on visually sparse pages b
 | mlfoundations/open_clip @ `8a018929df0d805ae19f564912a52f47a020623f` | `src/open_clip/zero_shot_classifier.py`; `zero_shot_metadata.py` | `build_zero_shot_classifier` (L22, L68–69); template lists | mean over templates then normalize; 80 and 7 templates (**O**, CLM-004) |
 | mlfoundations/open_clip @ same | `src/open_clip_train/metrics.py` | `_paired_retrieval_ranks` (L95, tie rule L158), `_add_rank_metrics` (L172) | one-positive shape check; 0-based ranks; R@1/5/10; median rank (**O**, CLM-009) |
 | illuin-tech/colpali @ `97487f8871ff4d5d2284411fe61bdcd2cfe99894` | `colpali_engine/utils/maxsim.py`; `utils/processing_utils.py`; `models/paligemma/colpali/` | `_torch_maxsim` (L29–31); `score_multi_vector` (L134); `process_queries` (L56); `query_augmentation_token` | einsum max-sum; pad 0, batch 128; pad token × 10 (**O**, CLM-023) |
-| illuin-tech/colpali @ same | `compression/token_pooling/hierarchical_token_pooling.py`; `loss/late_interaction_losses.py` | `HierarchicalTokenPooler` (L122, L138); `ColbertPairwiseCELoss` (L274) | Ward on 1 − cos, `token_length // pool_factor`; softplus with temperature 0.02 (**O**, CLM-023) |
+| illuin-tech/colpali @ same | `compression/token_pooling/hierarchical_token_pooling.py`; `loss/late_interaction_losses.py` | `HierarchicalTokenPooler` (L118–121, L122, L138); `ColbertModule._inbatch_scores` (L107–109); `ColbertPairwiseCELoss` (L274, defaults L287–288) | Ward on rows of the 1 − cos matrix, `token_length // pool_factor`; scores divided by query length, softplus with temperature 1.0 (**O**, CLM-023) |
 | stanford-futuredata/ColBERT @ `cc4f3dc91c0b45d2d08c251d9d95178285c65f1c` | `colbert/modeling/colbert.py` | `colbert_score_reduce` (L132), `colbert_score` (L158) | max over document tokens, sum over query tokens (**O**, CLM-020) |
 
-Scope statement: all traces are static readings at the listed commits on 2026-12-22. Line numbers and defaults (augmentation count, temperature, padding) are version-pinned; assert them in your own environment before depending on them.
+Scope statement: all traces are static readings at the listed commits on 2026-12-22. Line numbers and defaults (augmentation count, loss temperature and score normalization, padding) are version-pinned; assert them in your own environment before depending on them.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
