@@ -1,7 +1,7 @@
 module: "01-vision-transformer-encoders"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of the ViT encoder module, split from vision-language-models/01-vision-representation. Papers were read at the sections named per claim (PDF text, first 30 pages) and arXiv metadata from the export.arxiv.org API on 2026-12-22. Source files were read at the pinned commits on 2026-12-22; the transformers pin moves from e5bbd1d6 to 0012fdd57534259b2415c32ae0b7430bdf6bc4ea. Tiling, NaViT/NaFlex, 2D RoPE and feature-layer selection move to Module 02. Worked numbers are checked by the README python block."
+change_reason: "First core-format revision of the ViT encoder module, split from vision-language-models/01-vision-representation. Papers were read at the sections named per claim (PDF text, first 30 pages) and arXiv metadata from the export.arxiv.org API on 2026-12-22. Source files were read at the pinned commits on 2026-12-22; the transformers pin moves from e5bbd1d6 to 0012fdd57534259b2415c32ae0b7430bdf6bc4ea. Tiling, NaViT/NaFlex, 2D RoPE and feature-layer selection move to Module 02. Worked numbers are checked by the README python block. Review on 2026-12-23: CLM-031 (checkpoint config, parameter counts, venues) and CLM-032 (Pillow vs torchvision tolerance) resolved; CLM-008 corrected for the ViTEmbeddings.forward order (size check after patchify and CLS, early return in interpolate_pos_encoding); CLM-020 no longer ties the +0.3%/+0.9% pair to attention pooling; DINOv3 and SigLIP 2 venues moved to CLM-033."
 out_of_scope_candidates:
   - "Tiling/AnyRes, NaViT packing (arXiv 2307.06304), SigLIP 2 NaFlex, 2D RoPE (arXiv 2403.13298) and M-RoPE, pixel shuffle, feature-layer selection: Vision-Language Module 02."
   - "NativeRes-LLaVA / RC-Bench (arXiv 2506.12776): Module 02."
@@ -27,7 +27,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     evidence: [{ source_type: paper, tier: 1, title: "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale", authors: "Alexey Dosovitskiy et al.", year: "2020", url: "https://arxiv.org/abs/2010.11929", section: "Table 1", accessed_at: "2026-12-22" }]
-    limitations: ["These are the paper's model definitions; a released checkpoint (for example CLIP ViT-L/14@336) must be checked against its own config (CLM-031)."]
+    limitations: ["These are the paper's model definitions; a released checkpoint must be checked against its own config; openai/clip-vit-large-patch14-336 matches ViT-L geometry (CLM-031)."]
     applicability: "Estimating parameters and FLOPs from D and L."
     curriculum_usage: { lessons: ["1.4", "1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
   - id: CLM-003
@@ -91,7 +91,7 @@ claims:
         symbol: "VisionTransformer.__init__/forward (ln_pre at L229); QuickGELU"
         url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/model.py"
         accessed_at: "2026-12-22"
-    limitations: ["Static reading; checkpoint widths are not read here (CLM-031)."]
+    limitations: ["Static reading of the model code; checkpoint widths are in CLM-031."]
     applicability: "Reimplementing or porting CLIP image encoders."
     curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-C"], assessments: ["Production-Source-Trace"] }
   - id: CLM-007
@@ -116,7 +116,7 @@ claims:
     applicability: "Stating crop versus squash contracts and constants for CLIP and SigLIP encoders."
     curriculum_usage: { lessons: ["1.1", "1.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Mastery-01"] }
   - id: CLM-008
-    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, models/vit/modeling_vit.py builds patch embedding with nn.Conv2d(kernel_size=patch_size, stride=patch_size) with bias (L60); ViTEmbeddings.interpolate_pos_encoding (L89) resizes the patch position grid with mode='bicubic', align_corners=False and no antialias argument, leaving the CLS entry untouched; the forward raises 'Input image size ... doesn't match model' unless interpolate_pos_encoding=True (L154). models/clip/modeling_clip.py uses a bias=False patch conv (L153) and the same bicubic interpolation (L161-194). ViTConfig defaults are hidden 768, 12 layers, 12 heads, intermediate 3072, image 224, patch 16; CLIPVisionConfig defaults are 768/12/12/3072, image 224, patch 32."
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, models/vit/modeling_vit.py builds patch embedding with nn.Conv2d(kernel_size=patch_size, stride=patch_size) with bias (L60); ViTEmbeddings.interpolate_pos_encoding (L89) resizes the patch position grid with mode='bicubic', align_corners=False and no antialias argument, leaving the CLS entry untouched; ViTEmbeddings.forward runs the patch conv and flatten (L136), optional mask tokens (L138-143) and CLS concatenation (L146-147) first, then either adds interpolate_pos_encoding(...) (L149-150) or, in the else branch, raises 'Input image size ... doesn't match model' on a size mismatch (L152-156) and adds the trained table (L157); interpolate_pos_encoding returns the trained table unchanged when the patch count equals the table and height == width outside jit tracing (L103-104), and otherwise resizes to (height//P, width//P) (L111-112). CLIPVisionEmbeddings.forward instead checks the size before the patch conv (L204-207). models/clip/modeling_clip.py uses a bias=False patch conv (L153) and the same bicubic interpolation (L161-194). ViTConfig defaults are hidden 768, 12 layers, 12 heads, intermediate 3072, image 224, patch 16; CLIPVisionConfig defaults are 768/12/12/3072, image 224, patch 32."
     provenance: VERIFIED_FACT
     domain: position_embeddings
     concepts: [position_interpolation, patch_embedding, learned_position_embedding]
@@ -130,10 +130,10 @@ claims:
         commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
         verification_date: "2026-12-22"
         file: "src/transformers/models/vit/modeling_vit.py; src/transformers/models/clip/modeling_clip.py; configuration_vit.py; configuration_clip.py"
-        symbol: "ViTPatchEmbeddings (L60); ViTEmbeddings.interpolate_pos_encoding (L89); ViTEmbeddings.forward size check (L154); CLIPVisionEmbeddings (L153, L161-194); ViTConfig (L50-60); CLIPVisionConfig (L97-104)"
+        symbol: "ViTPatchEmbeddings (L60, L64, L69); ViTEmbeddings.interpolate_pos_encoding (L89, early return L103-104, target grid L111-112); ViTEmbeddings.forward (L129-161, size check L152-156); CLIPVisionEmbeddings (L153, L161-194, forward size check L204-207); ViTConfig (L50-60); CLIPVisionConfig (L97-104)"
         url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/vit/modeling_vit.py"
         accessed_at: "2026-12-22"
-    limitations: ["Config defaults are not checkpoint values."]
+    limitations: ["Config defaults are not checkpoint values.", "Line numbers re-read on 2026-12-23 at the same commit."]
     applicability: "Serving a transformers ViT/CLIP encoder at a non-training resolution."
     curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-01.1"] }
   - id: CLM-009
@@ -185,7 +185,7 @@ claims:
         symbol: "TorchvisionBackend.resize; TorchvisionBackend.center_crop (L388-394)"
         url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/image_processing_backends.py"
         accessed_at: "2026-12-22"
-    limitations: ["Numeric equality with the PIL backend was not executed (CLM-032)."]
+    limitations: ["Not numerically identical to Pillow by guarantee; torchvision tests only a tolerance (CLM-032). No local run."]
     applicability: "Comparing CPU and GPU preprocessing backends."
     curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B", "LAB-E"], assessments: ["Production-Source-Trace"] }
   - id: CLM-011
@@ -260,7 +260,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     evidence: [{ source_type: paper, tier: 1, title: "On Aliased Resizing and Surprising Subtleties in GAN Evaluation", authors: "Gaurav Parmar et al.", year: "2021", url: "https://arxiv.org/abs/2104.11222", section: "Section 1, Fig. 1; Section 3.2 Image Resizing", accessed_at: "2026-12-22" }]
-    limitations: ["Venue not confirmed (CLM-031).", "Measured on FID; effect size on VLM encoders must be measured (LAB B)."]
+    limitations: ["Published at CVPR 2022 (CLM-031).", "Measured on FID; effect size on VLM encoders must be measured (LAB B)."]
     applicability: "Choosing resize libraries and flags for encoder preprocessing."
     curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-01"] }
   - id: CLM-015
@@ -322,7 +322,7 @@ claims:
     applicability: "Choosing a checkpoint trained at the needed resolution instead of interpolating."
     curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
   - id: CLM-020
-    claim: "Perception Encoder (Bolya et al., 2025) adds 2D RoPE and reports '+0.3%' ImageNet val and '+0.9%' robustness with attention pooling (Section 2, Fig. 2, author-reported); DINOv3 (Siméoni et al., 2025) uses 2D RoPE with patch coordinates in [-1, 1] and box jittering s in [0.5, 2], patch size 16 (versus 14 in DINOv2) and 4 register tokens (Table 2)."
+    claim: "Perception Encoder (Bolya et al., 2025) reports that adding 2D RoPE 'only improves ImageNet val by +0.3% but enhances robustness by +0.9%' (Section 2, RoPE paragraph, author-reported); attention pooling is a separate ablation step with its own reported gains, not part of this pair; DINOv3 (Siméoni et al., 2025) uses 2D RoPE with patch coordinates in [-1, 1] and box jittering s in [0.5, 2], patch size 16 (versus 14 in DINOv2) and 4 register tokens (Table 2)."
     provenance: VERIFIED_FACT
     domain: position_embeddings
     concepts: [register_tokens, rotary_position_pointer, pooling_head]
@@ -461,22 +461,53 @@ claims:
     applicability: "Budgeting encoder compute from predictions plus measurement."
     curriculum_usage: { lessons: ["1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
   - id: CLM-031
-    claim: "TODO_VERIFY: the released CLIP ViT-L/14@336 checkpoint config (width 1024, 24 layers, 16 heads, patch 14) and the parameter counts of specific Hugging Face checkpoints were not read from their config.json files in this revision; the publication venue of arXiv 2104.11222 (and of rows marked arXiv only) is not confirmed. No number in this module depends on them except where stated as an assumption."
+    claim: "The openai/clip-vit-large-patch14-336 vision config has hidden size 1024, 24 layers, 16 heads, intermediate 4096, image 336, patch 14, projection 768 and hidden_act quick_gelu; its preprocessor uses size 336, center crop 336, resample 3 (bicubic) and the CLIP mean/std. Its tensors include a position table [577, 1024] and a bias-free patch conv [1024, 3, 14, 14]. Vision-tower parameters, excluding the int64 position_ids buffer and the visual projection, are 303,507,456 for clip-vit-large-patch14-336 (projection 786,432) and 303,179,776 for clip-vit-large-patch14 (projection 786,432). Venues: arXiv 2104.11222 is CVPR 2022; CLIP (2103.00020) is ICML 2021 (PMLR v139); ViT-22B (2302.05442) is ICML 2023 (PMLR v202); Perception Encoder (2504.13181) is NeurIPS 2025; Res-Bench (2510.16926) is AAAI 2026; Same Answer, Different Representations (2602.06652) is EMNLP 2026 main."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [checkpoint_config]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14-336 config.json and preprocessor_config.json", version: "ce19dc912ca5cd21c8a653c79e251e808ccabcd1", url: "https://huggingface.co/openai/clip-vit-large-patch14-336/tree/ce19dc912ca5cd21c8a653c79e251e808ccabcd1", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14-336 safetensors header (PR conversion revision, unmerged)", version: "55ac000197133e202aa4e8bafcd01bf5a7da6e49", url: "https://huggingface.co/openai/clip-vit-large-patch14-336/tree/55ac000197133e202aa4e8bafcd01bf5a7da6e49", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14 safetensors header", version: "32bd64288804d66eefd0ccbe215aa642df71cc41", url: "https://huggingface.co/openai/clip-vit-large-patch14/tree/32bd64288804d66eefd0ccbe215aa642df71cc41", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "On Aliased Resizing and Surprising Subtleties in GAN Evaluation (CVPR 2022)", url: "https://openaccess.thecvf.com/content/CVPR2022/html/Parmar_On_Aliased_Resizing_and_Surprising_Subtleties_in_GAN_Evaluation_CVPR_2022_paper.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision (ICML 2021)", url: "https://proceedings.mlr.press/v139/radford21a.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Scaling Vision Transformers to 22 Billion Parameters (ICML 2023)", url: "https://proceedings.mlr.press/v202/dehghani23a.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Perception Encoder (NeurIPS 2025)", url: "https://proceedings.neurips.cc/paper_files/paper/2025/hash/57bc0a850255e2041341bf74c7e2b9fa-Abstract-Conference.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Res-Bench (AAAI 2026)", url: "https://doi.org/10.1609/aaai.v40i37.40420", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Same Answer, Different Representations: Hidden instability in VLMs (EMNLP 2026)", url: "https://aclanthology.org/2026.emnlp-main.1803/", accessed_at: "2026-12-23" }
+    limitations: ["The OpenAI repos' main revisions ship .bin only; parameter counts come from safetensors headers of conversion revisions (one an unmerged PR).", "Perception Encoder venue is from a search listing of the official proceedings page."]
+    applicability: "Applying ViT-L Table 1 geometry and the 336 px token, parameter and FLOP numbers to the released CLIP checkpoint; citing venues."
+    curriculum_usage: { lessons: ["1.3", "1.6"], labs: [], assessments: ["Mastery-01"] }
+  - id: CLM-032
+    claim: "Pillow and torchvision antialiased bicubic resize are close but not guaranteed numerically identical: torchvision's test_resize_antialias compares them only within a tolerance (mean absolute difference < 0.5 and, for bicubic, max difference <= 15 on the 0-255 scale), with the comment 'we can not exactly match PIL implementation'."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [resize_interpolation, antialiasing]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "torchvision resize antialias test against PIL"
+        repository: "https://github.com/pytorch/vision"
+        commit: "4174d08e42fb04453a373a1208bb086913347adf"
+        verification_date: "2026-12-22"
+        file: "test/test_functional_tensor.py; test/common_utils.py"
+        symbol: "test_resize_antialias (~L522-558); _assert_approx_equal_tensor_to_pil (L191)"
+        url: "https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/test/test_functional_tensor.py"
+        accessed_at: "2026-12-23"
+    limitations: ["15 is a test bound, not a measured difference.", "torchvision main was read, not a version pinned by this module; nothing was executed. LAB A measures the actual difference."]
+    applicability: "Setting a tolerance for CPU (Pillow) versus GPU (torchvision) resize parity."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-033
+    claim: "TODO_VERIFY: the publication venues of DINOv3 (arXiv 2508.10104) and SigLIP 2 (arXiv 2502.14786) are not confirmed; both are cited as arXiv. No number or outcome in this module depends on them."
     provenance: TODO_VERIFY
     domain: vit_architecture
     concepts: [checkpoint_config]
     confidence: low
     currentness_status: "UNVERIFIED"
     limitations: ["Placeholder; must not support any required outcome."]
-    applicability: "Verification backlog for Lessons 1.3 and 1.6 and the source map."
-    curriculum_usage: { lessons: ["1.3", "1.6"], labs: [], assessments: [] }
-  - id: CLM-032
-    claim: "TODO_VERIFY: whether Pillow BICUBIC resize and torchvision antialiased bicubic resize (transformers TorchvisionBackend, antialias=True) produce numerically identical tensors at the pinned versions was not executed; LAB A measures it."
-    provenance: TODO_VERIFY
-    domain: preprocessing_contract
-    concepts: [resize_interpolation, antialiasing]
-    confidence: low
-    currentness_status: "UNVERIFIED"
-    limitations: ["Placeholder; must not support any required outcome."]
-    applicability: "LAB A backend comparison."
-    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-A"], assessments: [] }
+    applicability: "Verification backlog for the source map."
+    curriculum_usage: { lessons: [], labs: [], assessments: [] }

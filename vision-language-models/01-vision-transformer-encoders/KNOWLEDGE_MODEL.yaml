@@ -135,12 +135,12 @@ mathematical_models:
     evidence_ids: ["CLM-027"]
     derived_from: ["MECH-02"]
   - id: "MATH-03"
-    description: "N = floor(H/P) floor(W/P), patch-embed params P^2 C D + bD, position rows (N + prefix) D, VALID remainder r = H - P floor(H/P), grid stretch g_new/g_old."
-    evidence_ids: ["CLM-025"]
+    description: "N = floor(H/P) floor(W/P), patch-embed params P^2 C D + bD, position rows (N + prefix) D, VALID remainder r = H - P floor(H/P), grid stretch g_new/g_old; position-table and patch-conv shapes confirmed on the CLIP ViT-L/14@336 checkpoint."
+    evidence_ids: ["CLM-025", "CLM-031"]
     derived_from: ["MECH-03", "MECH-05"]
   - id: "MATH-04"
-    description: "Per-block FLOPs 24ND^2 + 4N^2D, crossover N = 6D, encoder total L(F_lin + F_attn), and block parameters 12 D^2 L checked against ViT Table 1."
-    evidence_ids: ["CLM-002", "CLM-026"]
+    description: "Per-block FLOPs 24ND^2 + 4N^2D, crossover N = 6D, encoder total L(F_lin + F_attn), and block parameters 12 D^2 L checked against ViT Table 1 and the CLIP ViT-L/14@336 config."
+    evidence_ids: ["CLM-002", "CLM-026", "CLM-031"]
     derived_from: ["MECH-04"]
   - id: "MATH-05"
     description: "Parity statistics delta_max, differing fraction rho and embedding cosine c."
@@ -153,8 +153,8 @@ implementation_mechanisms:
     evidence_ids: ["CLM-005", "CLM-006"]
     derived_from: ["MECH-01", "MECH-04"]
   - id: "IMPL-02"
-    description: "transformers loaders and processors: load_image EXIF then RGB, CLIP crop and SigLIP squash defaults, torchvision backend antialias and zero-pad crop, ViT/CLIP bicubic interpolate_pos_encoding with size check."
-    evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-010"]
+    description: "transformers loaders and processors: load_image EXIF then RGB, CLIP crop and SigLIP squash defaults, torchvision backend antialias and zero-pad crop (close to Pillow, not guaranteed bit-equal), ViT/CLIP bicubic interpolate_pos_encoding with an early return when the grid already matches; ViT checks size only when interpolation is off, after patchify and CLS, CLIP before the conv."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-010", "CLM-032"]
     derived_from: ["MECH-01", "MECH-02", "MECH-05"]
   - id: "IMPL-03"
     description: "timm resample_abs_pos_embed (bicubic + antialias), strict PatchEmbed and resample_patch_embed; big_vision resample_posemb (linear zoom, square only) and VALID patch conv."
@@ -180,7 +180,7 @@ failure_modes:
     derived_from: ["MATH-03", "IMPL-03"]
   - id: "FAIL-04"
     description: "Latency predicted from tokens or FLOPs across encoder architectures or without fixed kernel and dtype."
-    evidence_ids: ["CLM-018", "CLM-030", "CLM-031"]
+    evidence_ids: ["CLM-018", "CLM-030"]
     derived_from: ["MATH-04"]
   - id: "FAIL-05"
     description: "Parity declared from answers or shapes, or tested in a different dtype from serving, hiding rounding and representation drift."
@@ -205,12 +205,8 @@ research_connections:
 
 todo_verify:
   - id: "M01-TODO-01"
-    description: "Read the CLIP ViT-L/14@336 checkpoint config and specific checkpoint parameter counts, and confirm venues marked arXiv-only (including 2104.11222)."
-    evidence_ids: ["CLM-031"]
-    derived_from: []
-  - id: "M01-TODO-02"
-    description: "Execute Pillow versus torchvision antialiased bicubic resize at the pinned versions and record whether tensors are identical (LAB A)."
-    evidence_ids: ["CLM-032"]
+    description: "Confirm the publication venues of DINOv3 (arXiv 2508.10104) and SigLIP 2 (arXiv 2502.14786); both are cited as arXiv."
+    evidence_ids: ["CLM-033"]
     derived_from: []
 
 candidate_capabilities:

@@ -33,7 +33,8 @@ Scope boundaries:
 **Research cutoff:** 2026-12-22.
 - ViT (arXiv 2010.11929) §3.1, §3.2, Table 1 and App. D.4 Table 8 were read in the PDF; CLIP (2103.00020) §2.4–2.5 likewise. Other papers were read at the sections named in the registry.
 - Source files were read at pinned commits of openai/CLIP, huggingface/transformers (`0012fdd5…`, newer than the previous module's `e5bbd1d6…` pin), pytorch-image-models, big_vision, LLaVA and Pillow on 2026-12-22. Nothing was executed except the arithmetic in §06.
-- Open verification items: the exact config of the CLIP ViT-L/14@336 checkpoint, specific checkpoint parameter counts, some publication venues, and whether Pillow and torchvision antialiased bicubic give numerically equal outputs (TODO_VERIFY, CLM-031, CLM-032). LAB A measures the last one.
+- A verification pass on 2026-12-23 read the `openai/clip-vit-large-patch14-336` config and safetensors headers at pinned revisions, the venues of rows first listed as arXiv-only (CLM-031), and torchvision's own Pillow-comparison test (CLM-032).
+- Open verification item: the publication venues of DINOv3 and SigLIP 2, listed as arXiv (TODO_VERIFY, CLM-033). Nothing in the module depends on them.
 
 **Module Orientation**
 
@@ -230,7 +231,7 @@ Step by step:
 - Center crop on screenshots, receipts or panoramas: content at the ends disappears with no error.
 - Pad colour mismatch: padding with 0 instead of the processor mean adds a dark border the model never saw in LLaVA-style training.
 - A resize without antialiasing at large downsampling factors: moiré and broken strokes (CLM-014).
-- Two services using different resize libraries with "the same" bicubic setting; whether Pillow and torchvision antialiased bicubic agree numerically is not established here (TODO_VERIFY, CLM-032).
+- Two services using different resize libraries with "the same" bicubic setting. Pillow and torchvision antialiased bicubic are close but not guaranteed identical: torchvision's own test compares them only within a tolerance (mean absolute difference below 0.5 on the 0–255 scale and, for bicubic, a maximum difference of at most 15), with the comment "we can not exactly match PIL implementation" (**O**, CLM-032). Those are test bounds, not measured differences; compare with a declared tolerance and measure (LAB A).
 
 **Worked Example (1080 × 2340 phone screenshot, $S = 336$, $P = 14$):**
 - Crop: scale $336/1080 = 0.311$; the long side becomes $2340 \cdot 0.311 = 728$ px; the crop keeps $336/728 = 46.2\%$ of the height. The top and bottom 27% each are gone.
@@ -311,7 +312,7 @@ How the three reference implementations treat an input that does not divide by $
 | implementation | patch conv | non-divisible or wrong-size input |
 |---|---|---|
 | openai/CLIP `VisionTransformer` | stride-$P$ conv, `bias=False`, then `ln_pre` | position table sized for `input_resolution`; a different grid does not match it (**O**, CLM-006) |
-| `transformers` ViT / CLIP | stride-$P$ conv, bias on (ViT) / off (CLIP) | raises unless `interpolate_pos_encoding=True` (**O**, CLM-008) |
+| `transformers` ViT / CLIP | stride-$P$ conv, bias on (ViT) / off (CLIP) | raises unless `interpolate_pos_encoding=True`; with it on, the conv drops remainder pixels (**O**, CLM-008) |
 | `timm` `PatchEmbed` | stride-$P$ conv | asserts when `strict_img_size=True`; `dynamic_img_pad=False` by default (**O**, CLM-011) |
 | big_vision `_Model` | stride-$P$ conv, `padding="VALID"` | remainder rows and columns dropped silently (**O**, CLM-012) |
 
@@ -319,7 +320,8 @@ How the three reference implementations treat an input that does not divide by $
 - ViT-B/16 at 224 px: $224/16 = 14$ per side, $N = 196$, 197 with CLS.
 - $P = 32$ at 224 px: $N = 49$. $P = 14$ at 336 px: $N = 576$. $P = 16$ at 384 px: also $N = 576$. $P = 16$ at 1024 px: $N = 4096$.
 - Patch-embed parameters: ViT-B/16 with bias $16 \cdot 16 \cdot 3 \cdot 768 + 768 = 590{,}592$; a CLIP-style L/14 without bias at $D = 1024$: $14 \cdot 14 \cdot 3 \cdot 1024 = 602{,}112$.
-- Position table: ViT-B/16 at 224 has $197 \cdot 768 = 151{,}296$ entries; an L/14 at 336 with $D = 1024$ has $577 \cdot 1024 = 590{,}848$ (**D**, CLM-025). Whether the released CLIP ViT-L/14@336 checkpoint has exactly these sizes was not read from its config (TODO_VERIFY, CLM-031).
+- Position table: ViT-B/16 at 224 has $197 \cdot 768 = 151{,}296$ entries; an L/14 at 336 with $D = 1024$ has $577 \cdot 1024 = 590{,}848$ (**D**, CLM-025). The released `openai/clip-vit-large-patch14-336` checkpoint has exactly these shapes: position table $[577, 1024]$ and patch conv $[1024, 3, 14, 14]$ without bias (**O**, CLM-031).
+- Parameter check against the same checkpoint: its vision tower holds 303,507,456 parameters, excluding the visual projection (786,432 = $1024 \cdot 768$) and the integer `position_ids` buffer; `clip-vit-large-patch14` at 224 px holds 303,179,776. The difference is $(577 - 257) \cdot 1024 = 327{,}680$, exactly the extra position rows, since the patch-embedding and block weights do not depend on resolution (**O**, CLM-031).
 - Same pixels, different $P$: at 224 px, $P = 14$ gives 256 tokens, $P = 16$ gives 196, a $1.31$x difference in tokens and in linear FLOPs.
 
 **Knowledge Check:** Why does the patch-embedding parameter count not change with resolution while the position table does? What happens to an input of $225 \times 225$ in `transformers` ViT, `timm` and big_vision?
@@ -416,28 +418,35 @@ Step by step:
 - A learned position table is trained only at its grid points. Resizing it creates vectors the network never saw; how far they are from "right" depends on the kernel and the scale factor.
 - Library choice changes the result: three reference libraries use three kernels (bicubic, bicubic+antialias, linear) for the "same" operation, so two services that both "interpolate positions" can disagree.
 - When downsampling a grid (serving below the training resolution), antialiasing matters as it does for pixels in Lesson 1.2.
-- Defaults protect you differently: `transformers` raises and `timm` asserts on a size mismatch; big_vision's VALID conv silently drops remainder pixels instead (CLM-012).
+- Defaults protect you differently: `transformers` raises (with interpolation off) and `timm` asserts on a size mismatch; big_vision's VALID conv silently drops remainder pixels instead (CLM-008, CLM-011, CLM-012).
 
 | library @ pinned commit | resize call | kernel | antialias | prefix rows | grid shape | on size mismatch |
 |---|---|---|---|---|---|---|
-| `transformers` ViT/CLIP | `interpolate_pos_encoding` | bicubic, `align_corners=False` | not passed (PyTorch default off) | CLS kept unchanged | square from the table | raises unless enabled |
+| `transformers` ViT/CLIP | `interpolate_pos_encoding` | bicubic, `align_corners=False` | not passed (PyTorch default off) | CLS kept unchanged | square source grid; target `(H//P, W//P)` may be non-square | raises unless enabled |
 | `timm` | `resample_abs_pos_embed` | bicubic | `True` | `num_prefix_tokens=1` default | old $(h, w)$, non-square allowed | `strict_img_size` asserts |
 | big_vision | `resample_posemb` | `scipy.ndimage.zoom`, `order=1` | n/a | posemb added before CLS | square only | VALID conv drops remainder |
 
 Code trace (static reading; the order of operations, not verbatim source), `transformers` ViT at the pinned commit (**O**, CLM-008):
 
 ```text
-ViTEmbeddings.forward(pixel_values, interpolate_pos_encoding=False)
-  -> size check against config.image_size   # raises "Input image size ... doesn't match model" (L154)
-  -> ViTPatchEmbeddings.projection          # Conv2d(kernel=stride=patch_size), bias on (L60)
-  -> patch grid flattened to a sequence     # (B, N, D)
-  -> CLS token prepended                    # (B, N+1, D)
-  -> + interpolate_pos_encoding(...) if enabled (L89):
-       CLS row kept unchanged | patch rows reshaped to a 2-D grid of D-vectors
-       -> resized to (H/P, W/P) with mode="bicubic", align_corners=False
-       -> flattened, CLS row re-prepended
-     else + the learned position table as trained
+ViTEmbeddings.forward(pixel_values, bool_masked_pos=None, interpolate_pos_encoding=False)
+  -> ViTPatchEmbeddings.forward: channel-count check (L64), then
+     projection Conv2d(kernel=stride=patch_size), bias on (L60), flatten + transpose (L69, called at L136)  # (B, N, D)
+  -> mask tokens substituted if bool_masked_pos is given (L138-143)
+  -> CLS token prepended (L146-147)                                                # (B, N+1, D)
+  -> if interpolate_pos_encoding (L149-150): + interpolate_pos_encoding(embeddings, height, width) (L89)
+       if N == table patch rows and height == width (outside jit tracing): table returned unchanged (L103-104)
+       else: CLS row kept | patch rows reshaped to a square grid of D-vectors (L114-116)
+             -> resized to (height//P, width//P), mode="bicubic", align_corners=False (L111-123)
+             -> flattened, CLS row re-prepended (L125-127)
+     else (L151-157): size check against config.image_size
+             # raises "Input image size ... doesn't match model" (L152-156)
+       + the learned position table as trained (L157)
+  -> dropout (L159)
 ```
+- The size check is not the first step: it runs only when interpolation is off, after the patch conv and the CLS concatenation. A wrong-size input still raises before any transformer block runs (**O**, CLM-008).
+- The early return matters for odd sizes. With interpolation on, a 225 px input at $P = 16$ gives $\lfloor 225/16 \rfloor^2 = 196$ patches, equal to a 224-trained table, and $H = W$, so the trained table is used unchanged and the conv drops the remainder pixel silently (**O**, CLM-008).
+- `CLIPVisionEmbeddings` orders it differently: its size check runs before the patch conv (`modeling_clip.py` L204-207) (**O**, CLM-008).
 - SigLIP 2's fixed-resolution variants resize the position embedding to the new grid and then keep training, rather than serving an interpolated table cold (**O**, CLM-019). Continued training after the resize is the reliable fix; inference-only interpolation is an approximation to test.
 - Relative or rotary schemes (2D RoPE in DINOv3 with coordinates in $[-1,1]$; Perception Encoder reports "+0.3%" ImageNet val and "+0.9%" robustness from adding 2D RoPE, author-reported) change this problem; their mechanics belong to Vision-Language Module 02 (**O**, CLM-020).
 
@@ -460,7 +469,7 @@ Step by step:
 
 **Break cases:**
 - Serving a 224-trained ViT-B/16 at 384 without enabling interpolation in `transformers`: a raised error (good). With interpolation on: no error, and a 14×14 table is stretched to 24×24.
-- Serving at 225 px: `transformers` raises, `timm` asserts, big_vision drops one pixel row and column.
+- Serving at 225 px: `transformers` raises with interpolation off; with it on, it uses the unchanged table and drops one pixel row and column, as big_vision does; `timm` asserts.
 - Two services with different kernels give different embeddings for the same tensor; compare embeddings, not answers (Lesson 1.7).
 
 **Worked Example:**
@@ -474,7 +483,7 @@ Step by step:
 
 **Feedback Contract:**
 - *Expected Evidence*:
-  - (a) 14 → 28, $784 + 1 = 785$ rows; 225 px gives $\lfloor 225/16 \rfloor = 14$ with 1 remainder pixel, which `transformers` rejects unless interpolation is enabled.
+  - (a) 14 → 28, $784 + 1 = 785$ rows; 225 px gives $\lfloor 225/16 \rfloor = 14$ with 1 remainder pixel and 197 rows; `transformers` rejects it with interpolation off, and with interpolation on returns the trained table unchanged (L103-104) while the conv drops the remainder.
   - (b) A four-column table matching CLM-008, CLM-011 and CLM-012 with file and line.
 - *Common Failure*: writing "positions are interpolated" without the kernel.
 - *Diagnostic Hint*: diff the resized position tables from two libraries directly before comparing model outputs.
@@ -536,7 +545,7 @@ Step by step:
 
 - From 336 to 1344 px tokens grow 16x and encoder FLOPs grow $36.6$x (**D**, CLM-026).
 - ViT-B/16 at 224 ($N = 196$, $D = 768$, $L = 12$): $2.77$ G linear and $0.12$ G attention per block, $34.7$ G total.
-- Assumption: these use ViT-L from Table 1; that the CLIP ViT-L/14@336 checkpoint has the same $D$, $L$ and heads was not read from its config (TODO_VERIFY, CLM-031).
+- These use ViT-L from Table 1. The `openai/clip-vit-large-patch14-336` vision config has the same geometry: $D = 1024$, 24 layers, 16 heads, MLP 4096, image 336, patch 14, `quick_gelu` (**O**, CLM-031), so the 336 px row applies to that checkpoint.
 - Prediction for LAB D: measured encoder time grows more slowly than predicted FLOPs at small $N$ (overheads dominate) and tracks them more closely at large $N$ for a fixed architecture, kernel and dtype (**H**, CLM-030).
 
 **Knowledge Check:** For ViT-B ($D = 768$), at what $N$ do attention and linear FLOPs tie, and what square resolution at $P = 16$ is that? Why can two encoders with the same 576 tokens differ by more than 3x in latency?
@@ -632,11 +641,11 @@ Step by step:
 
 **REFERENCE / BASELINE**
 - [An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale](https://arxiv.org/abs/2010.11929) — Dosovitskiy et al., ICLR 2021. Reading pointers: §3.1 Eq. 1–4 (patch embedding, class token, learned 1D positions, pre-LN blocks); §3.2 (higher-resolution fine-tuning with 2-D position interpolation); Table 1 (B/L/H); App. D.4 Table 8 (position-embedding ablation) (**O**, CLM-001, CLM-002, CLM-003).
-- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al. (2021, arXiv). Reading pointers: §2.4 (random square crop is the only augmentation), §2.5 (ViT-L/14 trained one extra epoch at 336 px) (**O**, CLM-004).
+- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al., ICML 2021. Reading pointers: §2.4 (random square crop is the only augmentation), §2.5 (ViT-L/14 trained one extra epoch at 336 px) (**O**, CLM-004).
 - [Improved Baselines with Visual Instruction Tuning](https://arxiv.org/abs/2310.03744) — Liu et al., CVPR 2024. The 336 px CLIP encoder; pad-to-square is read from the pinned code (**O**, CLM-013).
-- [On Aliased Resizing and Surprising Subtleties in GAN Evaluation](https://arxiv.org/abs/2104.11222) — Parmar et al. (2021); venue not confirmed (TODO_VERIFY, CLM-031). Reading pointers: §1 Fig. 1, §3.2 (**O**, CLM-014).
+- [On Aliased Resizing and Surprising Subtleties in GAN Evaluation](https://arxiv.org/abs/2104.11222) — Parmar et al., CVPR 2022 (venue, CLM-031). Reading pointers: §1 Fig. 1, §3.2 (**O**, CLM-014).
 - [FlexiViT: One Model for All Patch Sizes](https://arxiv.org/abs/2212.08013) — Beyer et al., CVPR 2023. Eq. 4 PI-resize, Fig. 4 (**O**, CLM-015).
-- [Scaling Vision Transformers](https://arxiv.org/abs/2106.04560) — Zhai et al., CVPR 2022, and [Scaling Vision Transformers to 22 Billion Parameters](https://arxiv.org/abs/2302.05442) — Dehghani et al. (2023, arXiv): MAP head and modern block changes (**O**, CLM-016).
+- [Scaling Vision Transformers](https://arxiv.org/abs/2106.04560) — Zhai et al., CVPR 2022, and [Scaling Vision Transformers to 22 Billion Parameters](https://arxiv.org/abs/2302.05442) — Dehghani et al., ICML 2023: MAP head and modern block changes (**O**, CLM-016).
 - [Vision Transformers Need Registers](https://arxiv.org/abs/2309.16588) — Darcet et al., ICLR 2024 (**O**, CLM-017).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-005, CLM-007, CLM-008, CLM-019 and CLM-023; not a survey of industry adoption): reproduce the encoder's published preprocessing exactly from its pinned processor (EXIF applied, alpha composited, RGB, its own geometry rule and constants), serve at the encoder's training resolution, refuse or explicitly enable position interpolation with a named kernel, read the prefix-token count and pooling type from the model, and gate releases on a stage-wise tensor and embedding parity test in the serving dtype. When a different resolution is needed for a fixed-resolution encoder, prefer a checkpoint trained at that resolution (as SigLIP 2's fixed-resolution variants were, CLM-019) over cold interpolation; dynamic-resolution alternatives belong to Vision-Language Module 02.
@@ -648,11 +657,11 @@ Step by step:
 - FLOP predictions hold within an architecture; across architectures measure (CLM-018).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured baseline):
-- [SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features](https://arxiv.org/abs/2502.14786) — Tschannen et al. (2025): fixed-resolution variants made by resizing position embeddings and PI-resizing patch 16 → 14, then continuing training; NaFlex belongs to Module 02 (**O**, CLM-019).
+- [SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features](https://arxiv.org/abs/2502.14786) — Tschannen et al. (2025, arXiv; venue TODO_VERIFY, CLM-033): fixed-resolution variants made by resizing position embeddings and PI-resizing patch 16 → 14, then continuing training; NaFlex belongs to Module 02 (**O**, CLM-019).
 - [FastVLM: Efficient Vision Encoding for Vision Language Models](https://arxiv.org/abs/2412.13303) — Vasu et al., CVPR 2025: equal token counts, 3.7x latency difference across encoder architectures (**O**, CLM-018).
-- [Perception Encoder: The best visual embeddings are not at the output of the network](https://arxiv.org/abs/2504.13181) — Bolya et al. (2025) and [DINOv3](https://arxiv.org/abs/2508.10104) — Siméoni et al. (2025): 2D RoPE, registers and patch-16 grids in current encoders; layer selection and RoPE mechanics belong to Module 02 (**O**, CLM-020).
+- [Perception Encoder: The best visual embeddings are not at the output of the network](https://arxiv.org/abs/2504.13181) — Bolya et al., NeurIPS 2025: 2D RoPE and attention pooling, each reported separately; and [DINOv3](https://arxiv.org/abs/2508.10104) — Siméoni et al. (2025, arXiv; venue TODO_VERIFY, CLM-033): 2D RoPE, patch 16 and 4 registers. Layer selection and RoPE mechanics belong to Module 02 (**O**, CLM-020).
 - [QLIP: A Dynamic Quadtree Vision Prior Enhances MLLM Performance Without Retraining](https://arxiv.org/abs/2505.23004) — Chickering et al., ICLR 2026: interpolation bias of fixed position embeddings (**O**, CLM-021).
-- [Res-Bench: Benchmarking the Robustness of Multimodal Large Language Models to Dynamic Resolution Input](https://arxiv.org/abs/2510.16926) — Li et al. (2025) and [Same Answer, Different Representations: Hidden instability in VLMs](https://arxiv.org/abs/2602.06652) — Wani et al. (2026): measure stability and representations, not only answers (**O**, CLM-022).
+- [Res-Bench: Benchmarking the Robustness of Multimodal Large Language Models to Dynamic Resolution Input](https://arxiv.org/abs/2510.16926) — Li et al., AAAI 2026, and [Same Answer, Different Representations: Hidden instability in VLMs](https://arxiv.org/abs/2602.06652) — Wani et al., EMNLP 2026: measure stability and representations, not only answers (**O**, CLM-022).
 - Pointers only, owned by Module 02: NaViT (arXiv 2307.06304), RoPE-ViT (arXiv 2403.13298), NativeRes-LLaVA (arXiv 2506.12776). VariViT (arXiv 2602.14615) handles variable image sizes with fixed patches but evaluates on 3D brain MRI only; not used here.
 
 **LEGACY / INSUFFICIENT:**
@@ -670,7 +679,7 @@ Step by step:
 | openai/CLIP @ `d05afc436d78f1c48dc0dbf8e5980a9d471f35f6` | `clip/clip.py` | `_transform` (L79) | Resize BICUBIC → CenterCrop → RGB → ToTensor → Normalize with CLIP constants (**O**, CLM-005) |
 | openai/CLIP @ same | `clip/model.py` | `VisionTransformer`, `QuickGELU` | conv `bias=False`; position table $(S/P)^2 + 1$; `ln_pre` (L229) (**O**, CLM-006) |
 | huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/utils/constants.py`; `models/clip/image_processing_clip.py`; `models/siglip/image_processing_siglip.py` | `OPENAI_CLIP_*`, `IMAGENET_*`; `CLIPImageProcessor`; `SiglipImageProcessor` | crop vs squash defaults and constants (**O**, CLM-007) |
-| huggingface/transformers @ same | `models/vit/modeling_vit.py`; `models/clip/modeling_clip.py` | `ViTEmbeddings.interpolate_pos_encoding` (L89), forward check (L154); CLIP patch conv (L153) | bicubic, `align_corners=False`, CLS untouched; raise on mismatch (**O**, CLM-008) |
+| huggingface/transformers @ same | `models/vit/modeling_vit.py`; `models/clip/modeling_clip.py` | `ViTEmbeddings.interpolate_pos_encoding` (L89), forward size check in the `else` branch after patchify and CLS (L152-156); CLIP patch conv (L153), CLIP check before the conv (L204-207) | bicubic, `align_corners=False`, CLS untouched, early return when the grid already matches (L103-104); raise on mismatch (**O**, CLM-008) |
 | huggingface/transformers @ same | `image_utils.py`; `image_processing_backends.py` | `load_image` (L514), `load_image_as_tensor` (L547); `TorchvisionBackend.resize`, `center_crop` (L388-394) | EXIF then RGB; `antialias=True`; zero pad when crop > image (**O**, CLM-009, CLM-010) |
 | huggingface/pytorch-image-models @ `3832dfe21084ead36484f368c172be48c8987038` | `timm/layers/pos_embed.py`; `timm/layers/patch_embed.py` | `resample_abs_pos_embed` (L20); `PatchEmbed`; `resample_patch_embed` (L314) | bicubic + antialias; strict size assert; PI-resize family (**O**, CLM-011) |
 | google-research/big_vision @ `7f662cea36eedf97ec34719202edfe3f1953de5b` | `big_vision/models/vit.py` | `resample_posemb` (L306); `_Model.__call__` | linear zoom, square only; VALID patch conv; `learn` / `sincos2d` (**O**, CLM-012) |
@@ -688,7 +697,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB A — Reproduce and Break the Pixel Contract
 
 - **Objective:** build a Pillow + NumPy preprocessing pipeline that matches `CLIPImageProcessor` and `SiglipImageProcessor` tensors within a pre-declared tolerance, then break it one pixel-contract field at a time.
-- **Pre-Registered Hypothesis:** value faults (double normalization, missing `/255`, wrong constants, BGR) shift channel statistics and lower embedding cosine on every image; orientation and `tRNS` faults leave channel statistics nearly unchanged but appear in metadata and spatial diffs. Measure whether Pillow and torchvision antialiased bicubic agree numerically at the pinned versions (TODO_VERIFY, CLM-032).
+- **Pre-Registered Hypothesis:** value faults (double normalization, missing `/255`, wrong constants, BGR) shift channel statistics and lower embedding cosine on every image; orientation and `tRNS` faults leave channel statistics nearly unchanged but appear in metadata and spatial diffs. Pillow and torchvision antialiased bicubic differ by a small, nonzero amount at the pinned versions; record $\delta_{\max}$ and mean absolute difference and compare them with torchvision's own test bounds (mean below 0.5, max at most 15 on 0–255) (**H**; bounds from CLM-032). Falsified for the resize step if the two tensors are bit-identical on every image.
 - **Independent Variables:** EXIF handling, alpha compositing colour, channel order, constants, normalization count, resize backend.
 - **Dependent Variables:** $\delta_{\max}$, $\rho$, per-channel mean and standard deviation, pooled and per-patch cosine against the golden embedding.
 - **Break & Falsify:** CLIP constants on SigLIP; normalize twice; skip `/255`; drop EXIF on the URL path only; treat `tRNS` PNGs as opaque.
@@ -779,6 +788,8 @@ assert (336 // 14) ** 2 == 576 and (384 // 16) ** 2 == 576 and (1024 // 16) ** 2
 assert 224 * 224 == 50_176
 assert 16 * 16 * 3 * 768 + 768 == 590_592 and 14 * 14 * 3 * 1024 == 602_112
 assert 197 * 768 == 151_296 and 577 * 1024 == 590_848
+assert (224 // 14) ** 2 + 1 == 257 and 303_507_456 - 303_179_776 == (577 - 257) * 1024 == 327_680
+assert 1024 * 768 == 786_432
 assert 230 // 16 == 14 and 230 - 16 * 14 == 6
 assert round((230 * 230 - 224 * 224) / (230 * 230), 3) == 0.051
 assert (224 // 14) ** 2 == 256 and round(256 / 196, 2) == 1.31
