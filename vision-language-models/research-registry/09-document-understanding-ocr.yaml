@@ -1,0 +1,485 @@
+module: "09-document-understanding-ocr"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the document-understanding module, split from vision-language-models/05-grounding-documents-ocr (old Lessons VL5.3, VL5.4, LAB B). Papers were read from PDF text (page numbers are PDF pages) and source files statically at pinned commits, both on 2026-12-22, per dossier .work/vlm/dossiers/09.md. The old ANLS TODO_VERIFY is resolved from ST-VQA p.5. Worked numbers are checked by the README python block. GitHub issue reports are cited in README prose as anecdotes only and back no VERIFIED_FACT."
+out_of_scope_candidates:
+  - "Patch size, tiling/AnyRes mechanics, NaViT packing, pixel-shuffle merging: Vision-Language Module 02."
+  - "ColPali and late-interaction document retrieval: Vision-Language Module 04."
+  - "Coordinates as tokens, inverse transform, IoU: Vision-Language Module 08."
+  - "CHAIR/POPE hallucination measurement: Vision-Language Module 10."
+  - "MMMU/MMBench scoring, circular eval, confidence intervals, contamination: Vision-Language Module 11."
+  - "Visual-token prefill cost, encoder caching, inference-time token reduction in general: Vision-Language Module 12."
+  - "Checked by id/abstract only, no claim made: 2611.04874 (OCR survey), 2603.04205 (Real5-OmniDocBench), 2612.04209 (PaddleOCR-VL-1.8), 2607.11562 (MonkeyOCRv2)."
+claims:
+  - id: CLM-001
+    claim: "ST-VQA defines ANLS as the mean over questions of the maximum over accepted answers of a similarity equal to 1 - NL when the normalized Levenshtein distance NL is below a threshold and 0 otherwise, and states 'We define a threshold τ = 0.5'. The cases are written NL < τ and NL > τ, leaving NL = τ unspecified."
+    provenance: VERIFIED_FACT
+    domain: document_qa_metrics
+    concepts: [anls, normalized_levenshtein, scoring_contract]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Scene Text Visual Question Answering", authors: "Ali Furkan Biten et al.", year: "2019", url: "https://arxiv.org/abs/1905.13648", section: "p.5, ANLS definition (ICCV 2019 per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["The DocVQA paper's extracted text was not found to restate τ = 0.5; the formula is cited from ST-VQA."]
+    applicability: "Any ANLS-scored document or scene-text QA benchmark."
+    curriculum_usage: { lessons: ["9.5"], labs: ["LAB-D"], assessments: ["Mastery-09"] }
+  - id: CLM-002
+    claim: "At EvolvingLMMs-Lab/lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, lmms_eval/api/metrics.py::anls computes Levenshtein distance on lowercased, whitespace-collapsed strings, normalizes by length = max(len(answer.upper()), len(pred.upper())), sets question_result = 1 - min(values), and zeroes it only if question_result < thresh_hold (0.5), so NL = 0.5 keeps 0.5; tasks/docvqa/utils.py::docvqa_test_process_results only builds a submission file for the test split because labels are not local."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [anls, scoring_contract, test_server_split]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval anls and DocVQA test processing"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/api/metrics.py; lmms_eval/tasks/docvqa/utils.py"
+        symbol: "anls (L299); docvqa_test_process_results (L19)"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/api/metrics.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only.", "The old module pinned f95f681; behaviour was re-read at the new commit."]
+    applicability: "Reproducing or auditing DocVQA/InfoVQA ANLS numbers produced with lmms-eval."
+    curriculum_usage: { lessons: ["9.5"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-003
+    claim: "DocVQA has 50,000 questions on 12,767 document images split 80-10-10 (train 39,463 questions / 10,194 images, val 5,349 / 1,286, test 5,188 / 1,287), uses ANLS as its primary metric, reports human performance of ANLS 0.981 (accuracy 94.36) on test, and reports an OCR-substring upper bound of 85.64 (val) / 87.00 (test) for its OCR engine."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [docvqa, anls, ocr_substring_upper_bound]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "DocVQA: A Dataset for VQA on Document Images", authors: "Minesh Mathew et al.", year: "2020", url: "https://arxiv.org/abs/2007.00398", section: "§3.2 (p.3) splits; §5.1 metric; baseline results table (WACV 2021 per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["The upper bound is tied to the paper's OCR engine and is an accuracy-style figure, not ANLS."]
+    applicability: "Interpreting DocVQA numbers and pipeline ceilings."
+    curriculum_usage: { lessons: ["9.3", "9.5", "9.6"], labs: ["LAB-C", "LAB-D"], assessments: ["Mastery-09"] }
+  - id: CLM-004
+    claim: "ChartQA has 20,882 charts with 9,608 human-written (ChartQA-H) and 23,111 machine-generated (ChartQA-M) questions; the H test split has 625 charts / 1,250 questions and the M test split 987 / 1,250; a numeric answer is scored correct 'if it is within 5% of the gold', non-numeric answers need exact match. CharXiv has 2,323 real arXiv charts; its authors report GPT-4o at 47.1% versus humans at 80.5% on reasoning questions (author-reported, 2024 models)."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [chartqa, relaxed_accuracy, charxiv, chart_understanding]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE (CharXiv numbers dated)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "ChartQA: A Benchmark for Question Answering about Charts with Visual and Logical Reasoning", authors: "Ahmed Masry et al.", year: "2022", url: "https://arxiv.org/abs/2203.10244", section: "Table 2; p.7 relaxed accuracy (Findings of ACL 2022 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "CharXiv: Charting Gaps in Realistic Chart Understanding in Multimodal LLMs", authors: "Zirui Wang et al.", year: "2024", url: "https://arxiv.org/abs/2406.18521", section: "Abstract; §4", accessed_at: "2026-12-22" }
+    limitations: ["CharXiv model scores are for 2024 models and are dated."]
+    applicability: "Chart QA evaluation design."
+    curriculum_usage: { lessons: ["9.4", "9.5", "9.6"], labs: ["LAB-D"], assessments: ["Mastery-09"] }
+  - id: CLM-005
+    claim: "At lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, tasks/chartqa/utils.py::relaxed_correctness uses max_relative_change = 0.05, takes the numeric branch only 'if prediction_float is not None and target_float:' and otherwise compares prediction.lower() == target.lower(); _to_float divides strings ending in '%' by 100."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [relaxed_accuracy, scoring_contract]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval ChartQA relaxed_correctness"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/chartqa/utils.py"
+        symbol: "relaxed_correctness (L25); _to_float"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/chartqa/utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Auditing ChartQA relaxed-accuracy numbers."
+    curriculum_usage: { lessons: ["9.5"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-006
+    claim: "OCRBench has 1,000 QA pairs in five components (text recognition 300, scene-text VQA 200, document VQA 200, key information extraction 200, handwritten math expression recognition 100). At lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, tasks/ocrbench/utils.py::ocrbench_process_results scores 1 'if answer in predict' (substring containment) after fullwidth folding and lowercasing for non-HME answers (HME100k strips all spaces), logs 'Total 300/200/200/200/100', and ocrbench_aggregate_accuracy returns Final_score / 1000."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [ocrbench, containment_scoring, scoring_contract]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "OCRBench: On the Hidden Mystery of OCR in Large Multimodal Models", authors: "Yuliang Liu et al.", year: "2023", url: "https://arxiv.org/abs/2305.07895", section: "p.5", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval OCRBench scoring"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/ocrbench/utils.py"
+        symbol: "ocrbench_process_results (L47); ocrbench_aggregate_accuracy"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/ocrbench/utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Interpreting and auditing OCRBench scores."
+    curriculum_usage: { lessons: ["9.5", "9.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-007
+    claim: "OCRBench v2 covers 31 scenarios and 23 tasks with 10,000 QA pairs plus 1,500 private images; its authors report most LMMs scoring below 50/100 (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [ocrbench, benchmark_version]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT / FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "OCRBench v2: An Improved Benchmark for Evaluating Large Multimodal Models on Visual Text Localization and Reasoning", authors: "Ling Fu et al.", year: "2024", url: "https://arxiv.org/abs/2501.00321", section: "Abstract; Table 1", accessed_at: "2026-12-22" }]
+    limitations: ["Model scores depend on the evaluated model set and date."]
+    applicability: "Choosing a harder OCR probe than OCRBench v1."
+    curriculum_usage: { lessons: ["9.6"], labs: ["LAB-D"], assessments: ["Mastery-09"] }
+  - id: CLM-008
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, the Qwen2-VL image processor defaults to size = {'shortest_edge': 56 * 56, 'longest_edge': 28 * 28 * 1280}; smart_resize rounds sides to multiples of factor 28 and rescales into the pixel bounds, raises when the aspect ratio exceeds 200, and passing min_pixels/max_pixels is deprecated and 'will be removed in v5.23'."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [processor_pixel_cap, smart_resize, visual_token_budget]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL image processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        symbol: "smart_resize (L63); aspect check (L75); default size (L96); min/max_pixels deprecation (L130)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Class defaults; a checkpoint's preprocessor config may override them."]
+    applicability: "Predicting the pixels a Qwen2-VL-class model receives through transformers."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-009
+    claim: "At QwenLM/Qwen3-VL commit 96588727e44c78b25ba03ea03b8e12f7e64fd0da, qwen-vl-utils/src/qwen_vl_utils/vision_process.py sets IMAGE_MAX_TOKEN_NUM = 16384 and max_pixels = IMAGE_MAX_TOKEN_NUM * factor ** 2, and fetch_image uses patch_factor = int(image_patch_size * SPATIAL_MERGE_SIZE) with smart_resize."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [processor_pixel_cap, smart_resize, visual_token_budget]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "qwen-vl-utils vision_process"
+        repository: "https://github.com/QwenLM/Qwen3-VL"
+        commit: "96588727e44c78b25ba03ea03b8e12f7e64fd0da"
+        verification_date: "2026-12-22"
+        file: "qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        symbol: "IMAGE_MAX_TOKEN_NUM (L27); max_pixels (L64); smart_resize; fetch_image"
+        url: "https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only; the factor depends on image_patch_size of the model family."]
+    applicability: "Comparing package-level pixel budgets for the same checkpoint."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-010
+    claim: "Donut's authors show the score growing with input resolution (§3.4, Fig. 7(c)), report that at constrained resolution the model misses tiny text, and argue that OCR errors bound OCR-based baselines (p.11); Pix2Struct uses variable-resolution, aspect-preserving patch input (§2). At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea the Donut image processor class default is size = {'height': 2560, 'width': 1920}, do_align_long_axis = False, and thumbnail only downsizes (takes min of input and output)."
+    provenance: VERIFIED_FACT
+    domain: ocr_free_models
+    concepts: [ocr_free_model, ocr_pipeline, render_resolution]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "OCR-free Document Understanding Transformer", authors: "Geewook Kim et al.", year: "2021", url: "https://arxiv.org/abs/2111.15664", section: "§3.4, Fig. 7(c), p.11 (ECCV 2022 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Pix2Struct: Screenshot Parsing as Pretraining for Visual Language Understanding", authors: "Kenton Lee et al.", year: "2022", url: "https://arxiv.org/abs/2210.03347", section: "§2 (ICML per arXiv comment)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Donut image processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/donut/image_processing_donut.py"
+        symbol: "default size (L54); do_align_long_axis (L59); thumbnail (L126)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/donut/image_processing_donut.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Class defaults; checkpoints override sizes."]
+    applicability: "Reasoning about OCR-free resolution sensitivity."
+    curriculum_usage: { lessons: ["9.1", "9.3"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-09"] }
+  - id: CLM-011
+    claim: "Nougat renders pages at 96 DPI and uses an input of (H, W) = (896, 672) (§3.1); its authors observed repetition loops, where the last sentence or paragraph is repeated over and over, on 1.5% of test pages, with frequency increasing for out-of-domain documents (§5.4)."
+    provenance: VERIFIED_FACT
+    domain: ocr_free_models
+    concepts: [render_resolution, repetition_loop, ocr_free_model]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Nougat: Neural Optical Understanding for Academic Documents", authors: "Lukas Blecher et al.", year: "2023", url: "https://arxiv.org/abs/2308.13418", section: "§3.1; §5.4", accessed_at: "2026-12-22" }]
+    limitations: ["Rate is for Nougat on its academic test set."]
+    applicability: "Baseline evidence that generative OCR loops."
+    curriculum_usage: { lessons: ["9.1", "9.3", "9.7"], labs: ["LAB-E"], assessments: ["Mastery-09"] }
+  - id: CLM-012
+    claim: "DeepSeek-OCR lists native modes of 512 px (64 vision tokens), 640 (100), 1024 (256) and 1280 (400), and a Gundam mode of n 640-px tiles plus one 1024-px global view written as n×100+256 tokens; its authors report about 97% OCR precision below a 10× text-to-vision token compression ratio and about 60% at 20× on the Fox benchmark (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [visual_token_budget, optical_compression, tiling_global_view]
+    confidence: high
+    currentness_status: "FRONTIER (superseded by DeepSeek-OCR 2 budget)"
+    evidence: [{ source_type: paper, tier: 1, title: "DeepSeek-OCR: Contexts Optical Compression", authors: "Haoran Wei et al.", year: "2025", url: "https://arxiv.org/abs/2510.18234", section: "Abstract; p.3; encoding-modes table (Fig. 4 region)", accessed_at: "2026-12-22" }]
+    limitations: ["Compression figures are for one encoder-decoder pair on Fox; not a legibility law."]
+    applicability: "Budgeting tokens for DeepSeek-OCR-class models."
+    curriculum_usage: { lessons: ["9.2"], labs: ["LAB-B"], assessments: ["Mastery-09"] }
+  - id: CLM-013
+    claim: "At deepseek-ai/DeepSeek-OCR commit 09eaf526153e7a01ed16c9dea8c96282aaea29c0 (DeepSeek-OCR-master/DeepSeek-OCR-vllm/), config.py sets BASE_SIZE = 1024, IMAGE_SIZE = 640, CROP_MODE = True, MIN_CROPS = 2, MAX_CROPS = 6 ('# max:9'); process/image_process.py count_tiles/dynamic_preprocess choose the grid by closest aspect ratio and do not crop images at most 640×640; tokenize_with_images uses patch_size = 16, downsample_ratio = 4 and emits ([tok] * num_queries_base + [tok]) * num_queries_base, then + [tok], then + ([tok] * (num_queries * num_width_tiles) + [tok]) * (num_queries * num_height_tiles)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [tiling_global_view, bookkeeping_tokens, visual_token_budget]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "DeepSeek-OCR vLLM preprocessing"
+        repository: "https://github.com/deepseek-ai/DeepSeek-OCR"
+        commit: "09eaf526153e7a01ed16c9dea8c96282aaea29c0"
+        verification_date: "2026-12-22"
+        file: "DeepSeek-OCR-master/DeepSeek-OCR-vllm/config.py; DeepSeek-OCR-master/DeepSeek-OCR-vllm/process/image_process.py"
+        symbol: "BASE_SIZE/IMAGE_SIZE/MIN_CROPS/MAX_CROPS; count_tiles (L28); dynamic_preprocess (L45); tokenize_with_images"
+        url: "https://github.com/deepseek-ai/DeepSeek-OCR/tree/09eaf526153e7a01ed16c9dea8c96282aaea29c0/DeepSeek-OCR-master/DeepSeek-OCR-vllm"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; count_tiles was re-implemented, not run from the repo."]
+    applicability: "Counting emitted image tokens for tiled document models."
+    curriculum_usage: { lessons: ["9.2"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-014
+    claim: "DeepSeek-OCR 2 uses a 256-token global view plus 0-6 local crops of 144 tokens (256-1120 tokens, Fig. 4); reports OmniDocBench v1.5 Overall 91.09 with a 1,120-token maximum and lists 'DeepSeek-OCR (9-crops)' at 1,156 tokens (Table 1); evaluates on OmniDocBench v1.5 with 1,355 pages (§5); and reports production repetition rates falling from 6.25% to 4.17% (online user logs, image) and from 3.69% to 2.88% (pretrain data, PDF) relative to DeepSeek-OCR (Table 4) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [visual_token_budget, repetition_loop, benchmark_version]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "DeepSeek-OCR 2: Visual Causal Flow", authors: "Haoran Wei et al.", year: "2026", url: "https://arxiv.org/abs/2601.20552", section: "p.3 Fig. 4; Table 1; §5; Table 4 (p.10-11)", accessed_at: "2026-12-22" }]
+    limitations: ["Repetition rates are from the authors' production data without ground truth."]
+    applicability: "Budgeting and failure-rate expectations for current document VLMs."
+    curriculum_usage: { lessons: ["9.2", "9.7"], labs: ["LAB-B", "LAB-E"], assessments: ["Mastery-09"] }
+  - id: CLM-015
+    claim: "MinerU2.5 is a decoupled parser: stage I runs layout analysis on a 1036×1036 thumbnail, stage II recognizes native-resolution crops of detected regions capped at 2048×28×28 pixels (author-reported design, p.8)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [coarse_to_fine_parsing, layout_analysis, visual_token_budget]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT / FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "MinerU2.5: A Decoupled Vision-Language Model for Efficient High-Resolution Document Parsing", authors: "Junbo Niu et al.", year: "2025", url: "https://arxiv.org/abs/2509.22186", section: "p.8 (tech report per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["Design description; no throughput number imported."]
+    applicability: "Coarse-to-fine token allocation."
+    curriculum_usage: { lessons: ["9.2", "9.3"], labs: ["LAB-B"], assessments: ["Mastery-09"] }
+  - id: CLM-016
+    claim: "olmOCR introduces olmOCR-Bench with 7,010 unit tests over 1,403 PDFs; its authors report that prompting with the image alone makes the model invent text, motivating anchoring with PDF text and layout (p.5), and name degeneration into repetition as the most common failure (p.22)."
+    provenance: VERIFIED_FACT
+    domain: document_parsing
+    concepts: [anchored_prompting, unit_test_scoring, repetition_loop, ocr_pipeline]
+    confidence: high
+    currentness_status: "FRONTIER / CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "olmOCR: Unlocking Trillions of Tokens in PDFs with Vision Language Models", authors: "Jake Poznanski et al.", year: "2025", url: "https://arxiv.org/abs/2502.18443", section: "p.5; olmOCR-Bench section; p.22", accessed_at: "2026-12-22" }]
+    limitations: ["Benchmark composition is the authors'."]
+    applicability: "Hybrid anchored VLM OCR and unit-test evaluation."
+    curriculum_usage: { lessons: ["9.3", "9.4", "9.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Mastery-09"] }
+  - id: CLM-017
+    claim: "olmOCR 2 trains its OCR VLM with binary unit tests as rewards (§2) and raised the rendered longest image edge from 1024 to 1288 px (p.7); the original olmOCR fine-tuned at a maximum dimension of 1024 px (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: document_parsing
+    concepts: [unit_test_scoring, render_resolution]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "olmOCR 2: Unit Test Rewards for Document OCR", authors: "Jake Poznanski et al.", year: "2025", url: "https://arxiv.org/abs/2510.19817", section: "§2; p.7", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "olmOCR: Unlocking Trillions of Tokens in PDFs with Vision Language Models", authors: "Jake Poznanski et al.", year: "2025", url: "https://arxiv.org/abs/2502.18443", section: "fine-tuning details (maximum dimension 1024 px)", accessed_at: "2026-12-22" }
+    limitations: ["Render-size change is coupled to retraining; it is not an inference-only knob."]
+    applicability: "Choosing render sizes and reward-style evaluation."
+    curriculum_usage: { lessons: ["9.1", "9.4"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
+  - id: CLM-018
+    claim: "At allenai/olmocr commit f7cfe4c22098b154c76b6ec950d1c0a464eecf8d, olmocr/pipeline.py defines TEMPERATURE_BY_ATTEMPT = [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 0.9, 1.0] (L85), defaults --max_page_retries 8 (L1221), --max_page_error_rate 0.004 (L1222, documents with a larger share of fallback pages are discarded) and --target_longest_image_dim 1288 (L1229), and build_page_query accepts rotations 0/90/180/270."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [decode_guardrails, retry_ladder, page_fallback_rate, render_resolution]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "olmocr pipeline retries and render size"
+        repository: "https://github.com/allenai/olmocr"
+        commit: "f7cfe4c22098b154c76b6ec950d1c0a464eecf8d"
+        verification_date: "2026-12-22"
+        file: "olmocr/pipeline.py"
+        symbol: "TEMPERATURE_BY_ATTEMPT (L85); argparse defaults (L1221-1229); build_page_query"
+        url: "https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/pipeline.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the exact comparison operator for the error rate is assumed strict in README arithmetic."]
+    applicability: "Designing decode guardrails for VLM OCR."
+    curriculum_usage: { lessons: ["9.1", "9.7"], labs: ["LAB-E"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-019
+    claim: "At allenai/olmocr commit f7cfe4c22098b154c76b6ec950d1c0a464eecf8d, olmocr/bench/tests.py defines normalize_text (NFC, markdown markers, quotes/dashes; L47), TextPresenceTest with fuzzy threshold 1.0 - max_diffs/len (L129), TextOrderTest, TableTest checking cell plus neighbour/heading relations (L342), and BaselineTest with max_repeats: int = 30 and a blank-page max_length (L484)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [unit_test_scoring, reading_order, table_structure, repetition_loop]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "olmOCR-Bench test classes"
+        repository: "https://github.com/allenai/olmocr"
+        commit: "f7cfe4c22098b154c76b6ec950d1c0a464eecf8d"
+        verification_date: "2026-12-22"
+        file: "olmocr/bench/tests.py"
+        symbol: "normalize_text (L47); TextPresenceTest (L129); TextOrderTest; TableTest (L342); BaselineTest (L484)"
+        url: "https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/olmocr/bench/tests.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Writing structure unit tests and repeat checks."
+    curriculum_usage: { lessons: ["9.4", "9.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-020
+    claim: "OmniDocBench's paper describes 981 pages of 9 document types (p.4); DeepSeek-OCR 2 evaluates on v1.5 with 1,355 pages; at opendatalab/OmniDocBench commit 66489b1cba746369d3312e8238248143e086d130 the README describes 1,651 pages of 10 types (v1.6 merged 2026-04-10, v1.7 news 2026-04-30; L84-89, L117) and defines Overall = ((1 - Text Edit Distance)*100 + Table TEDS + Formula CDM) / 3 (L532-534), with code in src/core/metrics.py and src/core/pipeline_eval.py."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [benchmark_version, composite_metric, omnidocbench]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (moving benchmark)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "OmniDocBench: Benchmarking Diverse PDF Document Parsing with Comprehensive Annotations", authors: "Linke Ouyang et al.", year: "2024", url: "https://arxiv.org/abs/2412.07626", section: "p.4 (CVPR 2025 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "DeepSeek-OCR 2: Visual Causal Flow", authors: "Haoran Wei et al.", year: "2026", url: "https://arxiv.org/abs/2601.20552", section: "§5", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "OmniDocBench README"
+        repository: "https://github.com/opendatalab/OmniDocBench"
+        commit: "66489b1cba746369d3312e8238248143e086d130"
+        verification_date: "2026-12-22"
+        file: "README.md"
+        symbol: "version notes (L84-89, L117); Overall formula (L532-534)"
+        url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/README.md"
+        accessed_at: "2026-12-22"
+    limitations: ["metrics.py bodies were not read (see CLM-032)."]
+    applicability: "Pinning benchmark versions and reading composite scores."
+    curriculum_usage: { lessons: ["9.4", "9.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
+  - id: CLM-021
+    claim: "On out-of-domain pages (blank separator pages, dense repeated tables, historical print), a VLM OCR system shows repetition and blank-page hallucination rates above the in-domain rates its papers report, and a retry ladder with a repeat detector and blank-page check lowers those rates at a measurable token cost."
+    provenance: HYPOTHESIS
+    domain: generative_ocr_failures
+    concepts: [repetition_loop, blank_page_hallucination, decode_guardrails]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Out-of-domain repetition and invented-text rates exceed the paper rates (e.g. Nougat 1.5%); guardrails reduce them beyond their uncertainty while raising tokens per page."
+      measurement_target: "Per-page repetition flag (max consecutive line copies > 30), invented text on blank pages, retries, output tokens, for guardrails on and off on a fixed page set and model."
+      falsifying_observation: "Out-of-domain rates are within the uncertainty of paper rates, or guardrails do not lower them."
+    limitations: ["Motivated by user reports (allenai/olmocr#292, deepseek-ai/DeepSeek-OCR#151, #191, allenai/olmocr#41) that are anecdotal and unpinned; they are not rates."]
+    applicability: "Deciding whether to deploy decode guardrails."
+    curriculum_usage: { lessons: ["9.7"], labs: ["LAB-E"], assessments: ["Mastery-09", "Incident-09.1"] }
+  - id: CLM-022
+    claim: "PureDocBench evaluates 58 models on clean, digital-degraded and real-world tracks; the best three-track average is 79.69/100 and the mean drop from Clean is 3.34 points (Digital) and 11.61 points (Real) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: document_benchmarks
+    concepts: [capture_condition_shift, benchmark_version]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "How Far Is Document Parsing from Solved? PureDocBench: A Source-Traceable Benchmark across Clean, Degraded, and Real-World Settings", authors: "Zhiheng Li et al.", year: "2026", url: "https://arxiv.org/abs/2605.07492", section: "Abstract", accessed_at: "2026-12-22" }]
+    limitations: ["Abstract-level numbers; track definitions are the authors'."]
+    applicability: "Estimating the clean-to-capture gap before measuring your own."
+    curriculum_usage: { lessons: ["9.6"], labs: ["LAB-D"], assessments: ["Mastery-09"] }
+  - id: CLM-023
+    claim: "On English text with perturbed words, general VLMs 'correct' them and lose up to 6.9 WER points, OCR-specialized VLMs 0.1-3.4 and traditional OCR under 0.8 (2607.21617, Table 2, §6); a study of VLM OCR on historical Uruguayan documents finds orthographic normalization, spurious text and semantic substitution that CER/WER do not reveal, with named entities worst affected (2607.24077, §5) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: generative_ocr_failures
+    concepts: [transcription_faithfulness, silent_normalization]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Do VLMs Read or Rewrite? On Transcription Faithfulness in Vision-Language Models", authors: "Gwang Gook Lee et al.", year: "2026", url: "https://arxiv.org/abs/2607.21617", section: "Table 2; §6", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "When Low CER is Not Enough: An Analysis of Hallucinations in Vision-Language OCR Systems on Historical Uruguayan Documents", authors: "Marina Gardella et al.", year: "2026", url: "https://arxiv.org/abs/2607.24077", section: "§5 (ADAPDA workshop, ICDAR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["English and historical Spanish corpora respectively; rates are model-set specific."]
+    applicability: "Faithfulness testing for legal, medical and archival OCR."
+    curriculum_usage: { lessons: ["9.3", "9.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Mastery-09"] }
+  - id: CLM-024
+    claim: "Carry the Fine Print reports 95.42 OmniDocBench Overall at half the visual tokens versus 96.09 uncompressed on Ovis and argues salience is a poor proxy for transcription importance (2611.25506, abstract); a CVPR 2026 paper treats blank regions as redundant tokens and selects valid regions before recognition (2603.24326, abstract) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [visual_token_compression, coarse_to_fine_parsing]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Carry the Fine Print: Budget-Aware Visual Token Compression for Document OCR", authors: "Yixuan Huang et al.", year: "2026", url: "https://arxiv.org/abs/2611.25506", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Boosting Document Parsing Efficiency and Performance with Coarse-to-Fine Visual Processing", authors: "Cheng Cui et al.", year: "2026", url: "https://arxiv.org/abs/2603.24326", section: "Abstract (CVPR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level; OmniDocBench version for the 95.42/96.09 comparison not recorded."]
+    applicability: "Deciding whether to compress document visual tokens."
+    curriculum_usage: { lessons: ["9.2"], labs: ["LAB-B"], assessments: ["Mastery-09"] }
+  - id: CLM-025
+    claim: "Under the x-height ≈ half point size assumption, an A4 long side rendered at 1024/1288/2048 px gives 87.6/110.2/175.1 dpi and 10 pt x-heights of 6.1/7.6/12.2 px (6 pt: 3.6/4.6/7.3 px); a 1654×2339 scan at 200 dpi (10 pt x-height 13.9 px) becomes 2352×1652 px (4,956 tokens) under the qwen-vl-utils budget of 12,845,056 px and 1176×840 px (1,260 tokens, scale 0.503, x-height 7.0 px) under the transformers 1,003,520 px default, a 12.8× budget ratio."
+    provenance: DERIVED
+    domain: pixel_budget
+    concepts: [x_height, render_resolution, processor_pixel_cap, visual_token_budget]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["x-height is about half the point size (typography assumption, font-dependent).", "A4 long side 297 mm; 72 pt per inch.", "smart_resize as read in CLM-008/CLM-009 with factor 28."]
+    derivation: "dpi = L/(297/25.4); x_h = (pt/2)/72*dpi. 1024/11.693 = 87.6, 5/72*87.6 = 6.1, 3/72*87.6 = 3.6; same for 1288 and 2048. 5/72*200 = 13.9. smart_resize(2339,1654) with max 16384*28^2 = 12,845,056 rounds to 2352x1652 = 84x59 = 4,956 tokens; with 28*28*1280 = 1,003,520 it rescales to 1176x840 = 42x30 = 1,260; 1176/2339 = 0.503; 13.9*0.503 = 7.0. 12,845,056/1,003,520 = 12.8."
+    limitations: ["Real x-heights vary by font; measure on your documents."]
+    applicability: "Predicting received glyph size and token cost."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: ["Mastery-09", "Incident-09.1"] }
+  - id: CLM-026
+    claim: "For a 1654×2339 page in DeepSeek-OCR's default config, the closest grid is 2×3 and the code emits 273 global + 630 local = 903 image tokens versus the paper's 6×100+256 = 856, the 47-token excess being 16 + 30 row-end tokens and 1 separator; a 3×3 grid emits 1,203 versus the shorthand 1,156; DeepSeek-OCR 2 spends 256-1,120; MinerU2.5's crop cap of 1,605,632 px equals 2,048 tokens if one token covers 28×28 px."
+    provenance: DERIVED
+    domain: visual_token_budget
+    concepts: [bookkeeping_tokens, tiling_global_view, visual_token_budget]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (version-pinned to CLM-013)"
+    assumptions: ["count_tiles re-implemented from the pinned code (closest aspect ratio, area tie-break), MIN_CROPS 2, MAX_CROPS 6.", "Token formula as read in CLM-013 with q = 640/16/4 = 10 and q_b = 1024/16/4 = 16.", "For MinerU2.5, one language-model token per 28x28 px is an assumption, not read from its code."]
+    derivation: "Aspect 1654/2339 = 0.707, nearest allowed ratio 2/3 -> (w,h) = (2,3). Global (16+1)*16+1 = 273; local (10*2+1)*(10*3) = 630; 903. Paper 6*100+256 = 856; excess 16+1+30 = 47. 3x3: 273 + (31*30) = 1,203 vs 1,156. 256+6*144 = 1,120. 2048*28*28 = 1,605,632."
+    limitations: ["Emitted counts must still be read from the tokenizer output (LAB B)."]
+    applicability: "KV and prefill budgeting for tiled document models."
+    curriculum_usage: { lessons: ["9.2"], labs: ["LAB-B"], assessments: ["Mastery-09"] }
+  - id: CLM-027
+    claim: "Applying the scorers of CLM-002, CLM-005 and CLM-006: relaxed accuracy accepts 2019 for gold 2021 (0.099% change), any year 1921-2122 for 2021, and 52 for 50 (4%) but not 52.6 (5.2%); gold 0 falls back to string match; '45%' matches gold 0.45 not 45; ANLS gives 0.875 to 1,280.00 for 1,250.00, keeps 0.5 for 5 vs 15, and gives 0 to 'the number is inv-20481' for INV-20481 which containment scores 1; containment also scores gold 5 correct in 15, 50 and 2025. Related arithmetic: equal OmniDocBench Overall (80.0) for different TEDS/CDM profiles; TextPresence threshold 0.90 for max_diffs 2 on 20 characters; OmniDocBench pages grew 68% from 981 to 1,651; PureDocBench real drop is 3.5× the digital drop; a 500-page document tolerates 2 fallback pages at 0.004; DeepSeek-OCR 2's online repetition rate falls 33.3% relative."
+    provenance: DERIVED
+    domain: document_qa_metrics
+    concepts: [anls, relaxed_accuracy, containment_scoring, composite_metric, benchmark_version, page_fallback_rate]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (scorer-pinned)"
+    assumptions: ["Scorer behaviour as read at the pinned commits; Levenshtein re-implemented in the README check.", "Fallback discard uses a strict '>' comparison.", "Composite examples are synthetic component values."]
+    derivation: "|2019-2021|/2021 = 0.00099 <= 0.05; 0.05*2021 = 101.05. lev('1,250.00','1,280.00') = 1, 1-1/8 = 0.875; lev('15','5') = 1, 1-1/2 = 0.5 not < 0.5; containment by substring. ((1-0.1)*100+80+70)/3 = ((1-0.1)*100+74+76)/3 = 80. 1-2/20 = 0.9. (1651-981)/981 = 0.68. 11.61/3.34 = 3.48. 500*0.004 = 2. (6.25-4.17)/6.25 = 0.333."
+    limitations: ["Leniency counts on real predictions must be measured (LAB D)."]
+    applicability: "Auditing benchmark scores and composite metrics."
+    curriculum_usage: { lessons: ["9.4", "9.5", "9.6", "9.7"], labs: ["LAB-D"], assessments: ["Mastery-09", "Incident-09.1"] }
+  - id: CLM-028
+    claim: "With independent per-character errors at 2%, a 10-character field is exactly right with probability 0.98^10 = 0.817; 95% field exactness needs a per-character error of about 0.51%; near-miss invoice IDs INV-2048I and 20481 score ANLS 0.889 and 0.556 (mean 0.72) while exact match is 0."
+    provenance: DERIVED
+    domain: ocr_pipeline_tradeoffs
+    concepts: [field_accuracy, anls, exact_match]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Character errors independent (real errors cluster).", "ANLS as in CLM-001 with τ = 0.5."]
+    derivation: "0.98^10 = 0.817; 1 - 0.95^(1/10) = 0.0051. lev('INV-20481','INV-2048I') = 1 -> 1-1/9 = 0.889; lev('INV-20481','20481') = 4 -> 1-4/9 = 0.556; mean 0.722."
+    limitations: ["Illustrative; field accuracy must be measured."]
+    applicability: "Explaining why character accuracy and ANLS overstate field accuracy."
+    curriculum_usage: { lessons: ["9.3", "9.5"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
+  - id: CLM-029
+    claim: "For a given model, CER is roughly flat above a model-specific x-height in received pixels and rises steeply below it; the knee differs between an OCR-free VLM and a classic OCR engine, and a processor pixel cap can move a page from above to below it."
+    provenance: HYPOTHESIS
+    domain: pixel_budget
+    concepts: [x_height, legibility_knee, processor_pixel_cap]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "A CER-versus-x-height curve has a knee; capped and uncapped processors put the same 6 pt page on different sides of it."
+      measurement_target: "CER and field exact match against the PDF text layer for synthetic pages at 6-12 pt rendered at 768-2560 px, with processor output size and x-height logged, for one VLM and one OCR engine."
+      falsifying_observation: "CER varies smoothly with no knee over the measured range, or the knee is the same for both systems and unaffected by the cap."
+    limitations: ["Knee location is not a universal constant (see CLM-030)."]
+    applicability: "Choosing render size and pixel cap from measurement."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
+  - id: CLM-030
+    claim: "A minimum x-height in input pixels for reliable legibility by VLMs or OCR engines was not found in any source for this revision; no such constant is stated."
+    provenance: TODO_VERIFY
+    domain: pixel_budget
+    concepts: [x_height, legibility_knee]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["Treat legibility as a measured quantity (CLM-029, LAB A) until a primary source is found."]
+    applicability: "Scope note for Lesson 9.1."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-031
+    claim: "Character accuracy of classic OCR engines (Tesseract, PaddleOCR and others) on any public corpus was not checked for this revision; no engine accuracy figure is stated."
+    provenance: TODO_VERIFY
+    domain: ocr_pipeline_tradeoffs
+    concepts: [ocr_pipeline, field_accuracy]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["Measure engine accuracy on your own documents in LAB C."]
+    applicability: "Scope note for Lesson 9.3."
+    curriculum_usage: { lessons: ["9.3"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-032
+    claim: "The text normalization and edit-distance details inside OmniDocBench src/core/metrics.py and src/core/pipeline_eval.py were not read (paths confirmed in the tree at commit 66489b1cba746369d3312e8238248143e086d130)."
+    provenance: TODO_VERIFY
+    domain: document_benchmarks
+    concepts: [composite_metric, omnidocbench]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["Do not re-implement OmniDocBench text scoring from the README formula alone."]
+    applicability: "Scope note for Lesson 9.4 and the source trace."
+    curriculum_usage: { lessons: ["9.4"], labs: ["LAB-D"], assessments: [] }
