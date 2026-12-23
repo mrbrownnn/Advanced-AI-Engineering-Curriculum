@@ -1,7 +1,7 @@
 module: "09-document-understanding-ocr"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of the document-understanding module, split from vision-language-models/05-grounding-documents-ocr (old Lessons VL5.3, VL5.4, LAB B). Papers were read from PDF text (page numbers are PDF pages) and source files statically at pinned commits, both on 2026-12-22, per dossier .work/vlm/dossiers/09.md. The old ANLS TODO_VERIFY is resolved from ST-VQA p.5. Worked numbers are checked by the README python block. GitHub issue reports are cited in README prose as anecdotes only and back no VERIFIED_FACT."
+change_reason: "First core-format revision of the document-understanding module, split from vision-language-models/05-grounding-documents-ocr (old Lessons VL5.3, VL5.4, LAB B). Papers were read from PDF text (page numbers are PDF pages) and source files statically at pinned commits, both on 2026-12-22, per dossier .work/vlm/dossiers/09.md. The old ANLS TODO_VERIFY is resolved from ST-VQA p.5. Worked numbers are checked by the README python block. GitHub issue reports are cited in README prose as anecdotes only and back no VERIFIED_FACT. Review pass: CLM-030 (Tesseract FAQ size guidance), CLM-031 (dated engine figures) and CLM-032 (OmniDocBench normalization lives in data_preprocess.py, not metrics.py) resolved from pinned sources; no TODO_VERIFY remains."
 out_of_scope_candidates:
   - "Patch size, tiling/AnyRes mechanics, NaViT packing, pixel-shuffle merging: Vision-Language Module 02."
   - "ColPali and late-interaction document retrieval: Vision-Language Module 04."
@@ -318,7 +318,7 @@ claims:
     applicability: "Writing structure unit tests and repeat checks."
     curriculum_usage: { lessons: ["9.4", "9.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Production-Source-Trace"] }
   - id: CLM-020
-    claim: "OmniDocBench's paper describes 981 pages of 9 document types (p.4); DeepSeek-OCR 2 evaluates on v1.5 with 1,355 pages; at opendatalab/OmniDocBench commit 66489b1cba746369d3312e8238248143e086d130 the README describes 1,651 pages of 10 types (v1.6 merged 2026-04-10, v1.7 news 2026-04-30; L84-89, L117) and defines Overall = ((1 - Text Edit Distance)*100 + Table TEDS + Formula CDM) / 3 (L532-534), with code in src/core/metrics.py and src/core/pipeline_eval.py."
+    claim: "OmniDocBench's paper describes 981 pages of 9 document types (p.4); DeepSeek-OCR 2 evaluates on v1.5 with 1,355 pages; at opendatalab/OmniDocBench commit 66489b1cba746369d3312e8238248143e086d130 the README describes 1,651 pages of 10 types (v1.6 merged 2026-04-10, v1.7 news 2026-04-30; L84-89, L117) and defines Overall = ((1 - Text Edit Distance)*100 + Table TEDS + Formula CDM) / 3 (L532-534); src/core/metrics.py and src/core/pipeline_eval.py only aggregate and orchestrate (text normalization and scoring are in the files of CLM-032)."
     provenance: VERIFIED_FACT
     domain: document_benchmarks
     concepts: [benchmark_version, composite_metric, omnidocbench]
@@ -337,7 +337,7 @@ claims:
         symbol: "version notes (L84-89, L117); Overall formula (L532-534)"
         url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/README.md"
         accessed_at: "2026-12-22"
-    limitations: ["metrics.py bodies were not read (see CLM-032)."]
+    limitations: ["The README formula alone does not define what text edit distance sees; see CLM-032 for normalization and category filtering."]
     applicability: "Pinning benchmark versions and reading composite scores."
     curriculum_usage: { lessons: ["9.4", "9.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-09.1"] }
   - id: CLM-021
@@ -416,26 +416,26 @@ claims:
     applicability: "KV and prefill budgeting for tiled document models."
     curriculum_usage: { lessons: ["9.2"], labs: ["LAB-B"], assessments: ["Mastery-09"] }
   - id: CLM-027
-    claim: "Applying the scorers of CLM-002, CLM-005 and CLM-006: relaxed accuracy accepts 2019 for gold 2021 (0.099% change), any year 1921-2122 for 2021, and 52 for 50 (4%) but not 52.6 (5.2%); gold 0 falls back to string match; '45%' matches gold 0.45 not 45; ANLS gives 0.875 to 1,280.00 for 1,250.00, keeps 0.5 for 5 vs 15, and gives 0 to 'the number is inv-20481' for INV-20481 which containment scores 1; containment also scores gold 5 correct in 15, 50 and 2025. Related arithmetic: equal OmniDocBench Overall (80.0) for different TEDS/CDM profiles; TextPresence threshold 0.90 for max_diffs 2 on 20 characters; OmniDocBench pages grew 68% from 981 to 1,651; PureDocBench real drop is 3.5× the digital drop; a 500-page document tolerates 2 fallback pages at 0.004; DeepSeek-OCR 2's online repetition rate falls 33.3% relative."
+    claim: "Applying the scorers of CLM-002, CLM-005 and CLM-006: relaxed accuracy accepts 2019 for gold 2021 (0.099% change), any year 1920-2122 for 2021 (1919 and 2123 fail), and 52 for 50 (4%) but not 52.6 (5.2%); gold 0 falls back to string match; '45%' matches gold 0.45 not 45; ANLS gives 0.875 to 1,280.00 for 1,250.00, keeps 0.5 for 5 vs 15, and gives 0 to 'the number is inv-20481' for INV-20481 which containment scores 1; containment also scores gold 5 correct in 15, 50 and 2025. Related arithmetic: equal OmniDocBench Overall (80.0) for different TEDS/CDM profiles; TextPresence threshold 0.90 for max_diffs 2 on 20 characters; OmniDocBench pages grew 68% from 981 to 1,651; PureDocBench real drop is 3.5× the digital drop; a 500-page document tolerates 2 fallback pages at 0.004; DeepSeek-OCR 2's online repetition rate falls 33.3% relative."
     provenance: DERIVED
     domain: document_qa_metrics
     concepts: [anls, relaxed_accuracy, containment_scoring, composite_metric, benchmark_version, page_fallback_rate]
     confidence: high
     currentness_status: "CURRENT SNAPSHOT (scorer-pinned)"
     assumptions: ["Scorer behaviour as read at the pinned commits; Levenshtein re-implemented in the README check.", "Fallback discard uses a strict '>' comparison.", "Composite examples are synthetic component values."]
-    derivation: "|2019-2021|/2021 = 0.00099 <= 0.05; 0.05*2021 = 101.05. lev('1,250.00','1,280.00') = 1, 1-1/8 = 0.875; lev('15','5') = 1, 1-1/2 = 0.5 not < 0.5; containment by substring. ((1-0.1)*100+80+70)/3 = ((1-0.1)*100+74+76)/3 = 80. 1-2/20 = 0.9. (1651-981)/981 = 0.68. 11.61/3.34 = 3.48. 500*0.004 = 2. (6.25-4.17)/6.25 = 0.333."
+    derivation: "|2019-2021|/2021 = 0.00099 <= 0.05; 0.05*2021 = 101.05, so |o-2021| <= 101 passes (1920..2122) and 102 fails. lev('1,250.00','1,280.00') = 1, 1-1/8 = 0.875; lev('15','5') = 1, 1-1/2 = 0.5 not < 0.5; containment by substring. ((1-0.1)*100+80+70)/3 = ((1-0.1)*100+74+76)/3 = 80. 1-2/20 = 0.9. (1651-981)/981 = 0.68. 11.61/3.34 = 3.48. 500*0.004 = 2. (6.25-4.17)/6.25 = 0.333."
     limitations: ["Leniency counts on real predictions must be measured (LAB D)."]
     applicability: "Auditing benchmark scores and composite metrics."
     curriculum_usage: { lessons: ["9.4", "9.5", "9.6", "9.7"], labs: ["LAB-D"], assessments: ["Mastery-09", "Incident-09.1"] }
   - id: CLM-028
-    claim: "With independent per-character errors at 2%, a 10-character field is exactly right with probability 0.98^10 = 0.817; 95% field exactness needs a per-character error of about 0.51%; near-miss invoice IDs INV-2048I and 20481 score ANLS 0.889 and 0.556 (mean 0.72) while exact match is 0."
+    claim: "With independent per-character errors at 2%, a 10-character field is exactly right with probability 0.98^10 = 0.817; 95% field exactness needs a per-character error of about 0.51%; at Tesseract 2.0's best UNLV character error (1.61%, CLM-031) it is 0.9839^10 = 0.850; near-miss invoice IDs INV-2048I and 20481 score ANLS 0.889 and 0.556 (mean 0.72) while exact match is 0."
     provenance: DERIVED
     domain: ocr_pipeline_tradeoffs
     concepts: [field_accuracy, anls, exact_match]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     assumptions: ["Character errors independent (real errors cluster).", "ANLS as in CLM-001 with τ = 0.5."]
-    derivation: "0.98^10 = 0.817; 1 - 0.95^(1/10) = 0.0051. lev('INV-20481','INV-2048I') = 1 -> 1-1/9 = 0.889; lev('INV-20481','20481') = 4 -> 1-4/9 = 0.556; mean 0.722."
+    derivation: "0.98^10 = 0.817; 1 - 0.95^(1/10) = 0.0051; 0.9839^10 = 0.850. lev('INV-20481','INV-2048I') = 1 -> 1-1/9 = 0.889; lev('INV-20481','20481') = 4 -> 1-4/9 = 0.556; mean 0.722."
     limitations: ["Illustrative; field accuracy must be measured."]
     applicability: "Explaining why character accuracy and ANLS overstate field accuracy."
     curriculum_usage: { lessons: ["9.3", "9.5"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
@@ -454,32 +454,97 @@ claims:
     applicability: "Choosing render size and pixel cap from measurement."
     curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
   - id: CLM-030
-    claim: "A minimum x-height in input pixels for reliable legibility by VLMs or OCR engines was not found in any source for this revision; no such constant is stated."
-    provenance: TODO_VERIFY
+    claim: "Tesseract's own documentation (legacy FAQ, linked from ImproveQuality.md 'at least 300 dpi') gives engine-specific size guidance: at 10 pt x 300 dpi x-heights are typically about 20 px; below an x-height of 10 px there is 'very little chance of accurate results'; below about 8 px most text is 'noise removed'; with the LSTM engine there 'seems also to be a maximum x-height somewhere around 30 px'. No source states a minimum legible x-height for VLMs; related VLM studies use different height measures (text height, cap height, answer-text height) that are not x-heights."
+    provenance: VERIFIED_FACT
     domain: pixel_budget
     concepts: [x_height, legibility_knee]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Treat legibility as a measured quantity (CLM-029, LAB A) until a primary source is found."]
-    applicability: "Scope note for Lesson 9.1."
-    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: [] }
+    confidence: medium
+    currentness_status: "REFERENCE (engine-specific, legacy FAQ)"
+    evidence:
+      - source_type: official_docs
+        tier: 2
+        title: "Tesseract documentation: FAQ-Old, Is there a Minimum / Maximum Text Size?"
+        repository: "https://github.com/tesseract-ocr/tessdoc"
+        commit: "ae096492de72820d6204b9310e45124ded9c8cd4"
+        verification_date: "2026-12-22"
+        file: "tess3/FAQ-Old.md"
+        symbol: "Is there a Minimum / Maximum Text Size? (L324-328)"
+        url: "https://github.com/tesseract-ocr/tessdoc/blob/ae096492de72820d6204b9310e45124ded9c8cd4/tess3/FAQ-Old.md"
+        accessed_at: "2026-12-22"
+      - source_type: official_docs
+        tier: 2
+        title: "Tesseract documentation: Improving the quality of the output, Rescaling"
+        repository: "https://github.com/tesseract-ocr/tessdoc"
+        commit: "ae096492de72820d6204b9310e45124ded9c8cd4"
+        verification_date: "2026-12-22"
+        file: "ImproveQuality.md"
+        symbol: "Rescaling (L34)"
+        url: "https://github.com/tesseract-ocr/tessdoc/blob/ae096492de72820d6204b9310e45124ded9c8cd4/ImproveQuality.md"
+        accessed_at: "2026-12-22"
+    limitations: ["Guidance from a legacy (tess3) FAQ, hedged ('seems'), for Tesseract only; not a measured curve and not transferable to VLMs.", "Do not convert VLM text-height, cap-height or answer-height results (arXiv 2610.41254, 2611.22709, 2306.17107) into x-height constants; measure the knee per model in LAB A (CLM-029)."]
+    applicability: "Reference scale for the OCR-engine arm of LAB A and for Lesson 9.1 break cases."
+    curriculum_usage: { lessons: ["9.1"], labs: ["LAB-A"], assessments: ["Mastery-09"] }
   - id: CLM-031
-    claim: "Character accuracy of classic OCR engines (Tesseract, PaddleOCR and others) on any public corpus was not checked for this revision; no engine accuracy figure is stated."
-    provenance: TODO_VERIFY
+    claim: "Classic OCR accuracy figures are dated and corpus-specific: Tesseract 2.0 on the four UNLV 1995 300 dpi binary test sets has character error 2.02% (bus), 2.04% (doe), 2.22% (mag) and 1.61% (news), non-stopword word error 4.28/4.95/4.64/2.62%, and its author states 'Tesseract is now behind the leading commercial engines in terms of its accuracy' (ICDAR 2007, Table 1); on the OmniDocBench v1.0 OCR subset, text edit distance (lower is better) for EN / ZH / Mixed is 0.071 / 0.055 / 0.118 for PaddleOCR and 0.179 / 0.553 / 0.553 for Tesseract OCR 5, and 0.979 / 0.982 for Tesseract on pages rotated 90 / 270 degrees (Table 8)."
+    provenance: VERIFIED_FACT
     domain: ocr_pipeline_tradeoffs
     concepts: [ocr_pipeline, field_accuracy]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Measure engine accuracy on your own documents in LAB C."]
-    applicability: "Scope note for Lesson 9.3."
-    curriculum_usage: { lessons: ["9.3"], labs: ["LAB-C"], assessments: [] }
+    confidence: medium
+    currentness_status: "DATED / CORPUS-SPECIFIC"
+    evidence:
+      - { source_type: paper, tier: 1, title: "An Overview of the Tesseract OCR Engine", authors: "Ray Smith", year: "2007", url: "https://research.google.com/pubs/archive/33418.pdf", section: "§8, Table 1 (ICDAR 2007)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "OmniDocBench: Benchmarking Diverse PDF Document Parsing with Comprehensive Annotations", authors: "Linke Ouyang et al.", year: "2024", url: "https://arxiv.org/abs/2412.07626", section: "Table 8 (PDF p.8), OCR results by text attribute, edit distance", accessed_at: "2026-12-22" }
+    limitations: ["The 2007 figures are Tesseract 2.0 on clean English binary scans, not Tesseract 5.", "OmniDocBench Table 8 columns were mapped from a flattened PDF header; the Tesseract language-pack setup was not checked, so the ZH column is not an engine-capability statement.", "Edit distance after OmniDocBench normalization (CLM-032) is not character accuracy; measure engines on your own documents in LAB C."]
+    applicability: "Setting expectations for the OCR baseline in Lesson 9.3 and LAB C."
+    curriculum_usage: { lessons: ["9.3"], labs: ["LAB-C"], assessments: ["Mastery-09"] }
   - id: CLM-032
-    claim: "The text normalization and edit-distance details inside OmniDocBench src/core/metrics.py and src/core/pipeline_eval.py were not read (paths confirmed in the tree at commit 66489b1cba746369d3312e8238248143e086d130)."
-    provenance: TODO_VERIFY
+    claim: "At opendatalab/OmniDocBench commit 66489b1cba746369d3312e8238248143e086d130, text normalization is in src/core/preprocess/data_preprocess.py, not in src/core/metrics.py: textblock2unicode (L129) converts inline LaTeX to Unicode, and clean_string (L776) replaces circled digits, removes tabs and newlines (literal and escaped), then applies re.sub(r'[^\\w\\u4e00-\\u9fff]', '', ...), deleting all whitespace, punctuation and symbols (no lowercasing, no NFKC), so '12.50', '1.250' and '-1,250' all become '1250'. src/metrics/cal_metric.py::call_Edit_dist (L360) uses the normalized strings when non-empty, scores each sample as Levenshtein / max(len), each page as sum(edits) / sum(max len), and ALL_page_avg as the unweighted mean over pages; src/dataset/end2end_dataset.py (L2260) excludes figure and table captions and footnotes, header, footer, page_footnote, page_number, equation_caption and code_algorithm from text scoring; src/runtime/eval_report.py (L96-131) computes Overall = ((1 - text_edit)*100 + CDM*100 + TEDS*100)/3 with text_edit the text-block ALL_page_avg."
+    provenance: VERIFIED_FACT
     domain: document_benchmarks
-    concepts: [composite_metric, omnidocbench]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Do not re-implement OmniDocBench text scoring from the README formula alone."]
-    applicability: "Scope note for Lesson 9.4 and the source trace."
-    curriculum_usage: { lessons: ["9.4"], labs: ["LAB-D"], assessments: [] }
+    concepts: [composite_metric, omnidocbench, scoring_contract]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (scorer-pinned)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "OmniDocBench text normalization"
+        repository: "https://github.com/opendatalab/OmniDocBench"
+        commit: "66489b1cba746369d3312e8238248143e086d130"
+        verification_date: "2026-12-22"
+        file: "src/core/preprocess/data_preprocess.py"
+        symbol: "textblock2unicode (L129); normalized_text (L640); clean_string (L776)"
+        url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/core/preprocess/data_preprocess.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "OmniDocBench edit-distance scoring"
+        repository: "https://github.com/opendatalab/OmniDocBench"
+        commit: "66489b1cba746369d3312e8238248143e086d130"
+        verification_date: "2026-12-22"
+        file: "src/metrics/cal_metric.py"
+        symbol: "call_Edit_dist (L360-395)"
+        url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/metrics/cal_metric.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "OmniDocBench text category filter"
+        repository: "https://github.com/opendatalab/OmniDocBench"
+        commit: "66489b1cba746369d3312e8238248143e086d130"
+        verification_date: "2026-12-22"
+        file: "src/dataset/end2end_dataset.py"
+        symbol: "categories ignored for text (L2260)"
+        url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/dataset/end2end_dataset.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "OmniDocBench Overall report"
+        repository: "https://github.com/opendatalab/OmniDocBench"
+        commit: "66489b1cba746369d3312e8238248143e086d130"
+        verification_date: "2026-12-22"
+        file: "src/runtime/eval_report.py"
+        symbol: "Overall (L96-131)"
+        url: "https://github.com/opendatalab/OmniDocBench/blob/66489b1cba746369d3312e8238248143e086d130/src/runtime/eval_report.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only; the '1250' collapse was checked by running the regex, not the benchmark.", "Tables use a separate normalization (NFKC, attribute stripping) and TEDS; CDM and TEDS page averages add missing ground-truth pages with score 0 (src/core/metrics.py:_append_missing_page_rows L52-67)."]
+    applicability: "Reading OmniDocBench text scores; deciding what a document benchmark cannot see."
+    curriculum_usage: { lessons: ["9.4", "9.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-09.1"] }

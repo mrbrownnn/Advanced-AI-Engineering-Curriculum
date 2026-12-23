@@ -36,8 +36,8 @@ Scope boundaries:
 
 **Research cutoff:** 2026-12-22.
 - Papers were read from PDF text on 2026-12-22; page numbers are PDF pages. The registry records the section or table for each claim.
-- Source files were read statically at pinned commits of lmms-eval, transformers, Qwen3-VL (qwen-vl-utils), DeepSeek-OCR, olmocr and OmniDocBench on 2026-12-22. Nothing from those repositories was executed.
-- Three items remain open and are marked `TODO_VERIFY`: a minimum x-height for legibility (no source found), character accuracy of classic OCR engines (not checked), and the normalization inside OmniDocBench `src/core/metrics.py` (file located, body not read).
+- Source files were read statically at pinned commits of lmms-eval, transformers, Qwen3-VL (qwen-vl-utils), DeepSeek-OCR, olmocr, OmniDocBench and tessdoc on 2026-12-22. Nothing from those repositories was executed; the one OmniDocBench regex in §06 is re-run on toy strings.
+- No `TODO_VERIFY` remains. Two limits are stated where they apply: the only published x-height guidance found is Tesseract's own (no VLM constant is sourced, so LAB A measures it), and classic OCR accuracy figures are dated and corpus-specific.
 
 **Module Orientation**
 
@@ -93,7 +93,7 @@ estimated_effort:
   total: 31.5h
 ```
 
-Lesson instruction totals 420m (seven lessons at 60m); guided practice totals 210m (seven at 30m). LABs A–E total 16h (3h + 3h + 4h + 3h + 3h). The 2h source-trace budget covers lmms-eval, the Qwen processors, DeepSeek-OCR and olmocr together.
+Lesson instruction totals 420m (seven lessons at 60m); guided practice totals 210m (seven at 30m). LABs A–E total 16h (3h + 3h + 4h + 3h + 3h). The 2h source-trace budget covers lmms-eval, the Qwen processors, DeepSeek-OCR, olmocr and the OmniDocBench text scorer together.
 
 The learner must be able to predict what the encoder sees for a given page and config, budget visual tokens from code rather than from paper shorthand, choose between OCR pipelines and OCR-free models with field-level provenance evidence, score structure and answers with metrics whose leniency they can state, pin benchmark versions, and detect generative OCR failures before they reach a downstream system.
 
@@ -143,7 +143,7 @@ The learner should be able to name which boundary a symptom crosses before chang
 - **Package-dependent defaults:** the pinned `qwen-vl-utils` sets `IMAGE_MAX_TOKEN_NUM = 16384` and `max_pixels = IMAGE_MAX_TOKEN_NUM * factor ** 2`, with `factor = image_patch_size * SPATIAL_MERGE_SIZE` (**O**, CLM-009). With a 28 px factor that is 12,845,056 px, 12.8 times the `transformers` cap (**D**, CLM-025).
 - **`smart_resize`:** rounds each side to a multiple of the factor (28) and rescales into $[\text{min}, \text{max}]$ pixels; aspect ratios above 200 raise an error (**O**, CLM-008).
 - **OCR-free resolution sensitivity:** Donut's authors show the score growing with input size and report that at constrained resolution the model misses tiny text (**O**, CLM-010). The `transformers` Donut processor's class default is 2560 × 1920 (H × W), and its `thumbnail` step only shrinks images (**O**, CLM-010).
-- **x-height in input pixels:** the quantity that decides legibility. It is estimated here as half the point size, a typography assumption (**D**, CLM-025). A minimum legible x-height is **not** a constant this module can cite (TODO_VERIFY, CLM-030); it is measured per model in LAB A (**H**, CLM-029).
+- **x-height in input pixels:** the quantity that decides legibility. It is estimated here as half the point size, a typography assumption (**D**, CLM-025). Tesseract's documentation gives engine-specific guidance: about 20 px at 10 pt × 300 dpi, "very little chance of accurate results" below 10 px, most text "noise removed" below about 8 px, and with the LSTM engine an apparent upper limit "somewhere around 30 px" (**O**, CLM-030). No source gives a minimum legible x-height for VLMs; VLM studies measure text, cap or answer height, which are not x-heights, so the knee is measured per model in LAB A (**H**, CLM-029).
 
 **Mechanism Explanation:**
 - Legibility depends on glyph height in the pixels the encoder receives, not on the scan DPI printed in the file metadata. Two resizes stand between them: the render (or scan) and the processor.
@@ -173,7 +173,8 @@ Step by step:
 - Reporting the scan's DPI while the processor cap halved it: the stated resolution is not the seen resolution.
 - Upgrading `transformers` and passing `max_pixels` to a processor where the kwarg is deprecated: check that the budget you set is the budget used (**O**, CLM-008).
 - Very long receipts or panoramas: aspect ratio above 200 raises in `smart_resize` (**O**, CLM-008); slice the image instead.
-- Assuming a minimum x-height from a blog post: no such constant is verified here (TODO_VERIFY, CLM-030).
+- Carrying Tesseract's 10 px guidance over to a VLM: it is one engine's FAQ, not a VLM constant (**O**, CLM-030). The cross-check is consistent with this module's typography assumption ($5/72 \times 300 = 20.8$ px against the FAQ's "about 20"), but a VLM's knee must be measured.
+- Upscaling everything for an OCR engine: Tesseract's LSTM engine appears to degrade again above about 30 px x-height (**O**, CLM-030), so "more pixels" is not monotone for every reader.
 
 **Worked Example (A4 page, 1654 × 2339 px at 200 dpi, 10 pt body, 6 pt footnotes):**
 
@@ -190,7 +191,7 @@ Processor on the 200-dpi scan (x-height of 10 pt text $= 5/72 \times 200 = 13.9$
 - `transformers` default (1,003,520 px): $1176 \times 840$ px, $42 \times 30 = 1{,}260$ tokens; scale $1176/2339 = 0.503$, x-height 7.0 px.
 - A ten-page contract at the uncapped setting is 49,560 visual tokens before any text.
 
-Same checkpoint, same scan, two packages: footnotes at 6 pt go from about 8.3 px to about 4.2 px x-height. Whether that is legible for this model is the LAB A measurement, not a lookup (**H**, CLM-029).
+Same checkpoint, same scan, two packages: footnotes at 6 pt go from about 8.3 px to about 4.2 px x-height, and 10 pt body text from 13.9 px to 7.0 px. For scale only, both footnote sizes and the capped body text are below the 10 px under which Tesseract's FAQ gives "very little chance", and 4.2 px is below its ~8 px noise floor (**O**, CLM-030). Whether they are legible for this VLM is the LAB A measurement, not a lookup (**H**, CLM-029).
 
 **Knowledge Check:** A form's legally binding footnote is 6 pt. Which knob do you change first: the processor's pixel cap, the PDF render DPI, or the model? Justify with an x-height and a token count. Why does doubling DPI cost four times the tokens?
 
@@ -198,9 +199,9 @@ Same checkpoint, same scan, two packages: footnotes at 6 pt go from about 8.3 px
 
 **Feedback Contract:**
 - *Expected Evidence*:
-  - (a) dpi $= 1288/11 = 117.1$; x-height $5/72 \times 117.1 = 8.1$ px; the page ($1288 \times 995$ px) is under the cap, so `smart_resize` only rounds to $1288 \times 1008$ px, $46 \times 36 = 1{,}656$ tokens. That exceeds 1,280, so it must be rescaled: recompute with the cap and report the scaled size (the §06 check gives $1120 \times 868$, $40 \times 31 = 1{,}240$ tokens; x-height scales by $1120/1288 = 0.87$ to 7.1 px).
+  - (a) dpi $= 1288/11 = 117.1$; x-height $5/72 \times 117.1 = 8.1$ px; the page ($1288 \times 995 = 1{,}281{,}560$ px) is already above the 1,003,520 px cap, so rounding to $1288 \times 1008$ px ($46 \times 36 = 1{,}656$ tokens) is not the answer: `smart_resize` rescales by $\beta = \sqrt{1{,}281{,}560 / 1{,}003{,}520} = 1.130$ and floors to $1120 \times 868$, $40 \times 31 = 1{,}240$ tokens; x-height scales by $1120/1288 = 0.87$ to 7.1 px.
   - (b) A table with render size, processor output size, $\sigma$, and a viewable image of what the model received.
-- *Common Failure*: Forgetting that rounding *up* can push a page over the cap.
+- *Common Failure*: Counting tokens from the rounded render size without checking it against the cap (rounding *up* can also push a page that was just under the cap over it).
 - *Diagnostic Hint*: Print `image_grid_thw` (or the equivalent) from the processor output; tokens are its product divided by the merge area.
 - *Concept to Revisit*: Processor pixel cap; `smart_resize`.
 
@@ -289,7 +290,7 @@ Step by step:
 - The two designs fail differently. A pipeline compounds errors visibly: a misread character stays wrong downstream, but it has a box and a confidence. An OCR-free model can emit a fluent string that is not on the page, with nothing to check it against.
 - Pipelines lose information before the language model: reading order across columns, table structure, checkboxes, handwriting and charts are partly or wholly lost by plain text extraction. OCR-free models keep the pixels, at the cost of a pixel budget (Lesson 9.1) and generative failure modes (Lesson 9.7).
 - Hybrids are now common: olmOCR anchors the VLM with PDF-layer text when present (**O**, CLM-016); MinerU2.5 separates layout from recognition (**O**, CLM-015).
-- Classic OCR engine accuracy on your corpus must be measured: no engine accuracy figure is verified in this module (TODO_VERIFY, CLM-031).
+- Classic OCR engine accuracy is dated and corpus-specific. Tesseract 2.0 on the UNLV 1995 300 dpi binary test sets had 1.61–2.22% character error (about 98% character accuracy) and 2.62–4.95% non-stopword word error, and its author already called it "behind the leading commercial engines" (ICDAR 2007) (**O**, CLM-031). On the OmniDocBench v1.0 OCR subset, text edit distance for EN / ZH / Mixed is 0.071 / 0.055 / 0.118 for PaddleOCR and 0.179 / 0.553 / 0.553 for Tesseract OCR 5, rising to 0.979 / 0.982 on pages rotated 90° / 270° (author-reported; language-pack setup not checked) (**O**, CLM-031). Edit distance after OmniDocBench's normalization (Lesson 9.4) is not character accuracy; measure your engine on your corpus in LAB C.
 - Faithfulness is a separate axis from accuracy. On English text with perturbed words, general VLMs lose up to 6.9 WER points, OCR VLMs 0.1–3.4 and traditional OCR under 0.8 (author-reported) (**O**, CLM-023). For legal, medical and archival text, "corrected" output is wrong output.
 
 **Quantitative Model / Derivation:**
@@ -318,7 +319,8 @@ Step by step:
 **Worked Example (field exactness):**
 - 2% per-character error, 10-character invoice number, independent errors: $0.98^{10} = 0.817$, so 18.3% of fields are wrong (**D**, CLM-028).
 - DocVQA OCR-substring ceiling: an extractive pipeline built on that OCR cannot exceed 87.00% on the test split, whereas humans reach ANLS 0.981 (**O**, CLM-003). The gap is OCR loss, not language-model loss.
-- Real errors cluster (smudges, fonts), so the independence product is a lower-bound intuition, not a prediction; measure field accuracy.
+- Tesseract 2.0's best UNLV character error (1.61%, news) under the same assumption gives $0.9839^{10} = 0.850$ field exactness for a 10-character ID: a 1995 test set, an old engine, an illustration of scale only (**D**, CLM-028).
+- Real errors cluster (smudges, fonts), which concentrates them in fewer fields; at a fixed character error rate the independence product therefore tends to understate field exactness. It is an intuition, not a prediction; measure field accuracy.
 
 **Knowledge Check:** Name one document type where you expect an OCR-free VLM to beat a pipeline and one where you expect the reverse; state the mechanism. Why is a provenance failure more dangerous than a misread character?
 
@@ -341,13 +343,16 @@ Step by step:
 **Engineering Question:** When the characters are right, how do you measure whether the document's structure is right, and which metric hides which error?
 
 **Concepts & Definitions:**
-- **Page-parsing composite:** OmniDocBench reports $\text{Overall} = ((1 - \text{Text Edit Distance}) \times 100 + \text{Table TEDS} + \text{Formula CDM}) / 3$, per its README at the pinned commit; the code lives in `src/core/metrics.py` and `src/core/pipeline_eval.py` (**O**, CLM-020). How that file normalizes text before edit distance was not read (TODO_VERIFY, CLM-032).
+- **Page-parsing composite:** OmniDocBench reports $\text{Overall} = ((1 - \text{Text Edit Distance}) \times 100 + \text{Table TEDS} + \text{Formula CDM}) / 3$, per its README at the pinned commit (**O**, CLM-020); `src/runtime/eval_report.py` computes it from the text-block page average, CDM and TEDS (**O**, CLM-032). `src/core/metrics.py` and `src/core/pipeline_eval.py` only aggregate and orchestrate.
+- **OmniDocBench text normalization:** in `src/core/preprocess/data_preprocess.py`, `clean_string` replaces circled digits, removes tabs and newlines, then applies `re.sub(r'[^\w\u4e00-\u9fff]', '', ...)`: every space, punctuation mark and symbol is deleted (underscore kept), with no lowercasing and no NFKC. `12.50`, `1.250` and `-1,250` all become `1250`. `call_Edit_dist` in `src/metrics/cal_metric.py` scores each sample as Levenshtein / max length, each page as $\sum \text{edits} / \sum \text{max len}$, and averages pages unweighted (**O**, CLM-032).
+- **OmniDocBench text categories:** text scoring excludes figure and table captions and footnotes, headers, footers, page footnotes, page numbers, equation captions and code blocks (`src/dataset/end2end_dataset.py` L2260) (**O**, CLM-032).
 - **Unit-test scoring:** olmOCR-Bench is 7,010 binary tests over 1,403 PDFs (**O**, CLM-016). The pinned `olmocr/bench/tests.py` defines `normalize_text` (NFC, Markdown markers, quotes/dashes), `TextPresenceTest` with fuzzy threshold $1 - \text{max\_diffs}/\text{len}$, `TextOrderTest`, `TableTest` (cell plus neighbour/heading relations) and `BaselineTest` (`max_repeats: int = 30`, blank-page `max_length`) (**O**, CLM-019).
 - **Unit tests as rewards:** olmOCR 2 trains with those binary unit tests as RL rewards (**O**, CLM-017).
 - **Chart QA:** ChartQA has 20,882 charts with 9,608 human-written and 23,111 machine-generated questions; CharXiv has 2,323 real arXiv charts, where its authors report GPT-4o at 47.1% versus humans at 80.5% on reasoning questions (2024 models; dated, author-reported) (**O**, CLM-004).
 
 **Mechanism Explanation:**
-- A single edit distance over the whole page treats a swapped column order as many edits, but a dropped table row as few; it cannot tell a sign flip in a number from a harmless punctuation change.
+- A single edit distance over the whole page treats a swapped column order as many edits, but a dropped table row as few. With OmniDocBench's normalization it cannot see a sign flip, a moved decimal point or a dropped thousands separator at all, because those characters are deleted before the distance is computed (**O**, CLM-032).
+- What a benchmark does not score, it cannot reward or penalize: OmniDocBench's text score contains no footnotes, captions, headers or page numbers (**O**, CLM-032). A model that misreads every 6 pt footnote (Lesson 9.1) loses nothing on it.
 - Table metrics compare structure (rows, columns, spans) as well as cell text. A table that is right cell-by-cell but has one merged header shifted can score well on text and badly on structure, or the reverse.
 - Unit tests ask narrow questions ("this cell is to the right of that heading", "this sentence comes before that one", "no line repeats more than 30 times"). They are interpretable per failure and can be used as rewards, but they only cover what someone wrote a test for.
 - Composite scores average incomparable things. A one-point Overall change can be a formula improvement hiding a table regression; always read the components.
@@ -372,13 +377,15 @@ Step by step:
 - A model improves CDM by 6 points and loses 6 TEDS points: Overall is unchanged, but invoice tables regressed.
 - A unit-test suite with no `TableTest` cases on spanning headers: the suite cannot see that failure.
 - Comparing Overall across OmniDocBench versions (Lesson 9.6).
+- Reading OmniDocBench text edit distance as evidence for amounts or legal footnotes: `-1,250.00` read as `1250.00` costs 0 edits, and footnotes are not scored (**O**, CLM-032).
 
 **Worked Example (component masking):**
 - Model A: text edit distance 0.10, TEDS 80, CDM 70 → $(90 + 80 + 70)/3 = 80.0$.
 - Model B: 0.10, 74, 76 → $(90 + 74 + 76)/3 = 80.0$. Same Overall, table score 6 points worse (**D**, CLM-027).
 - `TextPresenceTest` with `max_diffs` 2 on a 20-character string: threshold $1 - 2/20 = 0.90$ (**D**, CLM-027).
+- OmniDocBench normalization on an amount: gold `Total: -1,250.00`, prediction `Total 1250.00`. Both normalize to `Total125000`, distance 0, a perfect text score for a sign error. Gold `12.50` against prediction `1.250` also scores 0 edits (**O**, CLM-032; run in §06).
 
-**Knowledge Check:** Why can reading-order errors be cheap under page-level edit distance yet catastrophic for a downstream RAG chunker? Which olmOCR-Bench test type would catch a repetition loop?
+**Knowledge Check:** Why can reading-order errors be cheap under page-level edit distance yet catastrophic for a downstream RAG chunker? Which olmOCR-Bench test type would catch a repetition loop? Name two invoice errors that OmniDocBench's text score cannot see.
 
 **Guided Practice:** (a) Model C has text edit distance 0.05, TEDS 70, CDM 75; is its Overall above A's? (b) Write five unit tests for one of your own documents (presence, order, table relation, baseline) and run them against two systems.
 
@@ -407,7 +414,7 @@ Step by step:
 
 **Mechanism Explanation:**
 - Each metric encodes a contract. ANLS gives partial credit for near-misses (good for OCR noise in free text, bad for amounts and IDs). Relaxed accuracy forgives numeric approximation (good for values read off a bar, bad for years and codes). Containment forgives verbosity (good for chatty models, bad when the gold is a substring of a wrong answer).
-- The relative tolerance scales with the gold value: 5% of 2021 is about 101, so any year from 1921 to 2122 passes. For gold 0, `target_float` is falsy and the code falls back to string comparison (**O**, CLM-005).
+- The relative tolerance scales with the gold value: 5% of 2021 is 101.05, so any year from 1920 to 2122 passes (1919 and 2123 fail). For gold 0, `target_float` is falsy and the code falls back to string comparison (**O**, CLM-005).
 - `%` handling: "45%" parses to 0.45, so it matches gold "0.45" and fails gold "45" (**D**, CLM-027).
 - Containment with a one-digit gold: "5" is contained in "15", "50" and "2025" (**D**, CLM-027).
 - Implementations differ. The ST-VQA boundary, lmms-eval's raw-length denominator and its whitespace collapsing are each a small difference; a score without the name and commit of its scorer is not reproducible.
@@ -605,6 +612,7 @@ Step by step:
 - [OCR-free Document Understanding Transformer (Donut)](https://arxiv.org/abs/2111.15664) — Kim et al., ECCV 2022. Reading pointers: §3.4 and Fig. 7(c), resolution; p.11 limitations (**O**, CLM-010).
 - [Pix2Struct](https://arxiv.org/abs/2210.03347) — Lee et al., ICML 2023. Reading pointer: §2, variable-resolution input (**O**, CLM-010).
 - [Nougat](https://arxiv.org/abs/2308.13418) — Blecher et al. (2023). Reading pointers: §3.1 input size; §5.4 repetition (**O**, CLM-011).
+- [An Overview of the Tesseract OCR Engine](https://research.google.com/pubs/archive/33418.pdf) — Smith, ICDAR 2007. Reading pointer: §8, Table 1, UNLV character and word error (dated baseline) (**O**, CLM-031). Size guidance: tessdoc `tess3/FAQ-Old.md`, "Is there a Minimum / Maximum Text Size?" (**O**, CLM-030).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-008, CLM-016, CLM-018, CLM-019 and CLM-020; not a survey of industry adoption): render at a stated longest edge and verify the processor output size and x-height on the pixels the model received; budget tokens from emitted sequences; use a document-specialized VLM or a decoupled layout-then-recognition parser with PDF-text anchoring where a text layer exists; keep a classic OCR pipeline as a measured baseline and as a provenance checker; score business fields by exact match after declared normalization, structure by component metrics and unit tests; decode with a retry ladder, repeat detector, blank-page check and page-fallback limit; report every score with benchmark version, split and scorer commit.
 
@@ -653,7 +661,10 @@ Step by step:
 | deepseek-ai/DeepSeek-OCR @ `09eaf526153e7a01ed16c9dea8c96282aaea29c0` | `DeepSeek-OCR-master/DeepSeek-OCR-vllm/config.py`; `process/image_process.py` | crop constants; `count_tiles` (L28), `dynamic_preprocess` (L45), `tokenize_with_images` | grid choice; row-end and separator tokens (**O**, CLM-013) |
 | allenai/olmocr @ `f7cfe4c22098b154c76b6ec950d1c0a464eecf8d` | `olmocr/pipeline.py` | `TEMPERATURE_BY_ATTEMPT` (L85); CLI defaults (L1221-1229); `build_page_query` | retry ladder; 0.004 fallback rate; 1288 px (**O**, CLM-018) |
 | allenai/olmocr @ same | `olmocr/bench/tests.py` | `normalize_text` (L47), `TextPresenceTest` (L129), `TableTest` (L342), `BaselineTest` (L484) | unit-test semantics (**O**, CLM-019) |
-| opendatalab/OmniDocBench @ `66489b1cba746369d3312e8238248143e086d130` | `README.md` (L84-89, L117, L532-534) | version notes; Overall formula | 1,651 pages / 10 types; composite (**O**, CLM-020); `src/core/metrics.py` body not read (TODO_VERIFY, CLM-032) |
+| opendatalab/OmniDocBench @ `66489b1cba746369d3312e8238248143e086d130` | `README.md` (L84-89, L117, L532-534) | version notes; Overall formula | 1,651 pages / 10 types; composite (**O**, CLM-020) |
+| OmniDocBench @ same | `src/core/preprocess/data_preprocess.py` | `textblock2unicode` (L129), `normalized_text` (L640), `clean_string` (L776) | all non-word characters deleted; no case folding (**O**, CLM-032) |
+| OmniDocBench @ same | `src/metrics/cal_metric.py`; `src/dataset/end2end_dataset.py`; `src/runtime/eval_report.py` | `call_Edit_dist` (L360); text ignore list (L2260); Overall (L96-131) | per-page edit ratio, unweighted page mean; footnotes/captions/headers excluded; composite (**O**, CLM-032) |
+| tesseract-ocr/tessdoc @ `ae096492de72820d6204b9310e45124ded9c8cd4` | `tess3/FAQ-Old.md` (L324-328); `ImproveQuality.md` (L34) | minimum / maximum text size | 10 px / ~8 px / ~30 px x-height guidance, Tesseract only (**O**, CLM-030) |
 
 Scope statement: all traces are static readings at the listed commits. Processor defaults are class defaults; a checkpoint's `preprocessor_config.json` may override them, so read the config of the checkpoint you deploy.
 
@@ -669,7 +680,8 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** CER is flat above some model-specific x-height and rises steeply below it; the knee differs between the VLM and the OCR engine, and the processor's pixel cap moves pages across it (**H**, CLM-029).
 - **Independent Variables:** render longest edge (768–2560 px), processor cap (`transformers` default vs `qwen-vl-utils` budget), font size of synthetic pages (6–12 pt), system.
 - **Dependent Variables:** processor output size, x-height in input pixels, visual tokens, CER and field exact match against the PDF text layer.
-- **Break & Falsify:** pass `max_pixels` as a deprecated kwarg and check whether it took effect; add JPEG compression at quality 30; if CER shows no knee in the measured range, widen the range before concluding.
+- **Reference line:** for the OCR-engine arm, Tesseract's FAQ predicts poor accuracy below a 10 px x-height and possible LSTM degradation above about 30 px (**O**, CLM-030); the sweep tests that guidance on your fonts. There is no sourced VLM line; the VLM knee is the measurement.
+- **Break & Falsify:** pass `max_pixels` as a deprecated kwarg and check whether it took effect; add JPEG compression at quality 30; extend the sweep above 30 px x-height (the 6–12 pt grid tops out at 18.2 px at 2560 px on A4; add 20 pt text, about 30.4 px at 2560 px) to check the upper range for the OCR engine; if CER shows no knee in the measured range, widen the range before concluding.
 - **Alignment:** Lesson 9.1.
 - **Effort Estimate:** 3h.
 
@@ -699,7 +711,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** the re-implementation matches lmms-eval on every item; on year-valued ChartQA questions and one-character OCRBench golds, the lenient scorer marks some wrong answers correct (**D**, CLM-027).
 - **Independent Variables:** scorer (lmms-eval, re-implementation, exact match), threshold boundary rule, normalization, benchmark version.
 - **Dependent Variables:** per-item disagreement, aggregate score per scorer, list of lenient passes.
-- **Break & Falsify:** set $\tau$ boundary to strict ($\text{NL} \ge 0.5 \Rightarrow 0$); score a model that prints many candidate answers; mix two OmniDocBench versions in one table and show the ranking change.
+- **Break & Falsify:** set $\tau$ boundary to strict ($\text{NL} \ge 0.5 \Rightarrow 0$); score a model that prints many candidate answers; mix two OmniDocBench versions in one table and show the ranking change; score sign-flipped, decimal-shifted and footnote-only edits with OmniDocBench's `clean_string` plus edit distance and show they cost nothing.
 - **Alignment:** Lessons 9.5 and 9.6.
 - **Effort Estimate:** 3h.
 
@@ -726,6 +738,8 @@ def xh(pt, d):
 for L, d, x10, x6 in [(1024, 87.6, 6.1, 3.6), (1288, 110.2, 7.6, 4.6), (2048, 175.1, 12.2, 7.3)]:
     assert round(dpi(L), 1) == d and round(xh(10, dpi(L)), 1) == x10 and round(xh(6, dpi(L)), 1) == x6
 assert round(xh(10, 200), 1) == 13.9
+assert round(xh(10, 300), 1) == 20.8                                  # Tesseract FAQ: "about 20 pixels"
+assert round(xh(12, dpi(2560)), 1) == 18.2 and round(xh(20, dpi(2560)), 1) == 30.4
 
 def smart_resize(h, w, factor=28, min_pixels=56 * 56, max_pixels=28 * 28 * 1280):
     assert max(h, w) / min(h, w) <= 200
@@ -750,7 +764,8 @@ assert 10 * 4956 == 49_560
 assert round(dpi(1288, 11), 1) == 117.1 and round(xh(10, dpi(1288, 11)), 1) == 8.1
 w_letter = round(1288 * 8.5 / 11)
 assert w_letter == 995 and round(1288 / 28) * 28 == 1288 and round(995 / 28) * 28 == 1008
-assert 46 * 36 == 1656 > 1280
+assert 46 * 36 == 1656 > 1280 and 1288 * 995 == 1_281_560 > TF_CAP
+assert round(math.sqrt(1288 * 995 / TF_CAP), 3) == 1.130
 assert smart_resize(1288, w_letter) == (1120, 868) and (1120 // 28) * (868 // 28) == 40 * 31 == 1240
 assert round(1120 / 1288, 2) == 0.87 and round(xh(10, dpi(1288, 11)) * 1120 / 1288, 1) == 7.1
 
@@ -781,6 +796,7 @@ assert round(1654 / 2339, 3) == 0.707 and round(2 / 3, 3) == 0.667
 # Lesson 9.3: field exactness
 assert round(0.98 ** 10, 3) == 0.817 and round(1 - 0.98 ** 10, 3) == 0.183
 assert round(1 - 0.95 ** (1 / 10), 4) == 0.0051
+assert round((1 - 0.0161) ** 10, 3) == 0.850                         # Tesseract 2.0, UNLV news
 
 # Lesson 9.4: composite masking, presence threshold
 def overall(d, teds, cdm):
@@ -826,11 +842,22 @@ assert relaxed("52", "50") and not relaxed("52.6", "50")
 assert math.isclose(abs(52.6 - 50) / 50, 0.052)
 assert not relaxed("0.001", "0")                                    # gold 0 -> string compare
 assert relaxed("45%", "0.45") and not relaxed("45%", "45")
-assert relaxed("1921", "2021") and relaxed("2122", "2021") and not relaxed("1919", "2021")
+assert relaxed("1920", "2021") and relaxed("2122", "2021")
+assert not relaxed("1919", "2021") and not relaxed("2123", "2021")
 def contain(pred, ans):
     return ans.lower() in pred.lower()
 assert contain("the number is inv-20481", "INV-20481") and contain("15", "5")
 assert contain("50", "5") and contain("2025", "5")
+
+# Lesson 9.4 (cont.): OmniDocBench clean_string (data_preprocess.py L776-781, pinned)
+import re
+def odb_clean(t):
+    t = t.replace('\\t', '').replace('\\n', '').replace('\t', '').replace('\n', '').replace('/t', '').replace('/n', '')
+    return re.sub(r'[^\w\u4e00-\u9fff]', '', t)
+assert odb_clean("12.50") == odb_clean("1.250") == odb_clean("-1,250") == "1250"
+assert odb_clean("Total: -1,250.00") == odb_clean("Total 1250.00") == "Total125000"
+assert lev(odb_clean("Total: -1,250.00"), odb_clean("Total 1250.00")) == 0
+assert lev(odb_clean("INV-20481"), odb_clean("inv 20481")) == 3        # case is not folded
 
 # Lesson 9.6: benchmark sizes and drift
 assert 39_463 + 5_349 + 5_188 == 50_000 and 10_194 + 1_286 + 1_287 == 12_767
@@ -866,7 +893,7 @@ print("OK")
 An accounts-payable team replaces its OCR-plus-LLM pipeline with a document VLM because the vendor's OmniDocBench and ChartQA numbers are higher than the old system's published scores. The offline evaluation, run with lmms-eval-style scorers, also improves. In production, invoice totals are wrong more often (several off by one digit), footnoted payment terms are misread on phone photos, a batch of scanned filings contains paragraphs that do not exist in the originals (all on blank separator pages), some long statements end in hundreds of repeated table rows, and vendor names with unusual spellings are "corrected". GPU cost per page doubled after a `transformers` upgrade, while a second service using `qwen-vl-utils` saw no change.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** scoring leniency (ANLS partial credit on amounts, relaxed accuracy on years, containment on short answers); benchmark version mismatch between vendor and old scores; pixel cap differences between packages and versions (deprecated `max_pixels` ignored or honoured); render DPI change; capture-condition shift (photos vs clean renders); blank pages absent from training; repetition loops on dense tables with a large `max_new_tokens`; silent normalization of names; tiling token counts underestimated in the cost model; traffic mix change.
+1. **Form Competing Hypotheses:** scoring leniency (ANLS partial credit on amounts, relaxed accuracy on years, containment on short answers); scoring blind spots (OmniDocBench text edit distance deletes signs, decimal points and separators before scoring and excludes footnotes, so the vendor's number could not see either production failure); benchmark version mismatch between vendor and old scores; pixel cap differences between packages and versions (deprecated `max_pixels` ignored or honoured); render DPI change; capture-condition shift (photos vs clean renders); blank pages absent from training; repetition loops on dense tables with a large `max_new_tokens`; silent normalization of names; tiling token counts underestimated in the cost model; traffic mix change.
 2. **Identify Missing Evidence:** benchmark names, versions, splits and scorer commits for every number compared; processor config and output sizes per service; render settings; per-field exact match on production samples; blank-page count per batch; repetition counts; output tokens per page; retries per page; faithfulness sample with known spellings.
 3. **Design Discriminating Measurements:** re-score the offline set with exact match per field type; recompute old and new scores on one pinned benchmark version; dump processor output sizes for the same page in both services; run the LAB A sweep on photos versus PDFs; feed blank and repeated-row pages; count emitted image tokens per page against the cost model; run perturbed-name pages.
 4. **Rank Explanations:** order by which measurement first separates old from new behaviour. Exclude scoring and version artefacts before attributing anything to the model, then exclude pixel loss before recognition loss.
@@ -919,7 +946,7 @@ Submit the render/processor manifest, received-image samples, token counts, fiel
 | Scoring contracts | 9.5 | 9.5 Guided Practice (a) ANLS, (b) year audit; LAB D | Mastery deliverable 5; Incident 09.1 steps 1 and 3 | LAB D scorer-match log and leniency list |
 | Benchmark provenance and capture shift | 9.6 | 9.6 Guided Practice; LAB D | Mastery deliverable 6; Incident 09.1 step 3 (version re-score) | LAB D version table; clean-vs-capture paired scores |
 | Generative failure guardrails | 9.7 | 9.7 Guided Practice; LAB E | Mastery deliverable 7; Incident 09.1 steps 3–6 | LAB E failure-rate table with guardrail on/off and token cost |
-| Pinned source trace | 9.1, 9.2, 9.5, 9.7; §05 Production Source Trace | LABs B, D, E source reading | Mastery deliverable 9 | Trace of `smart_resize`, `tokenize_with_images`, `anls`, `relaxed_correctness`, `ocrbench_process_results`, olmocr retries and `BaselineTest` at pinned commits |
+| Pinned source trace | 9.1, 9.2, 9.5, 9.7; §05 Production Source Trace | LABs B, D, E source reading | Mastery deliverable 9 | Trace of `smart_resize`, `tokenize_with_images`, `anls`, `relaxed_correctness`, `ocrbench_process_results`, OmniDocBench `clean_string`/`call_Edit_dist`, olmocr retries and `BaselineTest` at pinned commits |
 
 ## 11 Exit Criteria & Module Wrap-Up
 
