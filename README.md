@@ -100,7 +100,7 @@ Intensive AI Engineer/
 │   ├── DEPTH-CONTRACT.md           ← Defines the standard for mastery vs topic coverage
 │   └── ENGINEERING-LEARNING-PROTOCOL.md ← The rigorous loops used to execute modules
 │
-├── vision-language-models/         ← SATELLITE: VLM 80/20
+├── vision-language-models/         ← SATELLITE: VLM, 12 modules in core format
 ├── speech-ai/                      ← SATELLITE: Speech, 13 modules in core format
 ├── generative-media/               ← SATELLITE: Generative media 80/20
 ├── world-models-embodied-ai/       ← SATELLITE: World models 80/20

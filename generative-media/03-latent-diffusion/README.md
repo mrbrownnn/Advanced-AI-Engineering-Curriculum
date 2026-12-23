@@ -22,7 +22,7 @@ This module covers the two-stage architecture, the compute saved by the downsamp
 - The noise schedule, forward process, and ε-prediction objective belong to [Generative Media Module 02](../02-diffusion/README.md).
 - Replacing the UNet with a transformer over latent patches belongs to [Generative Media Module 04](../04-diffusion-transformers/README.md).
 - Samplers, step counts, and serving an image pipeline belong to [Generative Media Module 06](../06-image-generation/README.md).
-- The CLIP text encoder itself belongs to [VLM Module 02](../../vision-language-models/02-contrastive-learning/README.md).
+- The CLIP text encoder itself belongs to [VLM Module 03](../../vision-language-models/03-contrastive-image-text-pretraining/README.md).
 
 **Research status:** satellite 80/20 revision, audited 2026-11-28 (first written 2026-11-26). Element counts, attention costs, and the CFG algebra below are derived in the text.
 - *Verified 2026-11-28* against pinned sources (see §05 source trace):
@@ -386,7 +386,7 @@ Extrapolating the noise prediction pushes the implied clean latent toward region
 
 - [High-Resolution Image Synthesis with Latent Diffusion Models](https://arxiv.org/abs/2112.10752) — Rombach et al. (CVPR 2022). Reading pointers: §3.1 perceptual compression and regularization; §3.3 conditioning via cross-attention; the study of downsampling factors $f$.
 - [Classifier-Free Diffusion Guidance](https://arxiv.org/abs/2207.12598) — Ho and Salimans (2022). Reading pointer: the guided score formula and the conditioning-dropout training procedure.
-- [Learning Transferable Visual Models From Natural Language Supervision (CLIP)](https://arxiv.org/abs/2103.00020) — Radford et al. (2021). The text encoder family used for conditioning; see [VLM Module 02](../../vision-language-models/02-contrastive-learning/README.md).
+- [Learning Transferable Visual Models From Natural Language Supervision (CLIP)](https://arxiv.org/abs/2103.00020) — Radford et al. (2021). The text encoder family used for conditioning; see [VLM Module 03](../../vision-language-models/03-contrastive-image-text-pretraining/README.md).
 
 **WORKLOAD-DEPENDENT / FRONTIER**
 
