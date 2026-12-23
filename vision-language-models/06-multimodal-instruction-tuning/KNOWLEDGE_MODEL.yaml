@@ -113,7 +113,7 @@ mechanisms:
     evidence_ids: ["CLM-004", "CLM-006", "CLM-008", "CLM-009", "CLM-018"]
     derived_from: []
   - id: "MECH-05"
-    description: "The loss mask decides which positions teach: LLaVA supervises answers and the stop token and masks image positions; HF/TRL defaults label every non-padding position unless an assistant mask from a {% generation %} template is used."
+    description: "The loss mask decides which positions teach: LLaVA supervises answers and the stop token and masks image positions; TRL's conversational/text collate path labels every non-padding position unless an assistant mask from a {% generation %} template is used, while prompt-completion data has its prompt masked by default (completion_only_loss)."
     evidence_ids: ["CLM-001", "CLM-004", "CLM-006", "CLM-008", "CLM-009", "CLM-010", "CLM-016", "CLM-022"]
     derived_from: ["MECH-04"]
   - id: "MECH-06"
@@ -123,8 +123,8 @@ mechanisms:
 
 mathematical_models:
   - id: "MATH-01"
-    description: "Per-stage masked objective over a trainable subset; optimizer steps, warm-up steps and LR ratios per stage."
-    evidence_ids: ["CLM-030"]
+    description: "Per-stage masked objective over a trainable subset; optimizer steps, warm-up steps and LR ratios per stage; reported wall-clock and device count."
+    evidence_ids: ["CLM-030", "CLM-033"]
     derived_from: ["MECH-01"]
   - id: "MATH-02"
     description: "Weight-and-optimizer bytes 2 P_frozen + 16 P_train; LLM FLOPs 6N/4N/2N per token; projector and LoRA parameter counts; unfreezing delta 14 P_V."
@@ -153,7 +153,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-008", "CLM-009"]
     derived_from: ["MECH-04", "MECH-05"]
   - id: "IMPL-03"
-    description: "TRL VLM collator labels (clone, padding -100, optional assistant mask defaulting off), truncation rules, and the runtime placeholder-label hypothesis."
+    description: "TRL VLM collator labels by dataset format (clone and padding -100; optional assistant mask defaulting off for messages/text; prompt masked by default for prompt-completion), truncation rules, and the runtime placeholder-label hypothesis for the conversational path."
     evidence_ids: ["CLM-010", "CLM-011"]
     derived_from: ["MECH-05", "IMPL-02"]
   - id: "IMPL-04"
@@ -213,7 +213,7 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "LLaVA-1.5 training time with its hardware statement, and venues of papers whose arXiv metadata states none."
+    description: "Venues of seven papers cited as arXiv preprints or technical reports (PaliGemma, NVLM, Qwen2.5-VL, LLaVA-OneVision-1.5, Qwen3-VL, 2603.27744, 2611.26917)."
     evidence_ids: ["CLM-003"]
     derived_from: []
 

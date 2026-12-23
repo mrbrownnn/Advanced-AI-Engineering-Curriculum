@@ -1,7 +1,7 @@
 module: "06-multimodal-instruction-tuning"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of the multimodal instruction-tuning module, split from vision-language-models/04-multimodal-training (staged training, templates and placeholders, loss masks, stage cost). Papers read by section from arXiv PDF text on 2026-12-22 (2304.08485, 2310.03744, 2402.07865, 2406.16860, 2405.02246, 2403.09611, 2407.07726, 2408.03326, 2409.11402, 2502.13923, 2504.10479, 2509.23661, 2511.21631, 2603.27744, 2610.18598) or at abstract level (2503.07603, 2611.26917, 2502.11740), as stated per claim. Source files read statically at pinned commits of haotian-liu/LLaVA, huggingface/transformers, huggingface/trl, huggingface/nanoVLM and TRI-ML/prismatic-vlms on 2026-12-22; nothing executed. Corrections against the old README: the single-stage finding is taught as contested (Cambrian-1 Finding 3 disagrees with Prismatic); masking of image positions is a per-codebase fact, not a general one; TRL runtime placeholder-label behaviour is a hypothesis (CLM-011). The 2/16-byte and 6N/4N cost model is a derivation (CLM-028). Worked numbers are checked by the README python block."
+change_reason: "First core-format revision of the multimodal instruction-tuning module, split from vision-language-models/04-multimodal-training (staged training, templates and placeholders, loss masks, stage cost). Papers read by section from arXiv PDF text on 2026-12-22 (2304.08485, 2310.03744, 2402.07865, 2406.16860, 2405.02246, 2403.09611, 2407.07726, 2408.03326, 2409.11402, 2502.13923, 2504.10479, 2509.23661, 2511.21631, 2603.27744, 2610.18598) or at abstract level (2503.07603, 2611.26917, 2502.11740), as stated per claim. Source files read statically at pinned commits of haotian-liu/LLaVA, huggingface/transformers, huggingface/trl, huggingface/nanoVLM and TRI-ML/prismatic-vlms on 2026-12-22; nothing executed. Corrections against the old README: the single-stage finding is taught as contested (Cambrian-1 Finding 3 disagrees with Prismatic); masking of image positions is a per-codebase fact, not a general one; TRL runtime placeholder-label behaviour is a hypothesis (CLM-011). The 2/16-byte and 6N/4N cost model is a derivation (CLM-028). Worked numbers are checked by the README python block. Review 2026-12-23: LLaVA-1.5 training time and hardware verified against the paper and the pinned repo README/scripts (CLM-033, which also records four venues; seven venues remain TODO_VERIFY in CLM-003); CLM-010/CLM-011 scoped by dataset format, because SFTTrainer defaults completion_only_loss to True for prompt-completion data."
 out_of_scope_candidates:
   - "Data mixtures, sampling, synthetic/recaptioned data, catastrophic forgetting of text skills, text-only replay, multimodal preference tuning: Vision-Language Module 07."
   - "Projector, Q-Former, resampler and cross-attention architecture design: Vision-Language Module 05."
@@ -31,13 +31,13 @@ claims:
     applicability: "Reproducing or comparing against the LLaVA-1.5 stage plan."
     curriculum_usage: { lessons: ["6.1"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
   - id: CLM-003
-    claim: "TODO_VERIFY: (a) LLaVA-1.5's reported training time (about 6 h pretraining and about 20 h tuning, per its Section 3 text) was not re-read together with its hardware statement, so no time-per-hardware figure is taught; (b) publication venues of 2405.02246, 2403.09611, 2407.07726, 2408.03326, 2409.11402, 2502.13923, 2509.23661, 2511.21631, 2603.27744, 2611.26917 and 2502.11740 are not stated in their arXiv metadata and are not given in the module."
+    claim: "TODO_VERIFY: publication venues of 2407.07726 (PaliGemma), 2409.11402 (NVLM), 2502.13923 (Qwen2.5-VL), 2509.23661 (LLaVA-OneVision-1.5), 2511.21631 (Qwen3-VL), 2603.27744 and 2611.26917 were not found (searched 2026-12-23: arXiv metadata for all; web search for 2407.07726, 2409.11402, 2603.27744, 2611.26917; OpenReview for 2409.11402, CoRR only); they are cited as arXiv preprints or technical reports and no venue is given in the module."
     provenance: TODO_VERIFY
     domain: bibliography
     concepts: [open_questions]
     confidence: low
     currentness_status: "UNVERIFIED"
-    limitations: ["Placeholder; must not support any required outcome."]
+    limitations: ["Placeholder; must not support any required outcome. The three technical reports were not searched beyond arXiv metadata."]
     applicability: "Research backlog."
     curriculum_usage: { lessons: ["6.1"], labs: [], assessments: [] }
   - id: CLM-004
@@ -170,7 +170,7 @@ claims:
     applicability: "Computing placeholder counts and producing assistant masks."
     curriculum_usage: { lessons: ["6.4", "6.5"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
   - id: CLM-010
-    claim: "At huggingface/trl commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, trl/trainer/sft_trainer.py DataCollatorForVisionLanguageModeling (l.274) builds labels = output['input_ids'].clone(), sets labels[output['attention_mask'] == 0] = -100, and only if self.assistant_only_loss sets labels[output.pop('assistant_masks') == 0] = -100 (l.445-448; same shape at l.563-566 for prompt-completion); assistant_only_loss defaults to False (l.364) and its docstring (l.312-315) says it requires a conversational dataset, transformers>=5.18.0 and a chat template with {% generation %} markers; no explicit masking of image-placeholder ids appears in this collator. truncation_mode='keep_end' is rejected for vision datasets because image tokens may be silently dropped (l.866-871), and truncation is input_ids[:, : self.max_length] (l.521-524)."
+    claim: "At huggingface/trl commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, trl/trainer/sft_trainer.py DataCollatorForVisionLanguageModeling (l.274) builds labels = output['input_ids'].clone(), sets labels[output['attention_mask'] == 0] = -100, and only if self.assistant_only_loss sets labels[output.pop('assistant_masks') == 0] = -100 in _collate_language_modeling (l.445-448, used for 'messages' or text datasets); _collate_prompt_completion instead sets labels[completion_mask == 0] = -100 only if self.completion_only_loss (l.563-566); SFTTrainer sets completion_only_loss = True when SFTConfig.completion_only_loss is None (the default) and the dataset has 'prompt' and 'completion' keys (sft_trainer.py l.1122-1123; sft_config.py l.267-276) and passes it to this collator (l.1146), so prompt-completion data has its prompt, including any image placeholders in it, masked by default; assistant_only_loss defaults to False (l.364) and its docstring (l.312-315) says it requires a conversational dataset, transformers>=5.18.0 and a chat template with {% generation %} markers; no explicit masking of image-placeholder ids appears in this collator. truncation_mode='keep_end' is rejected for vision datasets because image tokens may be silently dropped (l.866-871), and truncation is input_ids[:, : self.max_length] (l.521-524)."
     provenance: VERIFIED_FACT
     domain: runtime_implementation
     concepts: [loss_mask, assistant_mask, framework_defaults, post_splice_truncation]
@@ -184,24 +184,24 @@ claims:
         commit: "0c20001ed88dc3d83b67143c3b5acd8766b1c2fb"
         verification_date: "2026-12-22"
         file: "trl/trainer/sft_trainer.py"
-        symbol: "DataCollatorForVisionLanguageModeling (l.274; labels l.445-448, l.563-566; default l.364; docstring l.312-315); truncation (l.521-524); SFTTrainer keep_end check (l.866-871)"
+        symbol: "DataCollatorForVisionLanguageModeling (l.274; torch_call dispatch l.368-382; _collate_language_modeling labels l.445-448; _collate_prompt_completion labels l.563-566; default l.364; docstring l.312-315); truncation (l.521-524); SFTTrainer keep_end check (l.866-871); completion_only_loss default l.1122-1123 and collator construction l.1143-1151; trl/trainer/sft_config.py completion_only_loss field l.267-276"
         url: "https://github.com/huggingface/trl/blob/0c20001ed88dc3d83b67143c3b5acd8766b1c2fb/trl/trainer/sft_trainer.py"
         accessed_at: "2026-12-22"
     limitations: ["Static reading; runtime behaviour with a given processor is CLM-011."]
     applicability: "Auditing labels produced by TRL for VLM SFT."
     curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B"], assessments: ["Incident-06.1", "Production-Source-Trace"] }
   - id: CLM-011
-    claim: "With TRL's DataCollatorForVisionLanguageModeling at commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, assistant_only_loss=False and the HF LLaVA processor/model at transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, image-placeholder positions carry non-ignored labels (the image token id) at runtime and therefore contribute to the training loss."
+    claim: "For a conversational ('messages') or standard text dataset, with TRL's DataCollatorForVisionLanguageModeling at commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, assistant_only_loss=False and the HF LLaVA processor/model at transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, image-placeholder positions carry non-ignored labels (the image token id) at runtime and therefore contribute to the training loss. Static reading supports this (CLM-008, CLM-010: no image-token masking in sft_trainer.py, SFTTrainer.compute_loss or modeling_llava forward; the collator docstring's example output keeps Qwen2.5-VL image-pad ids 151655 in labels), but nothing was run. Not claimed for prompt-completion datasets, where SFTTrainer's default completion_only_loss masks the prompt and its placeholders (CLM-010), nor with assistant_only_loss=True, where only generation-block tokens keep labels."
     provenance: HYPOTHESIS
     domain: runtime_implementation
     concepts: [loss_mask, image_placeholder, framework_defaults]
     confidence: medium
     currentness_status: "HYPOTHESIS / STATIC READING ONLY"
     hypothesis:
-      prediction: "For a one-image sample at 336 px, (labels == image_token_id).sum() is about 576 (the expanded placeholder count) and the decoded supervised positions include prompt text."
+      prediction: "For a one-image conversational sample at 336 px, (labels == image_token_id).sum() is about 576 (the expanded placeholder count, consistent with processing_llava.py l.66-68 for strategy 'default' and num_additional_image_tokens=1) and the decoded supervised positions include prompt text; the same sample in prompt-completion form under default SFTConfig gives a count of 0."
       measurement_target: "Per-sample counts of labels equal to the image token id, labels != -100, and decoded supervised text from the collator output, with assistant_only_loss False and True, at the pinned commits."
-      falsifying_observation: "The placeholder-label count is 0 under default flags at the pinned commits (some component masks them), in which case record which component does."
-    limitations: ["Depends on the processor and model class; other VLM classes may mask image tokens in their own code."]
+      falsifying_observation: "The placeholder-label count is 0 for the conversational sample under default flags at the pinned commits (some component masks them), in which case record which component does."
+    limitations: ["Depends on the processor and model class; other VLM classes may mask image tokens in their own code.", "Scoped to the language-modeling collate path; dataset format decides which path runs (CLM-010)."]
     applicability: "Deciding whether explicit placeholder masking is needed in a TRL VLM run."
     curriculum_usage: { lessons: ["6.5"], labs: ["LAB-B"], assessments: ["Incident-06.1"] }
   - id: CLM-012
@@ -277,7 +277,7 @@ claims:
     concepts: [encoder_unfreezing, lora, loss_mask, trainable_fraction]
     confidence: high
     currentness_status: "WORKLOAD-DEPENDENT"
-    evidence: [{ source_type: paper, tier: 1, title: "What matters when building vision-language models?", authors: "Hugo Laurençon et al.", year: "2024", url: "https://arxiv.org/abs/2405.02246", section: "Section 3.2 Finding 3; Section 4.2", accessed_at: "2026-12-22" }]
+    evidence: [{ source_type: paper, tier: 1, title: "What matters when building vision-language models?", authors: "Hugo Laurençon et al.", year: "2024", url: "https://arxiv.org/abs/2405.02246", section: "Section 3.2 Finding 3; Section 4.2 (NeurIPS 2024 per proceedings, CLM-033)", accessed_at: "2026-12-22" }]
     limitations: ["Author-reported for the Idefics2 architectures and data."]
     applicability: "Choosing LoRA versus full unfreezing."
     curriculum_usage: { lessons: ["6.2", "6.5", "6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
@@ -288,7 +288,7 @@ claims:
     concepts: [encoder_unfreezing, resolution_dependence]
     confidence: high
     currentness_status: "WORKLOAD-DEPENDENT"
-    evidence: [{ source_type: paper, tier: 1, title: "MM1", authors: "Brandon McKinzie et al.", year: "2024", url: "https://arxiv.org/abs/2403.09611", section: "Appendix B.2; Appendix C, Figure 10c", accessed_at: "2026-12-22" }]
+    evidence: [{ source_type: paper, tier: 1, title: "MM1", authors: "Brandon McKinzie et al.", year: "2024", url: "https://arxiv.org/abs/2403.09611", section: "Appendix B.2; Appendix C, Figure 10c (ECCV 2024 per ECVA, CLM-033)", accessed_at: "2026-12-22" }]
     limitations: ["Author-reported metric deltas at MM1's scale and benchmarks."]
     applicability: "Deciding encoder unfreezing by resolution."
     curriculum_usage: { lessons: ["6.7"], labs: ["LAB-E"], assessments: ["Incident-06.1", "Mastery-06"] }
@@ -311,7 +311,7 @@ claims:
     confidence: high
     currentness_status: "CURRENT PRACTICE (2024-2025)"
     evidence:
-      - { source_type: paper, tier: 1, title: "LLaVA-OneVision", authors: "Bo Li et al.", year: "2024", url: "https://arxiv.org/abs/2408.03326", section: "Training strategy, Table 1", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "LLaVA-OneVision", authors: "Bo Li et al.", year: "2024", url: "https://arxiv.org/abs/2408.03326", section: "Training strategy, Table 1 (TMLR per OpenReview, CLM-033)", accessed_at: "2026-12-22" }
       - { source_type: paper, tier: 1, title: "LLaVA-OneVision-1.5", authors: "Xiang An et al.", year: "2025", url: "https://arxiv.org/abs/2509.23661", section: "Training stages", accessed_at: "2026-12-22" }
     limitations: ["Recipe descriptions, not ablations of staging."]
     applicability: "Current open recipes that keep a projector-alignment stage."
@@ -393,7 +393,7 @@ claims:
     concepts: [visual_knowledge_forgetting]
     confidence: medium
     currentness_status: "FRONTIER (2025); boundary with Module 07"
-    evidence: [{ source_type: paper, tier: 1, title: "Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent", authors: "Junda Wu et al.", year: "2025", url: "https://arxiv.org/abs/2502.11740", section: "Abstract", accessed_at: "2026-12-22" }]
+    evidence: [{ source_type: paper, tier: 1, title: "Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent", authors: "Junda Wu et al.", year: "2025", url: "https://arxiv.org/abs/2502.11740", section: "Abstract (Findings of EMNLP 2025 per ACL Anthology, CLM-033)", accessed_at: "2026-12-22" }]
     limitations: ["Abstract-level; forgetting is taught in Vision-Language Module 07."]
     applicability: "Boundary pointer from unfreezing decisions to forgetting measurement."
     curriculum_usage: { lessons: ["6.7"], labs: [], assessments: [] }
@@ -455,7 +455,7 @@ claims:
     applicability: "Label audits and truncation planning."
     curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B", "LAB-D"], assessments: ["Mastery-06"] }
   - id: CLM-030
-    claim: "LLaVA-1.5's stages are ceil(558000/256) = 2,180 and ceil(665000/128) = 5,196 optimizer steps for one epoch (about 65 and 156 warm-up steps at 3%), with a 50x stage LR ratio (1e-3 / 2e-5); original LLaVA stage 1 is ceil(595000/128) = 4,649 steps; global batches 256 and 128 equal 32x8 and 16x8 per-device batches, consistent with 8 devices at gradient accumulation 1; Qwen3-VL's S0 is 67 of about 2,167B stage tokens (3.1%); a 20-25% compute saving from dropping stage 1 fits the 4N/6N model if stage 2 processes 2.0-2.7x the tokens of stage 1; a budget-matched one-stage arm adds 4T1/6 stage-2 tokens (about 297,600 samples of 800 tokens, 0.45 epoch of 665K)."
+    claim: "LLaVA-1.5's stages are ceil(558000/256) = 2,180 and ceil(665000/128) = 5,196 optimizer steps for one epoch (about 65 and 156 warm-up steps at 3%), with a 50x stage LR ratio (1e-3 / 2e-5); original LLaVA stage 1 is ceil(595000/128) = 4,649 steps; global batches 256 and 128 equal 32 x 1 x 8 and 16 x 1 x 8 (per-device batch x gradient accumulation x devices), matching the 8 A100s and gradient_accumulation_steps 1 stated by the paper, README and scripts (CLM-033); Qwen3-VL's S0 is 67 of about 2,167B stage tokens (3.1%); a 20-25% compute saving from dropping stage 1 fits the 4N/6N model if stage 2 processes 2.0-2.7x the tokens of stage 1; a budget-matched one-stage arm adds 4T1/6 stage-2 tokens (about 297,600 samples of 800 tokens, 0.45 epoch of 665K)."
     provenance: DERIVED
     domain: training_cost
     concepts: [stage_plan, learning_rate_schedule, single_stage_training]
@@ -463,10 +463,10 @@ claims:
     currentness_status: "DERIVED"
     assumptions:
       - "Dataset sizes and batches from CLM-001, CLM-002, CLM-005; last partial batch kept (ceil)."
-      - "Gradient accumulation of 1 for the device-count inference; the actual hardware is unverified (CLM-003)."
+      - "Device count 8 and gradient accumulation 1 are taken from CLM-033."
       - "Qwen3-VL token sizes are the report's rounded values (CLM-021)."
       - "Stage-1 compute 4N and stage-2 compute 6N per token (CLM-028); encoder forward ignored; 800 tokens per stage-2 sample is assumed."
-    derivation: "558000/256 = 2179.7 -> 2180; 665000/128 = 5195.3 -> 5196; 0.03*2180 = 65.4; 0.03*5196 = 155.9. 1e-3/2e-5 = 50. 595000/128 = 4648.4 -> 4649. 256 = 32*8; 128 = 16*8. 67/(67+1000+1000+100) = 0.0309. f = 4T1/(4T1 + 6T2) -> T2/T1 = 4(1-f)/(6f): f = 0.25 -> 2.0; f = 0.20 -> 2.67. Extra tokens 4*3.5712e8/6 = 2.3808e8; /800 = 297,600; /665,000 = 0.45."
+    derivation: "558000/256 = 2179.7 -> 2180; 665000/128 = 5195.3 -> 5196; 0.03*2180 = 65.4; 0.03*5196 = 155.9. 1e-3/2e-5 = 50. 595000/128 = 4648.4 -> 4649. 256 = 32*1*8; 128 = 16*1*8. 67/(67+1000+1000+100) = 0.0309. f = 4T1/(4T1 + 6T2) -> T2/T1 = 4(1-f)/(6f): f = 0.25 -> 2.0; f = 0.20 -> 2.67. Extra tokens 4*3.5712e8/6 = 2.3808e8; /800 = 297,600; /665,000 = 0.45."
     limitations: ["The consistency check does not verify Prismatic's accounting."]
     applicability: "Scheduling stages and budget-matching ablations."
     curriculum_usage: { lessons: ["6.1", "6.3"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-06"] }
@@ -500,3 +500,31 @@ claims:
     related_claims: ["CLM-016", "CLM-017", "CLM-019"]
     applicability: "Choosing encoder LR ratio and warm-up."
     curriculum_usage: { lessons: ["6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-033
+    claim: "LLaVA-1.5 Section 3.3 ('Computational cost') reports '~6 hours of pretraining and ~20 hours of visual instruction tuning, using 8x A100s'. The repository README at haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd states 'LLaVA is trained on 8 A100 GPUs with 80GB memory' and lists pretraining at about 5.5 h for LLaVA-v1.5-13B on 8x A100 (80G) and about 3.5 h for 7B, and instruction tuning at about 20 h for 13B on 8x A100 (80G) and about 10 h for 7B on 8x A100 (40G); scripts/v1_5/pretrain.sh and finetune.sh (both vicuna-13b-v1.5) set per_device_train_batch_size 32 and 16 with gradient_accumulation_steps 1. Venues: 2405.02246 (Idefics2 study) NeurIPS 2024; 2403.09611 (MM1) ECCV 2024; 2408.03326 (LLaVA-OneVision) TMLR; 2502.11740 Findings of EMNLP 2025."
+    provenance: VERIFIED_FACT
+    domain: bibliography
+    concepts: [stage_plan, training_flops]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Improved Baselines with Visual Instruction Tuning", authors: "Haotian Liu et al.", year: "2023", url: "https://arxiv.org/abs/2310.03744", section: "Section 3.3 Computational cost", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA README training times and v1.5 launch scripts"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "README.md; scripts/v1_5/pretrain.sh; scripts/v1_5/finetune.sh"
+        symbol: "README Train section (hardware statement; pretrain time about l.317; tuning time about l.364); pretrain.sh l.18, l.20; finetune.sh l.20, l.22"
+        entry_point: "README.md Train section"
+        execution_path: "README hardware statement -> per-stage time per model size -> launch scripts per-device batch and gradient accumulation"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/README.md"
+        accessed_at: "2026-12-23"
+      - { source_type: paper, tier: 1, title: "What matters when building vision-language models? (NeurIPS 2024 proceedings)", authors: "Hugo Laurençon et al.", year: "2024", url: "https://proceedings.neurips.cc/paper_files/paper/2024/hash/a03037317560b8c5f2fb4b6466d4c439-Abstract.html", section: "Proceedings record", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "MM1 (ECCV 2024 paper page)", authors: "Brandon McKinzie et al.", year: "2024", url: "https://www.ecva.net/papers/eccv_2024/papers_ECCV/html/4237_ECCV_2024_paper.php", section: "ECCV 2024 paper page", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 2, title: "LLaVA-OneVision (OpenReview TMLR forum)", authors: "Bo Li et al.", year: "2024", url: "https://openreview.net/forum?id=zKv8qULV6n", section: "Forum decision 'Accepted by TMLR'", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent (ACL Anthology)", authors: "Junda Wu et al.", year: "2025", url: "https://aclanthology.org/2025.findings-emnlp.123/", section: "Findings of EMNLP 2025, pp. 2282-2295", accessed_at: "2026-12-23" }
+    limitations: ["The paper's computational-cost paragraph names no model size; that its 6 h / 20 h match the README's 13B row is an inference, not a statement of the paper.", "Wall-clock times are author-reported and depend on the software stack of 2023."]
+    applicability: "Budgeting LLaVA-1.5-style stages and checking device-count assumptions; citing venues."
+    curriculum_usage: { lessons: ["6.1"], labs: ["LAB-A"], assessments: ["Mastery-06"] }

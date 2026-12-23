@@ -32,7 +32,7 @@ Scope boundaries:
 **Research cutoff:** 2026-12-22.
 - LLaVA (arXiv 2304.08485), LLaVA-1.5 (2310.03744), Prismatic (2402.07865), Cambrian-1 (2406.16860), Idefics2 (2405.02246), MM1 (2403.09611), PaliGemma (2407.07726), LLaVA-OneVision (2408.03326), NVLM (2409.11402), Qwen2.5-VL (2502.13923), InternVL3 (2504.10479), LLaVA-OneVision-1.5 (2509.23661), Qwen3-VL (2511.21631), 2603.27744 and 2610.18598 were read by section from the arXiv PDF text on 2026-12-22. 2503.07603, 2611.26917 and 2502.11740 were read at abstract level. The registry records which.
 - Source files were read statically at pinned commits of haotian-liu/LLaVA, huggingface/transformers, huggingface/trl, huggingface/nanoVLM and TRI-ML/prismatic-vlms on 2026-12-22. Nothing was executed.
-- Open verification items: LLaVA-1.5 training-time hardware, and venues of papers whose arXiv metadata states none (TODO_VERIFY, CLM-003). The TRL runtime label behaviour is a hypothesis with a falsification step in LAB B (**H**, CLM-011), not a fact.
+- Re-verified on 2026-12-23: LLaVA-1.5 training time and hardware, and four venues (CLM-033). Open verification item: no peer-reviewed venue found for seven papers, cited here as arXiv preprints or technical reports (TODO_VERIFY, CLM-003). The TRL runtime label behaviour is a hypothesis with a falsification step in LAB B (**H**, CLM-011), not a fact.
 
 **Module Orientation**
 
@@ -179,7 +179,7 @@ Step by step:
 - Stage 2 launched without `--pretrain_mm_mlp_adapter`: the projector starts random, and the run is silently a single-stage run.
 - A stage-1 LR (1e-3) applied to the LLM in stage 2: 50 times the LLaVA-1.5 stage-2 LR (**D**, CLM-030).
 - `--version` left at `plain` for instruction data: the model is trained on captions formatted as answers.
-- Per-device batch copied without the device count: LLaVA-1.5's global 256 and 128 equal 32×8 and 16×8, consistent with 8 devices if gradient accumulation is 1 (**D**, CLM-030). The training-time hardware is unverified (TODO_VERIFY, CLM-003).
+- Per-device batch copied without the device count: LLaVA-1.5's scripts set 32 and 16 per device with `gradient_accumulation_steps 1` on 8 A100s (**O**, CLM-033), so the global 256 and 128 are 32×1×8 and 16×1×8 (**D**, CLM-030). On 4 GPUs the same scripts give 128 and 64 unless accumulation is doubled.
 
 **Worked Example (LLaVA-1.5 stage plan, one epoch each):**
 
@@ -190,6 +190,7 @@ Step by step:
 
 - Stage LR ratio: 1e-3 / 2e-5 = 50. Original LLaVA stage 1: 595K / 128 → 4,649 steps at LR 2e-3 (**D**, CLM-030).
 - Qwen3-VL S0 is 67B of about 2,167B stage tokens (67 + ~1,000 + ~1,000 + 100), about 3.1%, using the report's rounded sizes (**D**, CLM-030).
+- Wall clock (author-reported): LLaVA-1.5 states "∼6 hours of pretraining and ∼20 hours of visual instruction tuning, using 8× A100s". The repo README gives 13B ≈ 5.5 h / ≈ 20 h on 8× A100 80G and 7B ≈ 3.5 h / ≈ 10 h (tuning on 8× A100 40G) (**O**, CLM-033). The paper's figures match the 13B row; that match is our inference, since the paragraph names no model size. For 13B, where both stages ran on 8× A100 80G, stage 2 takes about 20/5.5 ≈ 3.6× stage 1's time. The $6N$ versus $4N$ per-token cost (Lesson 6.2) and 665K versus 558K samples explain $1.5 \cdot 665/558 \approx 1.79\times$; the remainder would have to come from longer stage-2 sequences and ZeRO-3 communication. That split is not decomposed by the authors; LAB A measures step time per stage (times **O**, CLM-033; split **D**, CLM-028).
 
 **Knowledge Check:** Which LLaVA flag makes stage 1 "projector only", and which line in `train.py` enforces it? Why is a template change between stages part of the stage plan rather than a data detail?
 
@@ -434,15 +435,15 @@ Step by step:
 - **Loss mask:** labels set to `-100` are ignored by cross-entropy (**O**, CLM-004).
 - **LLaVA loss targets:** "only green sequence/tokens are used to compute the loss": the assistant answers and the stop marker (`###` with Vicuna-v0) (**O**, CLM-001).
 - **Answer-only and text-only losses in later recipes:** Idefics2 computes the loss only on answer tokens in SFT (**O**, CLM-016); InternVL3 "restrict[s] the loss computation exclusively to text tokens" with a weighted per-token loss (**O**, CLM-022).
-- **Framework default:** TRL's `DataCollatorForVisionLanguageModeling` clones `input_ids` into `labels`, sets padding positions to `-100`, and masks non-assistant tokens only `if self.assistant_only_loss`, which defaults to `False` (**O**, CLM-010).
+- **Framework default, by dataset format:** TRL's `DataCollatorForVisionLanguageModeling` clones `input_ids` into `labels` and sets padding positions to `-100`. For conversational (`messages`) or text data it masks non-assistant tokens only `if self.assistant_only_loss`, which defaults to `False`. For prompt-completion data it masks the prompt `if self.completion_only_loss`, and `SFTTrainer` sets that to `True` when the config leaves it `None` (the default) and the dataset has `prompt` and `completion` keys (**O**, CLM-010).
 - **Assistant mask:** `return_assistant_tokens_mask` is "only available for chat templates that support it via the `{% generation %}` keyword" (**O**, CLM-009).
 - **Supervised-token share:** $s = n_{\text{ans}} / (n_{\text{img}} + n_{\text{prompt}} + n_{\text{ans}})$.
 
 **Mechanism Explanation:**
 - Every position costs compute; only labelled positions teach. A short VQA answer buys very little gradient per FLOP.
 - The stop token must be supervised. Without it, the model never learns to end an answer (LLaVA supervises it explicitly) (**O**, CLM-001).
-- Image positions should carry no loss. In the LLaVA repo they get `IGNORE_INDEX` during the splice (**O**, CLM-006). In HF `modeling_llava` the `labels` go straight to `self.loss_function` with no placeholder masking in that file (**O**, CLM-008). So with TRL's default collator, the question "do placeholder positions carry labels?" depends on whether anything else masks them.
-- Static reading suggests nothing does at the pinned commits. That is a hypothesis to falsify in LAB B, not a fact (**H**, CLM-011).
+- Image positions should carry no loss. In the LLaVA repo they get `IGNORE_INDEX` during the splice (**O**, CLM-006). In HF `modeling_llava` the `labels` go straight to `self.loss_function` with no placeholder masking in that file (**O**, CLM-008). So with TRL, the question "do placeholder positions carry labels?" depends first on the dataset format. In prompt-completion form the image sits in the prompt, which is masked by default (**O**, CLM-010). In conversational form only padding is masked by default, and the answer depends on whether anything else masks the placeholders.
+- Static reading of the conversational path suggests nothing does at the pinned commits: no image-token reference in `sft_trainer.py`, and the collator docstring's own example output keeps Qwen2.5-VL image-pad ids in `labels`. That is a hypothesis to falsify in LAB B, not a fact (**H**, CLM-011).
 - Labels are shifted by one inside the loss (position $i$ predicts token $i+1$). Counting labelled positions ignores this shift; the share changes by at most one position per sample.
 - Per-token averaging pools all labelled tokens in a batch, so long answers dominate. Per-sample averaging gives each sample equal weight. They are different objectives; decide which one you want.
 - Prefix-LM models like PaliGemma can attend bidirectionally over image + prefix, and putting loss on the prefix is an ablation in its paper, not its default (**O**, CLM-018).
@@ -451,12 +452,19 @@ Step by step:
 
 ```text
 l.364      assistant_only_loss: bool = False
+# _collate_language_modeling  ("messages" or text datasets)
 l.445-448  labels = output["input_ids"].clone()
            labels[output["attention_mask"] == 0] = -100
            if self.assistant_only_loss:
                labels[output.pop("assistant_masks") == 0] = -100
+# _collate_prompt_completion  ("prompt" + "completion" datasets)
+l.563-566  labels = input_ids.clone(); labels[attention_mask == 0] = -100
+           if self.completion_only_loss: labels[completion_mask == 0] = -100
+# SFTTrainer.__init__
+l.1122-1123  if args.completion_only_loss is None:
+                 self.completion_only_loss = "prompt" in dataset_sample and "completion" in dataset_sample
 ```
-- What to observe: under the default flag the only masked positions are padding. Placeholder positions hold the image token id in `input_ids`, so they hold it in `labels` too unless something downstream masks them (**O**, CLM-010). Whether anything does at runtime is CLM-011 (**H**, CLM-011).
+- What to observe: for conversational data under the default flag the only masked positions are padding. Placeholder positions hold the image token id in `input_ids`, so they hold it in `labels` too unless something downstream masks them (**O**, CLM-010). Whether anything does at runtime is CLM-011 (**H**, CLM-011). The same sample stored as prompt-completion gets its prompt masked by default, so converting the dataset format changes the loss mask without any flag change.
 
 **Quantitative Model / Derivation:**
 
@@ -474,7 +482,7 @@ Step by step:
 3. For a batch, compute each sample's weight under both averaging rules.
 
 **Break cases:**
-- No assistant mask and no placeholder mask: user prompts and 576 placeholder positions carry loss; the loss is dominated by an easy target (**D**, CLM-029; runtime behaviour **H**, CLM-011).
+- Conversational data with no assistant mask and no placeholder mask: user prompts and 576 placeholder positions carry loss; the loss is dominated by an easy target (**D**, CLM-029; runtime behaviour **H**, CLM-011).
 - `assistant_only_loss=True` with a template that lacks `{% generation %}` markers: no assistant mask can be produced (**O**, CLM-009, CLM-010).
 - End-of-turn token masked by a template change: answers run on.
 - nanoVLM `BaseCollator._pad_batch` pads labels with `pad_token_id` while `VQACollator._pad_batch` pads with `-100` (**O**, CLM-012): whichever collator your path uses, decode padding labels before training.
@@ -483,16 +491,16 @@ Step by step:
 - Correct mask: $s = 60/676 = 8.9\%$.
 - Short VQA answer of 2 tokens (answer + end marker): $s = 2/618 = 0.32\%$.
 - Batch of both under per-token averaging: $62/1{,}294 = 4.8\%$ of positions supervised; the VQA sample supplies $2/62 = 3.2\%$ of the loss. Under per-sample averaging it supplies 50% (**D**, CLM-029).
-- Padding-only mask (no assistant, no placeholder mask): 676 labelled positions, $576/676 = 85.2\%$ of them placeholders (ignoring the one-position shift) (**D**, CLM-029).
+- Padding-only mask (conversational path, no assistant, no placeholder mask): 676 labelled positions, $576/676 = 85.2\%$ of them placeholders (ignoring the one-position shift) (**D**, CLM-029).
 
 **Knowledge Check:** Why does LLaVA's supervision of `###` matter at inference time? Under per-token averaging, what happens to the influence of short-answer data when long conversations are added to the same batch?
 
-**Guided Practice:** (a) A batch has three samples with 60, 2 and 200 supervised tokens. Give each sample's weight under both averaging rules. (b) Run the TRL VLM collator on 10 samples at the pinned commit with `assistant_only_loss` False and True; for each, print the decoded supervised positions and the count of `labels == image_token_id`.
+**Guided Practice:** (a) A batch has three samples with 60, 2 and 200 supervised tokens. Give each sample's weight under both averaging rules. (b) Run the TRL VLM collator on 10 conversational samples at the pinned commit with `assistant_only_loss` False and True, and on the same samples converted to prompt-completion form with default `completion_only_loss`; for each, print the decoded supervised positions and the count of `labels == image_token_id`.
 
 **Feedback Contract:**
 - *Expected Evidence*:
   - (a) Per-token: 60/262 = 22.9%, 2/262 = 0.76%, 200/262 = 76.3%; per-sample: 33.3% each.
-  - (b) A table per sample; the placeholder-label count reported as measured, which either supports or falsifies CLM-011.
+  - (b) A table per sample and format; the conversational placeholder-label count reported as measured, which either supports or falsifies CLM-011; the prompt-completion count is expected to be 0 from the static reading (CLM-010).
 - *Common Failure*: Trusting the dataset's `role` field or a framework flag without decoding the label tensor.
 - *Diagnostic Hint*: `tokenizer.decode(input_ids[labels != -100])` for one sample before any training run, and `(labels == image_token_id).sum()`.
 - *Concept to Revisit*: Assistant mask; averaging rule.
@@ -657,16 +665,16 @@ Step by step:
 
 **REFERENCE / BASELINE**
 - [Visual Instruction Tuning](https://arxiv.org/abs/2304.08485) — Liu et al., NeurIPS 2023. Reading pointers: §4.2 and Table 2 (input format, loss on answers and stop), the two-stage procedure, App. C hyperparameters (**O**, CLM-001).
-- [Improved Baselines with Visual Instruction Tuning](https://arxiv.org/abs/2310.03744) — Liu et al., CVPR 2024. Reading pointers: §3, Table 3 and 7, App. A.2–A.3 and Table 9 (**O**, CLM-002). Training time and hardware are not re-verified here (TODO_VERIFY, CLM-003).
+- [Improved Baselines with Visual Instruction Tuning](https://arxiv.org/abs/2310.03744) — Liu et al., CVPR 2024. Reading pointers: §3, Table 3 and 7, App. A.2–A.3 and Table 9 (**O**, CLM-002). §3.3 reports ~6 h + ~20 h on 8× A100 (**O**, CLM-033).
 - haotian-liu/LLaVA reference implementation (see trace below) (**O**, CLM-004, CLM-005, CLM-006, CLM-007).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-001, CLM-010, CLM-015, CLM-019 and CLM-021; not a survey of industry adoption): a pinned chat template identical at training and inference; processor-side placeholder expansion with a count assertion; loss on assistant tokens including end-of-turn, never on image placeholders or padding, verified by decoding; a short projector-alignment stage *and* a budget-matched single-stage arm, since the evidence is contested (Lesson 6.3); LLM trained in SFT; encoder frozen at low resolution and unfrozen with a lower LR ratio and warm-up when resolution or OCR demands it; per-group LRs; a checkpoint manifest per stage. 2025–2026 work changes this default in two places: Qwen3-VL keeps a merger-only S0 (**O**, CLM-021) and Gröger et al. report most alignment gains from 10–20% of the data (**O**, CLM-024), so the alignment stage can be short.
 
 **WORKLOAD-DEPENDENT:**
 - one-stage versus two-stage: [Prismatic VLMs](https://arxiv.org/abs/2402.07865) (ICML 2024) against [Cambrian-1](https://arxiv.org/abs/2406.16860) (NeurIPS 2024) (**O**, CLM-014, CLM-015);
-- encoder unfreezing by resolution and architecture: [MM1](https://arxiv.org/abs/2403.09611) (**O**, CLM-017), [What matters when building vision-language models?](https://arxiv.org/abs/2405.02246) (**O**, CLM-016), [PaliGemma](https://arxiv.org/abs/2407.07726) (**O**, CLM-018);
+- encoder unfreezing by resolution and architecture: [MM1](https://arxiv.org/abs/2403.09611) (ECCV 2024) (**O**, CLM-017), [What matters when building vision-language models?](https://arxiv.org/abs/2405.02246) (NeurIPS 2024) (**O**, CLM-016), [PaliGemma](https://arxiv.org/abs/2407.07726) (**O**, CLM-018);
 - frozen versus trained LLM by fusion type: [NVLM](https://arxiv.org/abs/2409.11402) (**O**, CLM-020);
-- stage order and data-stage curriculum: [LLaVA-OneVision](https://arxiv.org/abs/2408.03326) (**O**, CLM-019); [Qwen2.5-VL](https://arxiv.org/abs/2502.13923) encoder-first (**O**, CLM-021);
+- stage order and data-stage curriculum: [LLaVA-OneVision](https://arxiv.org/abs/2408.03326) (TMLR) (**O**, CLM-019); [Qwen2.5-VL](https://arxiv.org/abs/2502.13923) encoder-first (**O**, CLM-021);
 - per-token versus per-sample loss averaging and prefix-LM loss placement (Lesson 6.5).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured ablation on your model):
@@ -677,8 +685,8 @@ Step by step:
 - [Data Organization Matters in Multimodal Instruction Tuning](https://arxiv.org/abs/2603.27744) — Tang et al. (2026): stage order changes outcomes; small-scale (**O**, CLM-023).
 - [Rethinking Projector Training in Multimodal LLMs](https://arxiv.org/abs/2610.18598) — Gröger et al. (2026), NeurIPS 2026 per arXiv comment: 10–20% alignment data, PORTAL, OCR gap (**O**, CLM-024).
 - [What Does the Visual Encoder Buy?](https://arxiv.org/abs/2611.26917) — Ge et al. (2026), abstract only: loss can fall without using the image (**O**, CLM-025).
-- [Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent](https://arxiv.org/abs/2502.11740) — Wu et al. (2025), abstract only; forgetting belongs to Vision-Language Module 07 (**O**, CLM-026).
-- Venues are given only where arXiv metadata states them; the rest are unconfirmed (TODO_VERIFY, CLM-003).
+- [Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent](https://arxiv.org/abs/2502.11740) — Wu et al. (2025), Findings of EMNLP 2025, abstract only; forgetting belongs to Vision-Language Module 07 (**O**, CLM-026).
+- Venues come from arXiv metadata or comments where marked, or from proceedings records (CLM-033). No peer-reviewed venue was found for PaliGemma, NVLM, Qwen2.5-VL, LLaVA-OneVision-1.5, Qwen3-VL, 2603.27744 and 2611.26917; they are cited as arXiv preprints or technical reports (TODO_VERIFY, CLM-003).
 
 **LEGACY / INSUFFICIENT:**
 - "stage 1 is required" or "stage 1 is unnecessary" stated without an ablation on your setup;
@@ -698,11 +706,11 @@ Step by step:
 | same | `llava/train/llava_trainer.py` | `_save_checkpoint` (l.230), `create_optimizer` (l.150) | `mm_projector.bin` vs full checkpoint; `mm_projector_lr` (**O**, CLM-007) |
 | huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/models/llava/modeling_llava.py` | placeholder mask (l.178–190), `masked_scatter` (l.236), forward (l.343–346) | count-mismatch error; labels passed to loss unmasked (**O**, CLM-008) |
 | same | `.../llava/processing_llava.py`; `src/transformers/processing_utils.py` | `replace_image_token` (l.63–69); `return_assistant_tokens_mask` (l.543–546) | placeholder count formula; `{% generation %}` requirement (**O**, CLM-009) |
-| huggingface/trl @ `0c20001ed88dc3d83b67143c3b5acd8766b1c2fb` | `trl/trainer/sft_trainer.py` | `DataCollatorForVisionLanguageModeling` (l.274; labels l.445–448; default l.364); truncation l.521–524, l.866–871 | labels = `input_ids` clone, padding `-100`, assistant mask optional (**O**, CLM-010) |
+| huggingface/trl @ `0c20001ed88dc3d83b67143c3b5acd8766b1c2fb` | `trl/trainer/sft_trainer.py` | `DataCollatorForVisionLanguageModeling` (l.274; labels l.445–448; default l.364); truncation l.521–524, l.866–871 | labels = `input_ids` clone, padding `-100`; assistant mask optional for `messages`; prompt masked by default for prompt-completion (l.563–566, l.1122–1123) (**O**, CLM-010) |
 | huggingface/nanoVLM @ `4e0c0961846135c2217f95e54cb4c2d66eb55e42` | `models/config.py`; `train.py`; `data/collators.py` | `TrainConfig`; param groups (l.308–325); `_pad_batch` | per-group LRs; LR 0 → frozen; label padding differs by collator (**O**, CLM-012) |
 | TRI-ML/prismatic-vlms @ `874c5bbff52b248294a3ab97006491a7faa698e6` | `prismatic/conf/models.py` | `LLaVa_v15_Reproduction_7B`, `Exp_7B_One_Stage` | align/finetune LR, batch, weight decay (**O**, CLM-013) |
 
-Scope statement: all traces are static readings at the listed commits; line numbers drift. Whether the TRL collator plus HF LLaVA loss trains on placeholder positions at runtime is the hypothesis CLM-011 (**H**, CLM-011), tested in LAB B.
+Scope statement: all traces are static readings at the listed commits; line numbers drift. Whether the TRL collator plus HF LLaVA loss trains on placeholder positions at runtime for conversational data is the hypothesis CLM-011 (**H**, CLM-011), tested in LAB B.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -723,10 +731,10 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB B — Token Contract Audit: Template, Placeholders, Labels
 
 - **Objective:** for one dataset, decode every position's role (image, prompt, answer, end-of-turn, padding) and label under the LLaVA repo, HF processor + TRL collator, and nanoVLM.
-- **Pre-Registered Hypothesis:** with TRL's VLM collator at the pinned commit and `assistant_only_loss=False`, image-placeholder positions carry non-`-100` labels (**H**, CLM-011); with `assistant_only_loss=True` and a `{% generation %}` template only assistant tokens do.
-- **Independent Variables:** codebase, `assistant_only_loss`, chat template (with and without generation markers), image resolution.
+- **Pre-Registered Hypothesis:** with TRL's VLM collator at the pinned commit, a conversational (`messages`) dataset and `assistant_only_loss=False`, image-placeholder positions carry non-`-100` labels, about 576 per 336 px image (**H**, CLM-011); with `assistant_only_loss=True` and a `{% generation %}` template only assistant tokens do; the same samples in prompt-completion form under default `SFTConfig` have 0 placeholder labels (static prediction from **O**, CLM-010).
+- **Independent Variables:** codebase, dataset format (conversational, prompt-completion), `assistant_only_loss`, chat template (with and without generation markers), image resolution.
 - **Dependent Variables:** per-sample $n_{\text{img}}$, $n_{\text{prompt}}$, $n_{\text{ans}}$, $s$, count of `labels == image_token_id`, decoded supervised text.
-- **Break & Falsify:** CLM-011 is falsified if the placeholder-label count is 0 under the default flags at the pinned commits; record which component masked them. Also change resolution without changing the model's feature strategy and record the mismatch error.
+- **Break & Falsify:** CLM-011 is falsified if the placeholder-label count is 0 for conversational data under the default flags at the pinned commits; record which component masked them. A non-zero count in prompt-completion form would contradict the static reading of CLM-010; report it. Also change resolution without changing the model's feature strategy and record the mismatch error.
 - **Alignment:** Lessons 6.4 and 6.5.
 - **Effort Estimate:** 3h.
 
@@ -743,7 +751,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB D — Fault Injection: Zeroed Samples, Truncation, and the Visual Gap
 
 - **Objective:** reproduce the silent failures of Lesson 6.6 and build detectors that fire on each.
-- **Pre-Registered Hypothesis:** a tokenizer/template mismatch drives the zeroed-sample rate $z$ toward 1 while the logged loss reads 0 or NaN; multi-image overflow produces zero-label samples with no warning; a shuffled-image probe shows a positive $\Delta_{\text{vis}}$ that grows during stage 1 (**O**, CLM-004, CLM-006, CLM-025).
+- **Pre-Registered Hypothesis:** a tokenizer/template mismatch drives the zeroed-sample rate $z$ toward 1 while the logged loss reads 0 or NaN; multi-image overflow produces zero-label samples with no warning; a shuffled-image probe shows a positive $\Delta_{\text{vis}}$ that grows during stage 1 (predictions to measure, grounded in **O**, CLM-004, CLM-006, CLM-025).
 - **Independent Variables:** tokenizer BOS setting, images per sample (1–4), `model_max_length`, probe image condition (true, shuffled, blank).
 - **Dependent Variables:** warning count, $z$ per step, supervised tokens per sample, logged loss, $\Delta_{\text{vis}}$ over steps.
 - **Break & Falsify:** set a DeepSpeed configuration reported in issue #1231 and show the loss symptom can arise with correct labels; your detector must separate the two causes.
@@ -770,7 +778,8 @@ assert round(0.03 * 2180) == 65 and round(0.03 * 5196) == 156
 assert math.isclose(1e-3 / 2e-5, 50.0)
 assert math.ceil(595_000 / 128) == 4649
 assert math.ceil(158_000 / 32) == 4938 and 3 * 4938 == 14814
-assert 32 * 8 == 256 and 16 * 8 == 128
+assert 32 * 1 * 8 == 256 and 16 * 1 * 8 == 128 and 32 * 4 == 128 and 16 * 4 == 64
+assert round(20 / 5.5, 1) == 3.6 and round(1.5 * 665 / 558, 2) == 1.79
 assert 67 + 1000 + 1000 + 100 == 2167 and round(100 * 67 / 2167, 1) == 3.1
 
 # Lesson 6.2: projector, memory, FLOPs, LoRA
@@ -839,7 +848,7 @@ assert math.isclose(5e-5 / 5, 1e-5) and math.isclose(14 * 0.09e9 / 1e9, 1.26)
 A team ports its LLaVA-style recipe to a newer LLM backbone and moves stage 2 from the LLaVA repository to TRL with the HF processor. Stage-2 loss starts lower than the old run and falls smoothly. The released checkpoint answers text questions well but describes images generically, ignores text in screenshots, and on multi-image document prompts never finishes an answer. A follow-up LoRA stage resumed from the stage-2 output gives the same results whatever image is attached. Logs show a few thousand `tokenization mismatch` warnings in the first run on the old stack, which nobody read.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** placeholder positions carrying labels under the default collator (**H**, CLM-011); `assistant_only_loss` off, so prompts carry loss; zeroed samples from template/tokenizer mismatch (**O**, CLM-004, CLM-027); post-splice or `max_length` truncation cutting answers and end-of-turn on multi-image samples (**O**, CLM-006, CLM-010); projector not loaded or not saved between stages (**O**, CLM-007); loss falling from text priors without visual use (**O**, CLM-025); encoder frozen at a resolution too low for screenshots (**O**, CLM-017); data-mixture change (Vision-Language Module 07).
+1. **Form Competing Hypotheses:** placeholder positions carrying labels under the default collator with conversational data (**H**, CLM-011); `assistant_only_loss` off, so prompts carry loss; zeroed samples from template/tokenizer mismatch (**O**, CLM-004, CLM-027); post-splice or `max_length` truncation cutting answers and end-of-turn on multi-image samples (**O**, CLM-006, CLM-010); projector not loaded or not saved between stages (**O**, CLM-007); loss falling from text priors without visual use (**O**, CLM-025); encoder frozen at a resolution too low for screenshots (**O**, CLM-017); data-mixture change (Vision-Language Module 07).
 2. **Identify Missing Evidence:** template versions per stage, decoded labels for a sample of each source in both stacks, $z$ per step, supervised tokens per sample, sequence lengths versus `max_length`, checkpoint key lists and projector weight norms per stage, $\Delta_{\text{vis}}$ on a probe batch.
 3. **Design Discriminating Measurements:** count `labels == image_token_id` and decoded supervised text per sample; recompute stage-2 loss with a corrected mask on a fixed batch (a lower loss under the buggy mask is the signature of easy targets); count samples with zero supervised tokens after truncation; compare projector weights in the LoRA stage against their stage-1 values; run the true/shuffled/blank probe on each checkpoint.
 4. **Rank Explanations:** rank by which measurement first differs from the old release; mask and checkpoint bugs are checked before recipe choices such as unfreezing.
