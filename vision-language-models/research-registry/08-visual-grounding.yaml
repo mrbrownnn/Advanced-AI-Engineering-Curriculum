@@ -10,25 +10,57 @@ out_of_scope_candidates:
   - "IoU-PD (arXiv 2607.15732, IoU-aware distillation for coordinate text) was checked at title/abstract level only and is listed, not taught."
 claims:
   - id: CLM-001
-    claim: "Pix2Seq casts object detection as language modelling: each box becomes discretized coordinate tokens plus a class token. Appendix A Algorithms 1-2 quantize a normalized coordinate x as int(x * (bins - 1)) and dequantize as x / (bins - 1), default bins = 1000. Section 3.3 (Fig. 7a) finds about 500 bins sufficient at a 640 px longest side (about 1.3 px per bin); Appendix B uses 2000 bins for from-scratch COCO training and 1000 bins for Objects365 pretraining."
+    claim: "Pix2Seq casts object detection as language modelling: each box becomes discretized coordinate tokens plus a class token. Appendix A Algorithms 1-2 (paper pseudocode) quantize a normalized coordinate x as int(x * (bins - 1)) (truncation) and dequantize as x / (bins - 1), default bins = 1000; the official repository instead rounds, tf.round(coordinates * (bins - 1)) clipped to [0, bins - 1], and dequantizes by / (bins - 1) (utils.py quantize/dequantize, used when building detection target sequences), so the released code behaves like endpoint rounding, not truncation. Section 3.3 (Fig. 7a) finds about 500 bins sufficient at a 640 px longest side (about 1.3 px per bin); Appendix B uses 2000 bins for from-scratch COCO training and 1000 bins for Objects365 pretraining."
     provenance: VERIFIED_FACT
     domain: coordinate_representation
-    concepts: [quantization_bins, location_tokens, truncation_quantization]
+    concepts: [quantization_bins, location_tokens, truncation_quantization, endpoint_rounding]
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
-    evidence: [{ source_type: paper, tier: 1, title: "Pix2seq: A Language Modeling Framework for Object Detection", authors: "Ting Chen, Saurabh Saxena, Lala Li, David J. Fleet, Geoffrey Hinton", year: "2021", url: "https://arxiv.org/abs/2109.10852", section: "Section 2.1; Section 3.3 Fig. 7a; Appendix A Algorithms 1-2; Appendix B (ICLR 2022)", accessed_at: "2026-12-22" }]
-    limitations: ["Pix2Seq trains a detector from images; bin ablations are for its own model and image size."]
+    evidence:
+      - { source_type: paper, tier: 1, title: "Pix2seq: A Language Modeling Framework for Object Detection", authors: "Ting Chen, Saurabh Saxena, Lala Li, David J. Fleet, Geoffrey Hinton", year: "2021", url: "https://arxiv.org/abs/2109.10852", section: "Section 2.1; Section 3.3 Fig. 7a; Appendix A Algorithms 1-2; Appendix B (ICLR 2022)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "pix2seq coordinate quantization"
+        repository: "https://github.com/google-research/pix2seq"
+        commit: "eabd4e98f65f7627a0e727d11a4b9cbba916283d"
+        verification_date: "2026-12-23"
+        file: "utils.py"
+        symbol: "quantize, dequantize"
+        url: "https://github.com/google-research/pix2seq/blob/eabd4e98f65f7627a0e727d11a4b9cbba916283d/utils.py"
+        accessed_at: "2026-12-23"
+    limitations: ["Pix2Seq trains a detector from images; bin ablations are for its own model and image size.", "The pix2seq commit is the default-branch head on 2026-12-23; the paper's int() pseudocode and the code's tf.round disagree, and the code is what produced training targets."]
     applicability: "Any model that writes coordinates as discrete tokens."
     curriculum_usage: { lessons: ["8.1", "8.2"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
   - id: CLM-002
-    claim: "Kosmos-2 divides the image into a P x P grid and represents a box with one location token for its top-left corner and one for its bottom-right corner, decoded to the bin (cell) centre, written as <box><loc1><loc2></box> inside grounded text."
+    claim: "Kosmos-2 divides the image into a P x P grid (P = 32 in released checkpoints, 1024 <patch_index_NNNN> tokens, index = row * P + col) and represents a box with one location token for its top-left corner cell and one for its bottom-right corner cell, written as <box><loc1><loc2></box> inside grounded text. The paper decodes to cell centres. The released code (unilm and transformers) encodes ul = floor(x1 * P), floor(y1 * P) and lr = ceil(x2 * P - 1), ceil(y2 * P - 1), and decodes to cell centres only when the two cells differ in both row and column; if they are the same cell or share a row or column it returns outer cell edges (x1 = ul_x * c, x2 = lr_x * c + c, likewise for y, c = 1/P)."
     provenance: VERIFIED_FACT
     domain: coordinate_representation
-    concepts: [location_tokens, bin_center_decoding]
+    concepts: [location_tokens, bin_center_decoding, quantization_bins]
     confidence: high
     currentness_status: "REFERENCE / LEGACY FAMILY"
-    evidence: [{ source_type: paper, tier: 1, title: "Kosmos-2: Grounding Multimodal Large Language Models to the World", authors: "Zhiliang Peng, Wenhui Wang, Li Dong, Yaru Hao, Shaohan Huang, Shuming Ma, Furu Wei", year: "2023", url: "https://arxiv.org/abs/2306.14824", section: "Section 3.1 (preprint; no venue confirmed)", accessed_at: "2026-12-22" }]
-    limitations: ["The released value of P is not confirmed here (see CLM-032)."]
+    evidence:
+      - { source_type: paper, tier: 1, title: "Kosmos-2: Grounding Multimodal Large Language Models to the World", authors: "Zhiliang Peng, Wenhui Wang, Li Dong, Yaru Hao, Shaohan Huang, Shuming Ma, Furu Wei", year: "2023", url: "https://arxiv.org/abs/2306.14824", section: "Section 3.1 (preprint; no venue confirmed)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Kosmos-2 processor box codec"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-23"
+        file: "src/transformers/models/kosmos2/processing_kosmos2.py"
+        symbol: "coordinate_to_patch_index, patch_index_to_coordinate"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/kosmos2/processing_kosmos2.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "unilm Kosmos-2 RefCOCO decoder"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "0ad33e0acf97e7228e48be23d7a57882f7dc698a"
+        verification_date: "2026-12-23"
+        file: "kosmos-2/evaluation/refcoco/decode_string.py"
+        symbol: "get_box_coords_from_index"
+        url: "https://github.com/microsoft/unilm/blob/0ad33e0acf97e7228e48be23d7a57882f7dc698a/kosmos-2/evaluation/refcoco/decode_string.py"
+        accessed_at: "2026-12-23"
+    limitations: ["The paper's centre-decoding description and the released code's edge fallback differ; the code is what evaluations use."]
     applicability: "Comparing token budgets per box across grounding formats."
     curriculum_usage: { lessons: ["8.1", "8.2"], labs: ["LAB-A"], assessments: [] }
   - id: CLM-003
@@ -229,7 +261,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE"
     assumptions: ["Encoder and decoder rules as read in CLM-006 and CLM-012; bin-centre rule as the textbook alternative.", "Coordinates uniformly covered by 100,001 grid points on [0, 1]."]
-    derivation: "Endpoint rounding: |u - round(u(B-1))/(B-1)| <= 1/(2(B-1)); B=1024 -> 3000/2046 = 1.466. Truncation: 0 <= u - floor(u(B-1))/(B-1) < 1/(B-1); B=1000 -> 3000/999 = 3.003, mean error -1/(2(B-1)) * 3000 = -1.50. Bin centre: |u - (floor(uB)+0.5)/B| <= 1/(2B) -> 3000/2048 = 1.465. Brute force over the grid reproduces all three to 3 decimals."
+    derivation: "Endpoint rounding: |u - round(u(B-1))/(B-1)| <= 1/(2(B-1)); B=1024 -> 3000/2046 = 1.466. Truncation: 0 <= u - floor(u(B-1))/(B-1) < 1/(B-1); B=1000 -> 3000/999 = 3.003, mean error -1/(2(B-1)) * 3000 = -1.50. Bin centre: |u - (floor(uB)+0.5)/B| <= 1/(2B) -> 3000/2048 = 1.465. Brute force over the grid reproduces all three to 3 decimals. Pix2Seq released code (rounding, CLM-001): worst error 1/(2(B-1)), 640/999/2 = 0.32 px at 1000 bins and 640 px. Kosmos-2 released codec (CLM-002), P = 32 at 224 px (c = 7 px): box (40,60)-(100,130) -> cells (5,8),(14,18), rows and columns differ -> centres (38.5,59.5)-(101.5,129.5); box (40,58)-(100,62) -> cells (5,8),(14,8), same row -> edges (35,56)-(105,63)."
     limitations: ["Quantization is a floor on error; model errors are usually larger."]
     applicability: "Bounding the representational error of a coordinate format."
     curriculum_usage: { lessons: ["8.2"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
@@ -267,7 +299,7 @@ claims:
     evidence:
       - { source_type: paper, tier: 1, title: "Generation and Comprehension of Unambiguous Object Descriptions", authors: "Junhua Mao et al.", year: "2015", url: "https://arxiv.org/abs/1511.02283", section: "Section 8.1 (CVPR 2016)", accessed_at: "2026-12-22" }
       - { source_type: paper, tier: 1, title: "Modeling Context in Referring Expressions", authors: "Licheng Yu et al.", year: "2016", url: "https://arxiv.org/abs/1608.00272", section: "Section 5 (ECCV 2016)", accessed_at: "2026-12-22" }
-    limitations: ["The original ReferItGame paper is cited only through Yu et al. (CLM-032)."]
+    limitations: ["The original ReferItGame paper (Kazemzadeh et al., EMNLP 2014, CLM-032) is cited at bibliographic-record level; its body was not read."]
     applicability: "Reporting REC accuracy comparable to the literature."
     curriculum_usage: { lessons: ["8.4"], labs: ["LAB-B"], assessments: ["Mastery-08"] }
   - id: CLM-017
@@ -376,7 +408,7 @@ claims:
         symbol: "bbIou"
         url: "https://github.com/cocodataset/cocoapi/blob/8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9/common/maskApi.c"
         accessed_at: "2026-12-22"
-      - { source_type: paper, tier: 1, title: "Microsoft COCO: Common Objects in Context", authors: "Tsung-Yi Lin et al.", year: "2014", url: "https://arxiv.org/abs/1405.0312", section: "dataset paper (venue not re-checked, see CLM-032)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Microsoft COCO: Common Objects in Context", authors: "Tsung-Yi Lin et al.", year: "2014", url: "https://arxiv.org/abs/1405.0312", section: "dataset paper (ECCV 2014, LNCS pp. 740-755, doi 10.1007/978-3-319-10602-1_48; see CLM-032)", accessed_at: "2026-12-23" }
     limitations: ["Static reading; pycocotools forks may differ."]
     applicability: "Computing or auditing COCO-style AP for VLM detections."
     curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Mastery-08"] }
@@ -450,7 +482,7 @@ claims:
       - { source_type: official_docs, tier: 2, title: "caseywdunn/corpus issue #342 (open, 2026-09-21): boxes shrunk toward top-left by the resize ratio", url: "https://github.com/caseywdunn/corpus/issues/342", accessed_at: "2026-12-22" }
       - { source_type: official_docs, tier: 2, title: "ggml-org/llama.cpp issue #13694 (closed, completed): Qwen2.5-VL bounding boxes inaccurate", url: "https://github.com/ggml-org/llama.cpp/issues/13694", accessed_at: "2026-12-22" }
       - { source_type: official_docs, tier: 2, title: "lablup/mlxcel issue #3463 (closed, completed): rounding mode changes the smart_resize grid", url: "https://github.com/lablup/mlxcel/issues/3463", accessed_at: "2026-12-22" }
-    limitations: ["Issue reports are self-reported; the llama.cpp root cause and fix commit were not traced (CLM-032)."]
+    limitations: ["Issue reports are self-reported.", "The llama.cpp #13694 fix (CLM-032) was a decoder causal-mask/KV-cache bug for M-RoPE positions, not a preprocessing or frame bug; the ~28 px step comment is not shown to be explained by it."]
     applicability: "Incident backlog for coordinate-frame bugs."
     curriculum_usage: { lessons: ["8.3"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
   - id: CLM-029
@@ -496,12 +528,47 @@ claims:
     applicability: "Model selection from REC leaderboards."
     curriculum_usage: { lessons: ["8.7"], labs: ["LAB-B"], assessments: ["Incident-08.1"] }
   - id: CLM-032
-    claim: "Not confirmed for this revision: the value of P (location bins per side) in released Kosmos-2 checkpoints (the code exposes a --location-bin-size argument with no confirmed default); COCO's ECCV 2014 venue; the bibliographic record of the original ReferItGame paper (cited only through Yu et al.); and the root cause and fix commit of llama.cpp issue #13694."
-    provenance: TODO_VERIFY
+    claim: "Resolved on 2026-12-23: (a) released Kosmos-2 checkpoints use P = 32 location bins per side (32 x 32 = 1024 tokens <patch_index_0000>-<patch_index_1023>; 7 px cells at 224 px); (b) COCO appeared at ECCV 2014 (LNCS, pp. 740-755, doi 10.1007/978-3-319-10602-1_48); (c) ReferItGame is Kazemzadeh, Ordonez, Matten and Berg, EMNLP 2014, Doha, pp. 787-798, doi 10.3115/v1/D14-1086; (d) llama.cpp #13694 was fixed by PR #16825 'llama: store mrope data in KV cell' (merged 2025-10-29 as e3af5563bd049141e036b50f843196db33d23e97): the KV-cache causal mask was built from a single position, but Qwen-VL M-RoPE (t, x, y) positions are not strictly increasing, so masking after an image was wrong and results depended on batch size. Image-size handling for Qwen-VL boxes was a separate follow-up (issue #16842)."
+    provenance: VERIFIED_FACT
     domain: bibliography_and_runtime
-    concepts: [location_tokens, refcoco_splits, smart_resize_frame]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Do not quote any of these values until verified at a primary source."]
-    applicability: "Open verification items."
-    curriculum_usage: { lessons: ["8.1", "8.3", "8.4"], labs: [], assessments: [] }
+    concepts: [location_tokens, refcoco_splits, autoregressive_decoding]
+    confidence: high
+    currentness_status: "REFERENCE / INCIDENT EVIDENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Kosmos-2: Grounding Multimodal Large Language Models to the World", authors: "Zhiliang Peng et al.", year: "2023", url: "https://arxiv.org/abs/2306.14824", section: "implementation details (v3): 'We divide the width and height of the image into 32 bins'", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Kosmos-2 processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-23"
+        file: "src/transformers/models/kosmos2/processing_kosmos2.py"
+        symbol: "Kosmos2Processor num_patch_index_tokens=1024"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/kosmos2/processing_kosmos2.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "unilm Kosmos-2 demo launch script"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "0ad33e0acf97e7228e48be23d7a57882f7dc698a"
+        verification_date: "2026-12-23"
+        file: "kosmos-2/run_gradio.sh"
+        symbol: "--location-bin-size 32"
+        url: "https://github.com/microsoft/unilm/blob/0ad33e0acf97e7228e48be23d7a57882f7dc698a/kosmos-2/run_gradio.sh"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "Microsoft COCO: Common Objects in Context, Computer Vision - ECCV 2014 (Springer chapter record)", url: "https://link.springer.com/chapter/10.1007/978-3-319-10602-1_48", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "ReferItGame: Referring to Objects in Photographs of Natural Scenes (ACL Anthology D14-1086)", url: "https://aclanthology.org/D14-1086/", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "llama.cpp PR #16825 merge commit: store M-RoPE data in KV cell"
+        repository: "https://github.com/ggml-org/llama.cpp"
+        commit: "e3af5563bd049141e036b50f843196db33d23e97"
+        verification_date: "2026-12-23"
+        file: "src/llama-kv-cache.cpp"
+        symbol: "KV-cell M-RoPE positions used for causal mask"
+        url: "https://github.com/ggml-org/llama.cpp/blob/e3af5563bd049141e036b50f843196db33d23e97/src/llama-kv-cache.cpp"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "ggml-org/llama.cpp PR #16825 (merged 2025-10-29): llama: store mrope data in KV cell", url: "https://github.com/ggml-org/llama.cpp/pull/16825", accessed_at: "2026-12-23" }
+    limitations: ["ReferItGame and COCO venues are bibliographic records only; paper bodies were not re-read.", "The HF repo config files do not state P; it follows from the 1024 patch-index tokens and the processor default sqrt(1024).", "The llama.cpp cause is summarized from the PR #16825 and #16745 descriptions; the diff was not read line by line. The fix is not shown to explain the ~28 px step comment in #13694."]
+    applicability: "Kosmos-2 token budgets and box decoding; dataset citations; reading runtime incidents without over-attributing them to preprocessing."
+    curriculum_usage: { lessons: ["8.1", "8.2", "8.3", "8.4"], labs: ["LAB-A"], assessments: [] }

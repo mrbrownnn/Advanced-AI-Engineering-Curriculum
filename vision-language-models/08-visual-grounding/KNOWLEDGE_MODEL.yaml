@@ -93,8 +93,8 @@ mechanisms:
     evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-007", "CLM-008", "CLM-009", "CLM-011", "CLM-012"]
     derived_from: []
   - id: "MECH-02"
-    description: "Each format pairs an encoder rule with a decoder rule (endpoint rounding, truncation, bin centre); the pair, not the bin count alone, sets error and bias."
-    evidence_ids: ["CLM-001", "CLM-002", "CLM-006", "CLM-012"]
+    description: "Each format pairs an encoder rule with a decoder rule (endpoint rounding, truncation, bin centre); the pair, not the bin count alone, sets error and bias. The released code is the contract: Pix2Seq's paper pseudocode truncates but its code rounds, and Kosmos-2's code switches from cell centres to outer cell edges when the corner cells share a row or column."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-006", "CLM-012", "CLM-032"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
     description: "Model coordinates live in the frame the processor produced; mapping back to the page requires undoing padding and per-axis scale, which differ between letterboxing, square squashing and smart_resize."
@@ -115,8 +115,8 @@ mechanisms:
 
 mathematical_models:
   - id: "MATH-01"
-    description: "Encode/decode error by rule: endpoint rounding 1/(2(B-1)), truncation [0, 1/(B-1)) with mean bias -1/(2(B-1)), bin centre 1/(2B); 3.003 / 1.466 / 1.465 px on a 3000 px axis."
-    evidence_ids: ["CLM-013", "CLM-001"]
+    description: "Encode/decode error by rule: endpoint rounding 1/(2(B-1)), truncation [0, 1/(B-1)) with mean bias -1/(2(B-1)), bin centre 1/(2B); 3.003 / 1.466 / 1.465 px on a 3000 px axis; Kosmos-2 P = 32 corner cells (7 px at 224) with the edge fallback."
+    evidence_ids: ["CLM-013", "CLM-001", "CLM-002"]
     derived_from: ["MECH-02"]
   - id: "MATH-02"
     description: "Inverse transforms: letterbox (x - p_x)/s, square squash u*W, smart_resize per-axis W/W' and H/H', and normalized 0-1000 x/1000*W."
@@ -144,6 +144,10 @@ implementation_mechanisms:
     description: "Rex-Omni: int(x*999) encoder and /999 parser for coordinate tokens 0-999."
     evidence_ids: ["CLM-012"]
     derived_from: ["MECH-02"]
+  - id: "IMPL-06"
+    description: "Pix2Seq utils.quantize: tf.round(x*(bins-1)) with clip, dequantize /(bins-1); Kosmos-2 processor: floor(x1*P) / ceil(x2*P-1) corner cells, P = 32, centre decode only when rows and columns differ."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-032"]
+    derived_from: ["MECH-02"]
   - id: "IMPL-04"
     description: "lmms-eval RefCOCO: >= threshold, 0-1 GT from xywh, bracketed-float parser with a [0,0,0,0] fallback, no degenerate-box check."
     evidence_ids: ["CLM-017"]
@@ -163,8 +167,8 @@ failure_modes:
     evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-011"]
     derived_from: ["MECH-01"]
   - id: "FAIL-03"
-    description: "A runtime port reimplements preprocessing with different rounding or patch handling and produces stepwise coordinate distortion."
-    evidence_ids: ["CLM-028", "CLM-010"]
+    description: "A runtime port reimplements preprocessing with different rounding or patch handling and produces stepwise coordinate distortion; runtime box errors can also come from the decoder (llama.cpp #13694 was an M-RoPE causal-mask bug), so a runtime box report is not by itself evidence of a frame error."
+    evidence_ids: ["CLM-028", "CLM-010", "CLM-032"]
     derived_from: ["IMPL-02"]
   - id: "FAIL-04"
     description: "Harness/parser mismatch: unparsed or rescaled outputs become [0,0,0,0] or 0-1000 values against 0-1 labels and are scored as model misses."
@@ -203,22 +207,10 @@ research_connections:
     evidence_ids: ["CLM-025", "CLM-027", "CLM-019"]
     derived_from: ["MECH-05", "MECH-06"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Released Kosmos-2 location-bin count P."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-01"]
-  - id: "TODO-02"
-    description: "COCO venue (ECCV 2014) and the original ReferItGame bibliographic record."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-04"]
-  - id: "TODO-03"
-    description: "Root cause and fix commit of llama.cpp issue #13694."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["FAIL-03"]
+todo_verify: []
 
 candidate_capabilities:
-  - { capability: "State any model's coordinate contract and bound its quantization error from its encoder and decoder code.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "IMPL-01", "IMPL-03", "FAIL-02"] }
+  - { capability: "State any model's coordinate contract and bound its quantization error from its encoder and decoder code.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "IMPL-01", "IMPL-03", "IMPL-06", "FAIL-02"] }
   - { capability: "Implement and test exact inverse transforms for letterbox, square and smart_resize frames.", mapped_mechanisms: ["MECH-03", "MATH-02", "IMPL-02", "FAIL-01", "FAIL-03", "PROD-01"] }
   - { capability: "Audit a REC harness: hit rule, parser, label noise and rejection.", mapped_mechanisms: ["MECH-04", "IMPL-04", "FAIL-04", "FAIL-06"] }
   - { capability: "Predict IoU fragility from box shape and report accuracy by slice.", mapped_mechanisms: ["MATH-03", "FAIL-05"] }

@@ -36,8 +36,8 @@ Scope boundaries:
 
 **Research cutoff:** 2026-12-22.
 - Papers were read in arXiv HTML; first-version months were checked through the arXiv export API on 2026-12-22. Venues are stated only where the arXiv comment or proceedings page confirms them.
-- Source files were read at pinned commits of cocoapi, big_vision, transformers, Qwen3-VL, Rex-Omni and lmms-eval on 2026-12-22. Static reading only; nothing was executed.
-- Open verification items (TODO_VERIFY, CLM-032): the released Kosmos-2 bin count, COCO's venue, the original ReferItGame record, and the root cause of llama.cpp issue #13694.
+- Source files were read at pinned commits of cocoapi, big_vision, transformers, Qwen3-VL, Rex-Omni and lmms-eval on 2026-12-22, and of pix2seq, unilm (Kosmos-2) and llama.cpp on 2026-12-23. Static reading only; nothing was executed.
+- Items resolved on 2026-12-23 (CLM-032): the released Kosmos-2 grid is $P = 32$; COCO appeared at ECCV 2014; the original ReferItGame record (EMNLP 2014); the root cause and fix of llama.cpp issue #13694.
 
 **Module Orientation**
 
@@ -92,7 +92,7 @@ estimated_effort:
   total: 27.5h
 ```
 
-Lesson instruction totals 420m (seven lessons at 60m); guided practice totals 210m (seven at 30m). LABs A–D total 12h (3h each). The 2h source-trace budget covers big_vision, transformers, qwen-vl-utils, Rex-Omni, lmms-eval and pycocotools together.
+Lesson instruction totals 420m (seven lessons at 60m); guided practice totals 210m (seven at 30m). LABs A–D total 12h (3h each). The 2h source-trace budget covers pix2seq, big_vision, transformers (PaliGemma and Kosmos-2 processors), qwen-vl-utils, Rex-Omni, lmms-eval and pycocotools together.
 
 The learner must be able to write down and test a model's full coordinate contract, bound and explain its quantization error, invert every preprocessing frame exactly, score REC and detection outputs with declared rules, predict threshold fragility from box shape, and decide whether AP is meaningful for a model that emits no scores.
 
@@ -134,7 +134,7 @@ Name the boundary a symptom crosses before changing a model, a prompt or a thres
 **Concepts & Definitions:**
 - **Coordinate contract:** four facts that must all be known to read a box: (1) order ($x$ first or $y$ first; corners or centre-size); (2) range (0–1, 0–100, 0–1000, 0–1023, pixels); (3) frame (original image, resized model input, padded input); (4) token form (dedicated location tokens or numerals written as text).
 - **Location tokens:** vocabulary entries that each stand for one coordinate value. Pix2Seq introduced boxes as discretized coordinate tokens plus a class token (**O**, CLM-001). PaliGemma adds 1024 tokens `<loc0000>`–`<loc1023>` and orders a box `ymin, xmin, ymax, xmax` (**O**, CLM-005). Rex-Omni repurposes the last 1,000 vocabulary tokens of Qwen2.5-VL-3B as values 0–999 (**O**, CLM-012). Ferret and Florence-2 use 1,000 bins (**O**, CLM-004).
-- **Corner-cell tokens:** Kosmos-2 divides the image into a $P \times P$ grid and uses one token per corner cell, so a box is `<box><loc1><loc2></box>`, two tokens instead of four (**O**, CLM-002). The released value of $P$ is not confirmed here (TODO_VERIFY, CLM-032).
+- **Corner-cell tokens:** Kosmos-2 divides the image into a $P \times P$ grid and uses one token per corner cell, so a box is `<box><loc1><loc2></box>`, two tokens instead of four (**O**, CLM-002). Released checkpoints use $P = 32$: 1,024 tokens `<patch_index_0000>`–`<patch_index_1023>`, index $= \text{row} \cdot 32 + \text{col}$, so a cell is 7 px at the 224 px input (**O**, CLM-032).
 - **Numeric text coordinates:** numbers written with the ordinary tokenizer. Shikra writes $[x_{\min}, y_{\min}, x_{\max}, y_{\max}]$ normalized to $[0,1]$ with 3 decimals (**O**, CLM-003). Qwen2-VL writes `(x1,y1),(x2,y2)` between box markers, normalized within $[0, 1000)$ (**O**, CLM-007).
 - **Point grounding:** a single $(x, y)$. Molmo writes `<point x= y=>` on a 0–100 scale; Molmo2 writes `<points coords=...>` on 0–1000 (**O**, CLM-011).
 
@@ -201,16 +201,16 @@ Step by step:
 **Engineering Question:** How much error does turning a coordinate into one of $B$ integers add, and why do two models with the same bin count have different errors?
 
 **Concepts & Definitions:**
-- **Endpoint rounding:** encode $q = \text{round}(u (B-1))$, decode $\hat u = q/(B-1)$. The end tokens map exactly onto 0 and 1. The PaliGemma data pipeline encodes `tf.round(bbox * 1023)` clipped to [0, 1023], and the evaluator decodes `tokens[:, :4] / 1023` (**O**, CLM-006).
-- **Truncation:** encode $q = \lfloor u (B-1) \rfloor$, decode $\hat u = q/(B-1)$. Pix2Seq's Algorithms 1–2 use `int(x * (bins - 1))` and `x / (bins - 1)` with default 1000 bins (**O**, CLM-001); Rex-Omni's fine-tuning code uses `int(x0_norm * 999)` and its parser `(x0_bin / 999.0) * w` (**O**, CLM-012).
-- **Bin-centre decoding:** encode $q = \min(B-1, \lfloor uB \rfloor)$, decode $\hat u = (q + 0.5)/B$. Kosmos-2 decodes a location token to the centre of its cell (**O**, CLM-002).
+- **Endpoint rounding:** encode $q = \text{round}(u (B-1))$, decode $\hat u = q/(B-1)$. The end tokens map exactly onto 0 and 1. The PaliGemma data pipeline encodes `tf.round(bbox * 1023)` clipped to [0, 1023], and the evaluator decodes `tokens[:, :4] / 1023` (**O**, CLM-006). Pix2Seq's released code does the same with `tf.round(coordinates * (bins - 1))` and `/ (bins - 1)` (**O**, CLM-001).
+- **Truncation:** encode $q = \lfloor u (B-1) \rfloor$, decode $\hat u = q/(B-1)$. Rex-Omni's fine-tuning code uses `int(x0_norm * 999)` and its parser `(x0_bin / 999.0) * w` (**O**, CLM-012). The Pix2Seq paper's pseudocode (Appendix A, Algorithms 1–2) also writes `int(x * (bins - 1))`, but the official repository rounds instead (**O**, CLM-001). The paper and the code disagree, and only the code made the training labels.
+- **Bin-centre decoding:** encode $q = \min(B-1, \lfloor uB \rfloor)$, decode $\hat u = (q + 0.5)/B$. The Kosmos-2 paper decodes a location token to the centre of its cell. Its released code (unilm and transformers) encodes the top-left cell as $\lfloor uP \rfloor$ and the bottom-right as $\lceil uP - 1 \rceil$. It decodes to cell centres only when the two corner cells differ in both row and column. If they share a row or a column, it returns the outer cell edges instead, from the top-left of the first cell to the bottom-right of the second (**O**, CLM-002).
 - **Bias:** the mean signed error. Truncation never decodes above the true value, so its errors all point toward the origin (top-left in image coordinates).
 
 **Mechanism Explanation:**
 - Bin count sets the grid spacing; the encoder/decoder pair sets where on that grid each value lands.
 - Endpoint rounding and bin-centre decoding both have symmetric error of half a step. Truncation has one-sided error of up to a full step, with mean half a step toward zero.
 - For a box, truncation moves both corners toward the top-left by the same expected amount: on average the box shifts, its size does not.
-- The old version of this module taught a single "floor plus bin centre" rule. Real stacks differ: PaliGemma rounds at both ends, Pix2Seq and Rex-Omni truncate, Kosmos-2 decodes to centres. Read the encoder that made the training labels and the decoder in the parser; a "decoder-only" comparison misses half the error.
+- The old version of this module taught a single "floor plus bin centre" rule. Real stacks differ: PaliGemma and the released Pix2Seq code round at both ends, Rex-Omni truncates (as does the Pix2Seq paper's pseudocode), and Kosmos-2 decodes to centres except when the corner cells share a row or column, where it uses outer cell edges. Read the encoder that made the training labels and the decoder in the parser; a "decoder-only" comparison misses half the error.
 - How many bins are enough depends on the image size the model sees. Pix2Seq found about 500 bins sufficient at a 640 px longest side, about 1.3 px per bin, and used 2000 bins for from-scratch COCO and 1000 for Objects365 pretraining (**O**, CLM-001).
 
 **Quantitative Model / Derivation:**
@@ -245,13 +245,14 @@ Step by step:
 
 | rule | encoder | decoder | worst error | closed form |
 |---|---|---|---|---|
-| Rex-Omni / Pix2Seq style, $B=1000$ | $\lfloor u \cdot 999 \rfloor$ | $q/999$ | 3.003 px | $W/999$ |
+| Rex-Omni (and Pix2Seq paper pseudocode), $B=1000$ | $\lfloor u \cdot 999 \rfloor$ | $q/999$ | 3.003 px | $W/999$ |
 | PaliGemma, $B=1024$ | $\text{round}(u \cdot 1023)$ | $q/1023$ | 1.466 px | $W/2046$ |
 | bin centre, $B=1024$ | $\lfloor u \cdot 1024 \rfloor$ | $(q+0.5)/1024$ | 1.465 px | $W/2048$ |
 
 - The truncating rule's mean signed error is −1.50 px: every corner is on average 1.5 px up and left (**D**, CLM-013).
 - The image centre $u = 0.5$: PaliGemma emits `<loc0512>` ($511.5$ rounds half-to-even to 512), decoded 0.50049; Rex-Omni emits 499, decoded 0.4995.
-- Pix2Seq's 640 px / 500 bins = 1.28 px per step; 1000 bins at 640 px gives 0.64 px (**D**, CLM-013).
+- Pix2Seq's 640 px / 500 bins = 1.28 px per step; 1000 bins at 640 px gives 0.64 px (**D**, CLM-013). Its released code rounds, so its worst error is half a step (0.32 px at 1000 bins), not the full step the paper's pseudocode would give.
+- Kosmos-2, $P = 32$ at 224 px (7 px cells): a box $(40, 60)$–$(100, 130)$ gets corner cells $(5, 8)$ and $(14, 18)$. Row and column both differ, so it decodes to centres, $(38.5, 59.5)$–$(101.5, 129.5)$. A thin box $(40, 58)$–$(100, 62)$ has both corners in row 8. A centre decode would give zero height, so the code returns edges, $(35, 56)$–$(105, 63)$: a 7 px tall box around a 4 px line (**D**, CLM-013).
 - Result: quantization is a few pixels at most. Contract and frame errors (Lesson 8.3) are tens to hundreds of pixels.
 
 **Knowledge Check:** Two models both use about 1000 integer values. Why does one have twice the worst-case error of the other? In which direction does a truncating model's box drift, and does its size change on average?
@@ -285,7 +286,7 @@ Step by step:
 - A normalized contract (0–1, 0–1000) is invariant to scaling: $u$ is the same fraction of the page as of the model frame, so $x = u W$ is exact under squash and smart_resize. It is not invariant to padding.
 - An absolute-pixel contract (Qwen2.5-VL) is tied to $W' \times H'$. Issue QwenLM/Qwen3-VL#866 confirms Qwen2.5-VL uses absolute coordinates in the resized image (**O**, CLM-008). Reading them as page pixels shrinks every box toward the top-left by $W'/W$ and $H'/H$.
 - That is exactly what a user report describes: with `max_pixels = 1003520`, boxes were "silently shrunk toward the top-left by the resize ratio", with no exception (**O**, CLM-028).
-- Runtime ports reimplement the processor. In llama.cpp#13694 Qwen2.5-VL boxes were reported "extremely inaccurate" and a commenter saw $x$ distortion jumping in about 28 px steps, one merged patch (**O**, CLM-028); the root cause and fix commit were not traced (TODO_VERIFY, CLM-032). In lablup/mlxcel#3463, Rust's ties-away `round` against Python's ties-to-even produced a grid one row or column larger (**O**, CLM-028).
+- Runtime ports reimplement the model, and not every box error there is a frame error. In llama.cpp#13694, Qwen2.5-VL boxes were reported "extremely inaccurate", and a commenter saw $x$ distortion jumping in about 28 px steps (**O**, CLM-028). The cause that was fixed was in the decoder: the KV-cache causal mask was built from a single position, but M-RoPE $(t, x, y)$ positions do not strictly increase after an image. PR #16825 stored the M-RoPE positions in the KV cells (merged as `e3af5563`), and that closed the issue (**O**, CLM-032). That fix is not shown to explain the 28 px steps. Image sizing was handled in separate follow-up work (issue #16842). So #13694 is not evidence of a smart_resize port error. In lablup/mlxcel#3463, Rust's ties-away `round` against Python's ties-to-even produced a grid one row or column larger (**O**, CLM-028).
 - The cookbook's own plotting code converts Qwen3-VL output with `int(bbox_2d[0] / 1000 * width)` (**O**, CLM-009). `int` truncates; for measurement, keep floats.
 
 **Quantitative Model / Derivation:**
@@ -354,7 +355,7 @@ Step by step:
 **Concepts & Definitions:**
 - **Referring expression comprehension (REC):** given an image and an expression that names one object ("the man on the left in a red shirt"), return its box. One prediction per expression.
 - **Hit rule:** Mao et al. count a hit when IoU with the ground-truth box **exceeds** 0.5 and average over expressions ("precision@1"), and introduce Google Refexp (RefCOCOg); Yu et al. count a true positive when "IOU is larger than 0.5" (**O**, CLM-016).
-- **RefCOCO / RefCOCO+ splits:** testA contains images with multiple people, testB other objects; same-type distractors are what make an expression necessary (**O**, CLM-016). The original ReferItGame paper is cited here only through Yu et al. (TODO_VERIFY, CLM-032).
+- **RefCOCO / RefCOCO+ splits:** testA contains images with multiple people, testB other objects; same-type distractors are what make an expression necessary (**O**, CLM-016). RefCOCO and RefCOCO+ were collected with ReferItGame (Kazemzadeh et al., EMNLP 2014, pp. 787–798; bibliographic record only, **O**, CLM-032).
 - **Harness rule:** lmms-eval's `compute_accuracy` returns `iou >= threshold` (default 0.5) and reports IoU, ACC@0.1/0.3/0.5/0.7/0.9 and Center_ACC; it builds the ground truth as $[x/W, y/H, (x+w)/W, (y+h)/H]$ from COCO $[x, y, w, h]$ and prompts for floats between 0 and 1 (**O**, CLM-017).
 - **Label noise:** Chen et al. manually checked val+test and report label error rates of 14% (RefCOCO), 24% (RefCOCO+) and 5% (RefCOCOg); cleaning raises accuracy by 1.57–3.08 points (author-reported) (**O**, CLM-018).
 
@@ -640,10 +641,11 @@ Hypothesis for LAB B: invalid-output rates differ by several points across model
 ## 05 Literature & Production Source Map
 
 **REFERENCE / BASELINE**
-- [Pix2seq: A Language Modeling Framework for Object Detection](https://arxiv.org/abs/2109.10852) — Chen et al., ICLR 2022. Reading pointers: §2.1, §3.3 Fig. 7a, Appendix A Algorithms 1–2, Appendix B (**O**, CLM-001).
+- [Pix2seq: A Language Modeling Framework for Object Detection](https://arxiv.org/abs/2109.10852) — Chen et al., ICLR 2022. Reading pointers: §2.1, §3.3 Fig. 7a, Appendix A Algorithms 1–2, Appendix B; compare Algorithm 1 with `utils.py:quantize` in the code (**O**, CLM-001).
+- [ReferItGame: Referring to Objects in Photographs of Natural Scenes](https://aclanthology.org/D14-1086/) — Kazemzadeh et al., EMNLP 2014, pp. 787–798 (bibliographic record only) (**O**, CLM-032).
 - [Generation and Comprehension of Unambiguous Object Descriptions](https://arxiv.org/abs/1511.02283) — Mao et al., CVPR 2016, §8.1; [Modeling Context in Referring Expressions](https://arxiv.org/abs/1608.00272) — Yu et al., ECCV 2016, §5 (**O**, CLM-016).
 - [Generalized Intersection over Union](https://arxiv.org/abs/1902.09630) — Rezatofighi et al., CVPR 2019, §3 (**O**, CLM-020).
-- [Microsoft COCO: Common Objects in Context](https://arxiv.org/abs/1405.0312) — Lin et al. (2014); venue not re-checked (TODO_VERIFY, CLM-032). The evaluation rules taught here are from pycocotools code (**O**, CLM-022).
+- [Microsoft COCO: Common Objects in Context](https://arxiv.org/abs/1405.0312) — Lin et al., ECCV 2014, LNCS pp. 740–755 (**O**, CLM-032). The evaluation rules taught here are from pycocotools code (**O**, CLM-022).
 - [Kosmos-2](https://arxiv.org/abs/2306.14824) — Peng et al. (2023), §3.1 (**O**, CLM-002); [Shikra](https://arxiv.org/abs/2306.15195) — Chen et al. (2023), §5.2, Table 2 (**O**, CLM-003); [Ferret](https://arxiv.org/abs/2310.07704) — You et al. (2023), §3.1; [Florence-2](https://arxiv.org/abs/2311.06242) — Xiao et al. (2023), §3 (**O**, CLM-004).
 
 **CURRENT DEFAULT** (the module's recommended baseline, derived from CLM-006, CLM-009, CLM-010, CLM-017 and CLM-022; not a survey of industry adoption): a written coordinate contract per pinned checkpoint (order, range, frame, token form, encoder and decoder rule) with a round-trip test on non-square images; per-request logging of $W, H, W', H'$ and padding; a strict parser with an invalid-output rate reported separately; REC accuracy with a declared comparison and threshold per split, plus box-size slices and an absent-target slice; for multi-object outputs, P/R/F1 averaged over IoU 0.5:0.95 unless a validated score source makes COCO AP meaningful.
@@ -679,6 +681,8 @@ Hypothesis for LAB B: invalid-output rates differ by several points across model
 
 | Repository @ commit | File | Symbol | What to observe |
 |---|---|---|---|
+| google-research/pix2seq @ `eabd4e98f65f7627a0e727d11a4b9cbba916283d` | `utils.py` | `quantize`, `dequantize` | `tf.round(coordinates * (bins - 1))`, clip, `/ (bins - 1)`: rounds, unlike the paper's `int(...)` (**O**, CLM-001) |
+| huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/models/kosmos2/processing_kosmos2.py` | `coordinate_to_patch_index`, `patch_index_to_coordinate` | $\lfloor uP \rfloor$ / $\lceil uP - 1 \rceil$; centres only if rows and columns differ, else outer edges; 1024 patch-index tokens (**O**, CLM-002, CLM-032) |
 | google-research/big_vision @ `7f662cea36eedf97ec34719202edfe3f1953de5b` | `big_vision/pp/proj/paligemma/segmentation.py` | `get_refcoco_mask2str` | `tf.round(bbox * 1023)`, clip [0, 1023], order y1, x1, y2, x2 (**O**, CLM-006) |
 | google-research/big_vision @ same | `big_vision/evaluators/proj/paligemma/transfers/segmentation.py` | box decode | `tokens[:, :4] / 1023`; validity `t[2] > t[0] and t[3] > t[1]` (**O**, CLM-006) |
 | huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/models/paligemma/processing_paligemma.py` | `EXTRA_TOKENS` | 1024 `<loc>` and 128 `<seg>` tokens (**O**, CLM-005) |
@@ -766,6 +770,26 @@ bias = sum(rx(u) / 999 - u for u in grid) / len(grid) * W
 assert all(rx(u) / 999 <= u + 1e-12 for u in grid) and round(bias, 2) == -1.50
 assert pg(0.5) == 512 and round(512 / 1023, 5) == 0.50049 and rx(0.5) == 499 and round(499 / 999, 4) == 0.4995
 assert round(640 / 500, 2) == 1.28 and round(640 / 999, 2) == 0.64
+p2s_code = lambda u, bins=1000: min(bins - 1, max(0, round(u * (bins - 1))))   # tf.round: ties-to-even
+p2s_paper = lambda u, bins=1000: int(u * (bins - 1))                           # Appendix A pseudocode
+assert p2s_code(0.3337) == 333 and p2s_paper(0.3337) == 333 and p2s_code(0.3339) == 334 and p2s_paper(0.3339) == 333
+assert round(worst(p2s_code, lambda q: q / 999), 3) == round(W / 1998, 3) and round(640 / 999 / 2, 2) == 0.32
+# Kosmos-2 released codec: P = 32 at 224 px, 1024 patch-index tokens
+P, S = 32, 224
+def k2_enc(b):
+    x1, y1, x2, y2 = (v / S for v in b)
+    ul = (math.floor(x1 * P), math.floor(y1 * P)); lr = (math.ceil(x2 * P - 1), math.ceil(y2 * P - 1))
+    return ul[1] * P + ul[0], lr[1] * P + lr[0]
+def k2_dec(ul, lr):
+    c = S / P; ux, uy, lx, ly = ul % P, ul // P, lr % P, lr // P
+    if ux == lx or uy == ly:
+        return (ux * c, uy * c, lx * c + c, ly * c + c)
+    return ((ux + .5) * c, (uy + .5) * c, (lx + .5) * c, (ly + .5) * c)
+assert P * P == 1024 and S / P == 7
+assert k2_enc((40, 60, 100, 130)) == (8 * 32 + 5, 18 * 32 + 14)
+assert k2_dec(*k2_enc((40, 60, 100, 130))) == (38.5, 59.5, 101.5, 129.5)
+assert k2_enc((40, 58, 100, 62)) == (8 * 32 + 5, 8 * 32 + 14)              # same row
+assert k2_dec(*k2_enc((40, 58, 100, 62))) == (35, 56, 105, 63)
 assert round(W * (1 - 999 / 1000), 1) == 3.0                    # Rex token 999 read with /1000
 assert round(W * (1023 / 1023 - 1023.5 / 1024), 2) == 1.46       # PaliGemma token read as bin centre
 assert round(1176 / 999, 2) == 1.18 and round(1176 / 1998, 2) == 0.59 and round(1176 / 2046, 2) == 0.57
@@ -877,7 +901,7 @@ assert 20 * 9 == 180 and round(1 - 0.99 ** 180, 3) == 0.836
 A warehouse app highlights the item a user names ("the blue bin on the second shelf") in phone photos. A release moves from a Qwen2.5-VL checkpoint to a Qwen3-VL checkpoint and, at the same time, from the reference Python stack to a ported on-device runtime. On large photos the highlights sit up and left of the item and are too small; on small images they look right. The offline REC dashboard for the new model drops from about 80% to under 5%, while a manual check of 30 images finds most boxes on the right object. Separately, a few highlights on the old model jump sideways by a fixed amount on some image sizes. No errors are logged.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** frame mismatch (absolute coordinates read in the original frame, CLM-008, CLM-028); contract change between checkpoints with a parser left behind (CLM-009); ported preprocessing with different rounding or grid (CLM-028); one scale for both axes; harness expecting 0–1 floats while the new model answers 0–1000 (CLM-017); EXIF orientation handling changed; a real localization regression.
+1. **Form Competing Hypotheses:** frame mismatch (absolute coordinates read in the original frame, CLM-008, CLM-028); contract change between checkpoints with a parser left behind (CLM-009); ported preprocessing with different rounding or grid (CLM-028); a ported decoder bug unrelated to the frame, such as the M-RoPE causal-mask fix in llama.cpp (CLM-032); one scale for both axes; harness expecting 0–1 floats while the new model answers 0–1000 (CLM-017); EXIF orientation handling changed; a real localization regression.
 2. **Identify Missing Evidence:** per-request $W, H$, the processor's $W', H'$, `max_pixels`, runtime version, raw output strings, parser version and its range assumption, the harness prompt, and orientation tags.
 3. **Design Discriminating Measurements:** re-run 50 photos through both processors and diff $W', H'$; plot box error against position (proportional shrink means frame, steps of the factor size mean grid, constant offset means padding); parse new-model outputs with both 0–1000 and pixel rules and compare with the manual check; log the harness IoU histogram and parse-failure count.
 4. **Rank Explanations:** order by which measurement first diverges from the old release. Do not attribute the dashboard drop to the model before the IoU histogram and parse log are read; do not attribute large-photo drift to the model before $W'/W$ is checked.
@@ -927,7 +951,7 @@ Submit the contract sheet, round-trip tables, quantization bound, REC and multi-
 | IoU fragility | 8.5 | 8.5 Guided Practice (a) shift bounds, (b) slices; LAB C | Mastery deliverable 4 | Accuracy by box-height slice with intervals |
 | Detection AP versus F1 | 8.6 | 8.6 Guided Practice (a) hand AP, (b) permutation spread; LAB D | Mastery deliverable 5 | AP under score sources and F1 per threshold |
 | Text-box fragility and parsers | 8.7 | 8.7 Guided Practice (a) tie point, (b) strict parser; LAB B | Mastery deliverable 6; Incident 08.1 step 5 | Failure-category table and invalid rate |
-| Pinned source trace | 8.1–8.7; §05 Production Source Trace | LABs A, B, D source reading | Mastery deliverable 7 | Trace of big_vision, transformers, qwen-vl-utils, Rex-Omni, lmms-eval and pycocotools at pinned commits |
+| Pinned source trace | 8.1–8.7; §05 Production Source Trace | LABs A, B, D source reading | Mastery deliverable 7 | Trace of pix2seq, big_vision, transformers, qwen-vl-utils, Rex-Omni, lmms-eval and pycocotools at pinned commits |
 
 ## 11 Exit Criteria & Module Wrap-Up
 
