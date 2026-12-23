@@ -1,0 +1,250 @@
+module: "11-vlm-benchmarking"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "scoring_contract"
+  - "benchmark_split"
+  - "micro_averaged_accuracy"
+  - "parse_rate"
+  - "fallback_policy"
+  - "guessing_floor"
+  - "circular_eval"
+  - "paired_yes_no"
+  - "accuracy_plus"
+  - "text_only_filter"
+  - "answer_extraction"
+  - "llm_extractor"
+  - "extractor_alignment"
+  - "reject_list"
+  - "nearest_option_mapping"
+  - "extraction_error_rates"
+  - "anls"
+  - "normalized_levenshtein"
+  - "relaxed_accuracy"
+  - "standard_error"
+  - "clustered_standard_error"
+  - "design_effect"
+  - "wilson_interval"
+  - "small_sample_intervals"
+  - "paired_analysis"
+  - "mcnemar_test"
+  - "minimum_detectable_effect"
+  - "multiple_comparisons"
+  - "blind_baseline"
+  - "image_free_solvability"
+  - "multimodal_gain"
+  - "multimodal_leakage"
+  - "contamination_detection"
+  - "option_shuffle_probe"
+  - "perturbation_test"
+  - "llm_judge"
+  - "judge_bias"
+  - "judge_error_rates"
+  - "judge_identity"
+  - "cohen_kappa"
+  - "position_swap"
+  - "prompt_sensitivity"
+
+prerequisite_concepts:
+  - "binomial_proportion"
+  - "variance_covariance"
+  - "normal_approximation"
+  - "edit_distance"
+  - "experimental_units"
+  - "encoder_projector_lm"
+
+first_occurrence_concepts:
+  - "scoring_contract"
+  - "parse_rate"
+  - "fallback_policy"
+  - "guessing_floor"
+  - "circular_eval"
+  - "accuracy_plus"
+  - "text_only_filter"
+  - "extractor_alignment"
+  - "reject_list"
+  - "nearest_option_mapping"
+  - "extraction_error_rates"
+  - "anls"
+  - "relaxed_accuracy"
+  - "clustered_standard_error"
+  - "design_effect"
+  - "wilson_interval"
+  - "mcnemar_test"
+  - "minimum_detectable_effect"
+  - "multimodal_gain"
+  - "multimodal_leakage"
+  - "option_shuffle_probe"
+  - "judge_identity"
+  - "position_swap"
+
+concept_dependencies:
+  - { concept: "scoring_contract", depends_on: ["benchmark_split", "answer_extraction", "micro_averaged_accuracy"] }
+  - { concept: "fallback_policy", depends_on: ["answer_extraction", "parse_rate"] }
+  - { concept: "guessing_floor", depends_on: ["binomial_proportion", "fallback_policy"] }
+  - { concept: "circular_eval", depends_on: ["guessing_floor"] }
+  - { concept: "accuracy_plus", depends_on: ["paired_yes_no", "guessing_floor"] }
+  - { concept: "answer_extraction", depends_on: ["reject_list", "llm_extractor", "nearest_option_mapping"] }
+  - { concept: "extraction_error_rates", depends_on: ["answer_extraction", "extractor_alignment"] }
+  - { concept: "anls", depends_on: ["normalized_levenshtein", "edit_distance"] }
+  - { concept: "relaxed_accuracy", depends_on: ["scoring_contract"] }
+  - { concept: "standard_error", depends_on: ["binomial_proportion", "normal_approximation"] }
+  - { concept: "clustered_standard_error", depends_on: ["standard_error", "variance_covariance", "experimental_units"] }
+  - { concept: "design_effect", depends_on: ["clustered_standard_error"] }
+  - { concept: "wilson_interval", depends_on: ["standard_error", "small_sample_intervals"] }
+  - { concept: "mcnemar_test", depends_on: ["paired_analysis", "binomial_proportion"] }
+  - { concept: "minimum_detectable_effect", depends_on: ["paired_analysis", "standard_error"] }
+  - { concept: "multiple_comparisons", depends_on: ["paired_analysis"] }
+  - { concept: "blind_baseline", depends_on: ["encoder_projector_lm", "paired_analysis"] }
+  - { concept: "multimodal_gain", depends_on: ["blind_baseline"] }
+  - { concept: "multimodal_leakage", depends_on: ["blind_baseline", "image_free_solvability"] }
+  - { concept: "image_free_solvability", depends_on: ["blind_baseline", "text_only_filter"] }
+  - { concept: "option_shuffle_probe", depends_on: ["contamination_detection", "circular_eval"] }
+  - { concept: "perturbation_test", depends_on: ["blind_baseline"] }
+  - { concept: "judge_error_rates", depends_on: ["llm_judge", "extraction_error_rates"] }
+  - { concept: "cohen_kappa", depends_on: ["judge_error_rates"] }
+  - { concept: "position_swap", depends_on: ["llm_judge", "judge_bias"] }
+  - { concept: "prompt_sensitivity", depends_on: ["llm_judge"] }
+  - { concept: "judge_identity", depends_on: ["llm_judge", "scoring_contract"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A benchmark score is produced by a contract: split, prompt, decoding, extraction, per-item metric, aggregation (micro vs macro) and judge; official scorers such as MMMU's credit unparseable output with a seeded random option."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "CircularEval and paired yes/no questions remove guess and position credit by requiring every rotation or both paired answers to be right; harness fallbacks that draw from options plus an invalid label change the guess credit."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006", "CLM-007"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Answer extraction runs rules, then an optional LLM extractor, then a fallback (wrong, random, or nearest option); each harness differs, and rules fail on negation, error strings and match direction."
+    evidence_ids: ["CLM-002", "CLM-004", "CLM-005", "CLM-009", "CLM-010", "CLM-011", "CLM-012"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "ANLS gives thresholded partial credit on normalized edit distance; VLMEvalKit thresholds similarity (keeping 0.5) and uses raw-length denominators; relaxed accuracy accepts numbers within 5%."
+    evidence_ids: ["CLM-013", "CLM-014"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "Benchmark noise comes from item sampling and answer sampling; questions sharing an image are correlated, pairing removes shared difficulty, and small samples need Wilson or Bayesian intervals."
+    evidence_ids: ["CLM-016", "CLM-017"]
+    derived_from: []
+  - id: "MECH-06"
+    description: "VLM scores include image-free credit from the LLM prior and possibly leaked items; blind, text-base and perturbed runs measure MG, ML and contamination signals, which need controls."
+    evidence_ids: ["CLM-003", "CLM-020", "CLM-021", "CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-07"
+    description: "LLM/MLLM judges are second instruments with format-dependent agreement, position/length bias, prompt sensitivity and an identity that harnesses may take from environment variables."
+    evidence_ids: ["CLM-006", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-03"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Micro vs macro accuracy and expected score under a fallback policy (c_parsed + n_un q)/n."
+    evidence_ids: ["CLM-001", "CLM-008"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Guessing floors: single k + (1-k)/n, circular k + (1-k)/n^n, MME random guesser 75 of 200."
+    evidence_ids: ["CLM-007", "CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Extraction error model p(1 - e_miss) + (1 - p) e_false and its effect on a difference."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "ANLS under the paper rule and the VLMEvalKit rule, the NL = 0.5 boundary and padding effect; relaxed accuracy."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "CLT, clustered (Miller Eq. 4), design-effect and Wilson intervals; McNemar; sample size, MDE and Bonferroni."
+    evidence_ids: ["CLM-016", "CLM-018", "CLM-019"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "MG = S_v - S_wv, ML = max(0, S_wv - S_t), paired-table identity, CR/PCR/Delta/Phi."
+    evidence_ids: ["CLM-020", "CLM-022", "CLM-008"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-07"
+    description: "Cohen's kappa, judged score R_J p + FPR_J (1 - p), and position-swap flip rate."
+    evidence_ids: ["CLM-027"]
+    derived_from: ["MECH-07", "MATH-03"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "MMMU official parse_multi_choice_response (last occurrence, seeded random fallback), eval_open, calculate_ins_level_acc; MMMU-Pro per-file seed."
+    evidence_ids: ["CLM-002"]
+    derived_from: ["MECH-01", "MECH-03"]
+  - id: "IMPL-02"
+    description: "VLMEvalKit extract_answer_from_item, can_infer_option reject list, circular grouping by g_index, and vqa_eval hit_calculate/anls_compute/relaxed_correctness."
+    evidence_ids: ["CLM-005", "CLM-014"]
+    derived_from: ["MECH-02", "MECH-03", "MECH-04"]
+  - id: "IMPL-03"
+    description: "lmms-eval MMBench eval_sub_data, 'E' fallback, rd.seed(2680), and judge id from MODEL_VERSION."
+    evidence_ids: ["CLM-006"]
+    derived_from: ["MECH-02", "MECH-07"]
+  - id: "IMPL-04"
+    description: "MathVista extract_answer and nearest-option normalize_extracted_answer with the non-answer filter off by default."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MECH-03"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Parse-rate changes move scores under random or nearest-option fallbacks with no knowledge change; seeds make this reproducible, not meaningful."
+    evidence_ids: ["CLM-002", "CLM-005", "CLM-008", "CLM-031"]
+    derived_from: ["MATH-01", "IMPL-01", "IMPL-02"]
+  - id: "FAIL-02"
+    description: "Rule extractors credit negations, API error strings and empty replies, or mis-parse letters."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "FAIL-03"
+    description: "ANLS numbers differ between paper and harness at the 0.5 boundary and with whitespace padding."
+    evidence_ids: ["CLM-014", "CLM-015"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-04"
+    description: "Naive intervals on clustered items, unpaired comparisons, CLT on small slices and many uncorrected slice tests produce false wins."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-018", "CLM-019", "CLM-028"]
+    derived_from: ["MATH-05"]
+  - id: "FAIL-05"
+    description: "Image-free and leaked credit inflate perception claims; single detectors and single perturbations mislead."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-06"
+    description: "Judges drift, fail silently, favour long answers, flip under prompt rewording, or are retired."
+    evidence_ids: ["CLM-025", "CLM-026", "CLM-028", "CLM-032"]
+    derived_from: ["MECH-07", "IMPL-03"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Release gates pin harness commit, extractor and judge ids and report strict score, parse rate, fallback count, paired clustered intervals and MG beside every number."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-016", "CLM-020"]
+    derived_from: ["FAIL-01", "FAIL-04", "FAIL-06"]
+  - id: "PROD-02"
+    description: "Vendor benchmark numbers are reconciled by re-scoring saved outputs stage by stage before model selection."
+    evidence_ids: ["CLM-002", "CLM-014", "CLM-031"]
+    derived_from: ["MECH-01", "FAIL-03"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "2025-2026 benchmark-validity work: MMMU-Pro filtering, test-set stress tests, modality-reliance spectra and identifiability of perturbation tests."
+    evidence_ids: ["CLM-003", "CLM-021", "CLM-024"]
+    derived_from: ["MECH-06"]
+  - id: "RESEARCH-02"
+    description: "Contamination detection for VLMs and its failure on deliberately contaminated models; evaluator-dependent instability of short-answer VQA."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-026"]
+    derived_from: ["FAIL-05", "FAIL-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "gpt-4o / gpt-4o-mini retirement date 2027-01-14 is stated only in a VLMEvalKit issue title."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["FAIL-06"]
+  - id: "TODO-02"
+    description: "MMStar venue (NeurIPS 2024) carried from the old module, not re-confirmed."
+    evidence_ids: ["CLM-030"]
+    derived_from: ["MECH-06"]
+
+candidate_capabilities:
+  - { capability: "Write a benchmark's full scoring contract and decompose a score into parsed credit, fallback credit and aggregation.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01", "PROD-02"] }
+  - { capability: "Compute guessing floors and use circular or paired scoring.", mapped_mechanisms: ["MECH-02", "MATH-02", "IMPL-02", "IMPL-03"] }
+  - { capability: "Audit answer extraction and ANLS implementations per model.", mapped_mechanisms: ["MECH-03", "MECH-04", "MATH-03", "MATH-04", "IMPL-04", "FAIL-02", "FAIL-03"] }
+  - { capability: "Report differences with paired clustered intervals and size benchmarks by MDE.", mapped_mechanisms: ["MECH-05", "MATH-05", "FAIL-04", "PROD-01"] }
+  - { capability: "Measure image-free solvability and contamination with controls.", mapped_mechanisms: ["MECH-06", "MATH-06", "FAIL-05", "RESEARCH-01", "RESEARCH-02"] }
+  - { capability: "Validate, stress and pin LLM judges.", mapped_mechanisms: ["MECH-07", "MATH-07", "FAIL-06", "TODO-01"] }
