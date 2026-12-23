@@ -1,0 +1,221 @@
+module: "02-dynamic-resolution-visual-tokens"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "visual_token_count"
+  - "anyres_tiling"
+  - "select_best_resolution"
+  - "unpad"
+  - "image_newline"
+  - "global_thumbnail"
+  - "variable_slice_partition"
+  - "slice_separator_tokens"
+  - "dynamic_tiling_internvl"
+  - "navit_packing"
+  - "attention_mask_packing"
+  - "factorized_position_embedding"
+  - "naflex"
+  - "smart_resize"
+  - "max_pixels"
+  - "min_pixels_upscaling"
+  - "config_precedence"
+  - "rope_2d"
+  - "position_embedding_interpolation"
+  - "mrope"
+  - "interleaved_mrope"
+  - "v2pe"
+  - "window_attention"
+  - "spatial_merge_2x2"
+  - "patch_order"
+  - "pixel_shuffle"
+  - "tome"
+  - "flexivit"
+  - "feature_layer_selection"
+  - "multi_layer_features"
+  - "deepstack"
+
+prerequisite_concepts:
+  - "vit_patchify"
+  - "fixed_resolution_token_count"
+  - "absolute_position_embedding"
+  - "rope"
+  - "self_attention"
+  - "cls_token"
+  - "image_preprocessing_contract"
+  - "kv_cache"
+
+first_occurrence_concepts:
+  - "anyres_tiling"
+  - "select_best_resolution"
+  - "unpad"
+  - "image_newline"
+  - "variable_slice_partition"
+  - "slice_separator_tokens"
+  - "dynamic_tiling_internvl"
+  - "navit_packing"
+  - "attention_mask_packing"
+  - "naflex"
+  - "smart_resize"
+  - "max_pixels"
+  - "config_precedence"
+  - "rope_2d"
+  - "mrope"
+  - "interleaved_mrope"
+  - "v2pe"
+  - "window_attention"
+  - "spatial_merge_2x2"
+  - "patch_order"
+  - "pixel_shuffle"
+  - "deepstack"
+
+concept_dependencies:
+  - { concept: "visual_token_count", depends_on: ["fixed_resolution_token_count", "anyres_tiling", "smart_resize", "spatial_merge_2x2"] }
+  - { concept: "anyres_tiling", depends_on: ["vit_patchify", "select_best_resolution", "global_thumbnail"] }
+  - { concept: "unpad", depends_on: ["anyres_tiling"] }
+  - { concept: "image_newline", depends_on: ["unpad"] }
+  - { concept: "variable_slice_partition", depends_on: ["anyres_tiling", "position_embedding_interpolation"] }
+  - { concept: "slice_separator_tokens", depends_on: ["variable_slice_partition"] }
+  - { concept: "dynamic_tiling_internvl", depends_on: ["anyres_tiling", "global_thumbnail"] }
+  - { concept: "navit_packing", depends_on: ["vit_patchify", "attention_mask_packing", "factorized_position_embedding"] }
+  - { concept: "naflex", depends_on: ["navit_packing", "position_embedding_interpolation"] }
+  - { concept: "smart_resize", depends_on: ["image_preprocessing_contract", "max_pixels", "spatial_merge_2x2"] }
+  - { concept: "config_precedence", depends_on: ["max_pixels"] }
+  - { concept: "min_pixels_upscaling", depends_on: ["smart_resize"] }
+  - { concept: "position_embedding_interpolation", depends_on: ["absolute_position_embedding"] }
+  - { concept: "rope_2d", depends_on: ["rope"] }
+  - { concept: "mrope", depends_on: ["rope", "rope_2d"] }
+  - { concept: "interleaved_mrope", depends_on: ["mrope"] }
+  - { concept: "v2pe", depends_on: ["rope", "visual_token_count"] }
+  - { concept: "window_attention", depends_on: ["self_attention", "attention_mask_packing"] }
+  - { concept: "spatial_merge_2x2", depends_on: ["patch_order"] }
+  - { concept: "pixel_shuffle", depends_on: ["patch_order"] }
+  - { concept: "tome", depends_on: ["self_attention"] }
+  - { concept: "flexivit", depends_on: ["vit_patchify"] }
+  - { concept: "feature_layer_selection", depends_on: ["cls_token", "vit_patchify"] }
+  - { concept: "multi_layer_features", depends_on: ["feature_layer_selection"] }
+  - { concept: "deepstack", depends_on: ["multi_layer_features", "kv_cache"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "AnyRes tiling picks a tile grid from a fixed pinpoint list by effective resolution, encodes each tile plus a base view at the encoder's native size, then unpads and adds one newline vector per feature row."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Aspect-searched tiling (InternVL) and variable-shape slicing (LLaVA-UHD) choose the grid by aspect-ratio match under a tile cap; tie-breaks, thumbnails, separators and per-slice compression set the token count."
+    evidence_ids: ["CLM-007", "CLM-009", "CLM-010", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Native-resolution encoders resize to multiples of patch x merge within pixel or patch bounds and pack variable-length images into one sequence with block-diagonal attention."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-014", "CLM-015", "CLM-016"]
+    derived_from: []
+  - id: "MECH-04"
+    description: "Positions for variable grids come from 2D-RoPE or interpolated absolute tables in the encoder and from M-RoPE / interleaved MRoPE / V2PE in the LLM, which decouple position budget from token count."
+    evidence_ids: ["CLM-014", "CLM-021", "CLM-023", "CLM-028"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "Window attention with a few full-attention layers bounds native-resolution encoder cost; it needs a window-order permutation that must be inverted."
+    evidence_ids: ["CLM-019"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-06"
+    description: "Encoder-side merging (2x2 MLP merge, pixel shuffle, ToMe) cuts LLM tokens by 4x or by a content-dependent amount; fixed merges are correct only for merge-block patch order."
+    evidence_ids: ["CLM-013", "CLM-015", "CLM-026"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-07"
+    description: "Which encoder layers are exported (penultimate, last, several via DPT or DeepStack) is a per-model parameter; DeepStack adds features at existing visual positions without lengthening the sequence."
+    evidence_ids: ["CLM-024", "CLM-025"]
+    derived_from: []
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "AnyRes token count: base 576 + kept rows x columns + one newline per kept row; the (tiles + 1) x 576 bound overstates it after unpad."
+    evidence_ids: ["CLM-006"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Tile-grid search: InternVL aspect difference with area tie-break; LLaVA-UHD N = ceil(area ratio), score -|log(W n/(H m)) - log(Wv/Hv)|, tokens 64 (N+1)."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-012"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "smart_resize rounding and beta rescale; tokens = (H/f)(W/f); NaFlex patch budget search; packing padding and block-diagonal attention pairs."
+    evidence_ids: ["CLM-004", "CLM-017"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "M-RoPE position ids (image advances max(g_h, g_w) ids), frequency allocation chunked versus interleaved, V2PE fractional increments."
+    evidence_ids: ["CLM-022", "CLM-023"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Window versus full attention pair counts (N/64 ratio) and the all-layer fraction with k full layers."
+    evidence_ids: ["CLM-020"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "transformers LLaVA-NeXT processor and pack_image_features; LLaVA process_anyres_image with (width, height) sizes."
+    evidence_ids: ["CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "InternVL dynamic_preprocess/find_closest_aspect_ratio and pixel_shuffle; LLaVA-UHD slice_image_minicpm."
+    evidence_ids: ["CLM-009", "CLM-011", "CLM-013"]
+    derived_from: ["MECH-02", "MECH-06"]
+  - id: "IMPL-03"
+    description: "Qwen2-VL smart_resize, merge-block patch order and PatchMerger; checkpoint preprocessor configs and qwen-vl-utils constants."
+    evidence_ids: ["CLM-015", "CLM-016"]
+    derived_from: ["MECH-03", "MECH-06"]
+  - id: "IMPL-04"
+    description: "Qwen2.5-VL window index permutation and full-attention layer list; Qwen2/3 mrope_section and interleave; Qwen3 DeepStack add; SigLIP 2 NaFlex resize and position interpolation."
+    evidence_ids: ["CLM-003", "CLM-019", "CLM-021", "CLM-024"]
+    derived_from: ["MECH-04", "MECH-05", "MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Pixel caps differ between processor class, checkpoint config and helper library, or kwargs are silently ignored, so the same image yields different token counts, cost and answers."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-027", "CLM-030"]
+    derived_from: ["MATH-03", "IMPL-03"]
+  - id: "FAIL-02"
+    description: "Tile-count surprises: tie-breaks pick larger grids, thumbnails appear or not, and (tiles + 1) x N bounds disagree with unpadded counts and placeholder expansion."
+    evidence_ids: ["CLM-006", "CLM-012", "CLM-027", "CLM-029"]
+    derived_from: ["MATH-01", "MATH-02"]
+  - id: "FAIL-03"
+    description: "Patch order or feature-select mismatches (raster order into a 2x2 merger, CLS kept or dropped wrongly) corrupt spatial layout without raising."
+    evidence_ids: ["CLM-015", "CLM-027", "CLM-031"]
+    derived_from: ["MECH-06", "MECH-07"]
+  - id: "FAIL-04"
+    description: "More pixels is not monotonically better: upscaling small images makes them out-of-distribution; resolution changes also move the coordinate frame used for grounding."
+    evidence_ids: ["CLM-018", "CLM-027"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-05"
+    description: "Native-resolution encoders are numerically sensitive to attention backend and window permutation, so image logits change across kernels while text agrees."
+    evidence_ids: ["CLM-019", "CLM-027"]
+    derived_from: ["MECH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Log and assert the emitted visual-token count and grid per request, with the loaded processor config and revision, instead of trusting kwargs or class defaults."
+    evidence_ids: ["CLM-016", "CLM-027", "CLM-029"]
+    derived_from: ["FAIL-01", "FAIL-02"]
+  - id: "PROD-02"
+    description: "Set pixel caps, tile caps and min_pixels as measured cost-quality choices per traffic class."
+    evidence_ids: ["CLM-018", "CLM-030"]
+    derived_from: ["FAIL-04"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Multimodal positional encoding frontier: interleaved MRoPE, MRoPE guidelines, Circle-RoPE, RIG-RoPE, V2PE."
+    evidence_ids: ["CLM-021", "CLM-023", "CLM-028"]
+    derived_from: ["MECH-04"]
+  - id: "RESEARCH-02"
+    description: "Fewer, better visual tokens: native-resolution benchmarks, FastVLM's encoder-side token reduction, DeepStack multi-level injection, intermediate-layer features."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-028"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "LLaVA-UHD and DPT venues, the LLaVA-NeXT blog and llava-v1.6 config revision, Qwen3-VL released DeepStack indexes, and the typeset LLaVA-UHD Eq. 1."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-02", "MECH-07"]
+
+candidate_capabilities:
+  - { capability: "Predict the exact visual-token count of a tiled image for LLaVA-NeXT, LLaVA-UHD and InternVL, including edge cases.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "IMPL-02", "FAIL-02"] }
+  - { capability: "Predict native-resolution resize and token counts and pin the pixel cap that governs them.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-03", "FAIL-01", "FAIL-04", "PROD-01", "PROD-02"] }
+  - { capability: "Construct multimodal position ids and explain frequency allocation for variable grids.", mapped_mechanisms: ["MECH-04", "MATH-04", "IMPL-04", "RESEARCH-01"] }
+  - { capability: "Estimate and trace native-resolution encoder attention cost and its numerical risks.", mapped_mechanisms: ["MECH-05", "MATH-05", "IMPL-04", "FAIL-05"] }
+  - { capability: "Choose and verify encoder-side merging and feature-layer export.", mapped_mechanisms: ["MECH-06", "MECH-07", "IMPL-02", "IMPL-03", "FAIL-03", "RESEARCH-02"] }
