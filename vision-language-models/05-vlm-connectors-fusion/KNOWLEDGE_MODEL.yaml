@@ -1,0 +1,235 @@
+module: "05-vlm-connectors-fusion"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "encoder_projector_lm"
+  - "linear_projector"
+  - "mlp_projector"
+  - "fused_encoders"
+  - "feature_layer_select"
+  - "cls_drop"
+  - "visual_token_count"
+  - "placeholder_expansion"
+  - "masked_scatter_splice"
+  - "ignore_index_labels"
+  - "post_splice_truncation"
+  - "prefix_injection"
+  - "causal_mask"
+  - "bidirectional_image_block"
+  - "kv_ledger"
+  - "q_former"
+  - "learned_queries"
+  - "instruction_aware_queries"
+  - "perceiver_resampler"
+  - "token_compression"
+  - "locality_loss"
+  - "gated_cross_attention"
+  - "tanh_gate"
+  - "per_image_masking"
+  - "cross_attention_mask"
+  - "cross_attention_cost"
+  - "backbone_freezing"
+  - "discrete_early_fusion"
+  - "image_tokenizer"
+  - "qk_norm"
+  - "encoder_free_fusion"
+
+prerequisite_concepts:
+  - "vision_transformer"
+  - "patch_embedding"
+  - "self_attention"
+  - "cross_attention"
+  - "kv_cache"
+  - "parameter_counting"
+  - "cross_entropy_loss"
+  - "vector_quantization"
+
+first_occurrence_concepts:
+  - "encoder_projector_lm"
+  - "mlp_projector"
+  - "fused_encoders"
+  - "cls_drop"
+  - "placeholder_expansion"
+  - "masked_scatter_splice"
+  - "post_splice_truncation"
+  - "prefix_injection"
+  - "bidirectional_image_block"
+  - "q_former"
+  - "instruction_aware_queries"
+  - "perceiver_resampler"
+  - "locality_loss"
+  - "gated_cross_attention"
+  - "tanh_gate"
+  - "per_image_masking"
+  - "cross_attention_mask"
+  - "backbone_freezing"
+  - "discrete_early_fusion"
+  - "qk_norm"
+  - "encoder_free_fusion"
+
+concept_dependencies:
+  - { concept: "encoder_projector_lm", depends_on: ["vision_transformer", "patch_embedding"] }
+  - { concept: "linear_projector", depends_on: ["encoder_projector_lm", "parameter_counting"] }
+  - { concept: "mlp_projector", depends_on: ["linear_projector"] }
+  - { concept: "fused_encoders", depends_on: ["mlp_projector"] }
+  - { concept: "visual_token_count", depends_on: ["patch_embedding", "cls_drop", "feature_layer_select"] }
+  - { concept: "placeholder_expansion", depends_on: ["visual_token_count"] }
+  - { concept: "masked_scatter_splice", depends_on: ["placeholder_expansion", "mlp_projector"] }
+  - { concept: "ignore_index_labels", depends_on: ["cross_entropy_loss", "masked_scatter_splice"] }
+  - { concept: "post_splice_truncation", depends_on: ["masked_scatter_splice", "ignore_index_labels"] }
+  - { concept: "prefix_injection", depends_on: ["masked_scatter_splice", "self_attention"] }
+  - { concept: "causal_mask", depends_on: ["self_attention"] }
+  - { concept: "bidirectional_image_block", depends_on: ["causal_mask", "prefix_injection"] }
+  - { concept: "kv_ledger", depends_on: ["kv_cache", "visual_token_count"] }
+  - { concept: "learned_queries", depends_on: ["cross_attention"] }
+  - { concept: "q_former", depends_on: ["learned_queries"] }
+  - { concept: "instruction_aware_queries", depends_on: ["q_former"] }
+  - { concept: "perceiver_resampler", depends_on: ["learned_queries"] }
+  - { concept: "token_compression", depends_on: ["perceiver_resampler", "visual_token_count"] }
+  - { concept: "locality_loss", depends_on: ["token_compression"] }
+  - { concept: "gated_cross_attention", depends_on: ["cross_attention", "tanh_gate"] }
+  - { concept: "per_image_masking", depends_on: ["gated_cross_attention"] }
+  - { concept: "cross_attention_mask", depends_on: ["per_image_masking", "causal_mask"] }
+  - { concept: "cross_attention_cost", depends_on: ["gated_cross_attention", "kv_ledger"] }
+  - { concept: "backbone_freezing", depends_on: ["prefix_injection", "gated_cross_attention"] }
+  - { concept: "image_tokenizer", depends_on: ["vector_quantization"] }
+  - { concept: "discrete_early_fusion", depends_on: ["image_tokenizer", "prefix_injection"] }
+  - { concept: "qk_norm", depends_on: ["self_attention"] }
+  - { concept: "encoder_free_fusion", depends_on: ["patch_embedding", "encoder_projector_lm"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A VLM is a vision encoder, a connector that maps encoder width to LM width, and an injection point; LLaVA's connector went from one linear map to a two-layer GELU MLP, and current open families keep ViT-MLP-LLM."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Prefix injection expands one placeholder into N_v image-token ids, replaces those embeddings with projected features by masked_scatter, gives image positions IGNORE_INDEX labels, and may truncate after the splice."
+    evidence_ids: ["CLM-003", "CLM-006", "CLM-007"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Spliced visual tokens live in the LM's self-attention sequence: the mask (causal, or bidirectional inside image blocks as in Gemma 3) decides what sees the image, and every visual token is cached in every layer."
+    evidence_ids: ["CLM-010", "CLM-011"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "Learned-query connectors (Q-Former, Perceiver resampler) let M queries cross-attend to encoder features and emit M tokens; Perceiver-style resamplers put the latents into the keys as well; instruction-aware queries condition extraction on the prompt."
+    evidence_ids: ["CLM-012", "CLM-013", "CLM-014", "CLM-015", "CLM-016"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "Gated cross-attention inserts new layers whose outputs are scaled by tanh(alpha) with alpha = 0, so the frozen LM is unchanged at init; masks restrict text to its visible image, and rows with no visible image are zeroed."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-019"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-06"
+    description: "Discrete early fusion turns images into VQ codes in a shared vocabulary; encoder-free and in-fusion designs instead feed continuous patches to the backbone with dedicated early capacity."
+    evidence_ids: ["CLM-028", "CLM-030"]
+    derived_from: ["MECH-01"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Token count N_v = (S/p)^2 (minus CLS), projector parameters d_in d_t + d_t (+ d_t^2 + d_t), fused 3-layer projector size."
+    evidence_ids: ["CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Placeholder count (H//p)(W//p) + a - [default] and label survival after truncation: answer positions kept = max(0, L_max - prompt positions)."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Causal pairs L(L+1)/2, bidirectional-block extra n(n-1)/2, and prefix KV bytes 2 n_layers n_kv d_head s per token."
+    evidence_ids: ["CLM-010"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Resampler score work M(N_v + M) per head per layer times depth, and compression ratios N_v/M."
+    evidence_ids: ["CLM-017"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Cross-attention KV 2 n_x N_img n_kv d_head s, computed once per image, against the prefix ledger; paper throughput ratios."
+    evidence_ids: ["CLM-020"]
+    derived_from: ["MECH-05", "MATH-03"]
+  - id: "MATH-06"
+    description: "Discrete tokenizer capacity n_codes log2 K bits versus raw pixel bytes."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "transformers Llava projector, config, processor expansion and masked_scatter guard; original LLaVA builder and llava_arch labels/truncation; Prismatic projectors."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-004", "CLM-006"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "IMPL-02"
+    description: "Gemma 3 image-block bidirectional mask and disabled Flash Attention."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "BLIP-2 Q-Former, Idefics2 MLP-then-resampler, open_flamingo resampler and gates (reimplementation)."
+    evidence_ids: ["CLM-012", "CLM-014", "CLM-015"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "IMPL-04"
+    description: "Mllama cross-attention decoder layers, zero-init tanh gates, and _prepare_cross_attention_mask with full-row zeroing."
+    evidence_ids: ["CLM-019"]
+    derived_from: ["MECH-05"]
+  - id: "IMPL-05"
+    description: "Chameleon QK-Norm, VQ-VAE and VQ-index-to-vocabulary mapping."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Placeholder and feature counts disagree (CLS-drop vs num_additional_image_tokens contract), raising a mismatch error or misaligning features."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-008"]
+    derived_from: ["MATH-02", "IMPL-01"]
+  - id: "FAIL-02"
+    description: "Post-splice truncation removes answer labels, leaving only IGNORE_INDEX and a zero or undefined loss."
+    evidence_ids: ["CLM-003", "CLM-008", "CLM-009"]
+    derived_from: ["MATH-02"]
+  - id: "FAIL-03"
+    description: "Resamplers compress away locality and dense text, hurting OCR and spatial tasks despite average gains."
+    evidence_ids: ["CLM-016", "CLM-018"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-04"
+    description: "Cross-attention masks silently wrong: full-row multiply zeroing the mask (fixed, confirmed) or a reported SDPA causal default without a mask (unconfirmed)."
+    evidence_ids: ["CLM-021"]
+    derived_from: ["IMPL-04"]
+  - id: "FAIL-05"
+    description: "Early fusion diverges from norm growth without QK-Norm, and the discrete tokenizer caps OCR detail."
+    evidence_ids: ["CLM-028", "CLM-029"]
+    derived_from: ["MECH-06", "MATH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Injection point is chosen by what is trained and by token cost: cross-attention wins frozen and costs less KV; prefix wins when backbones train and on fine-grained charts; 2025-2026 work narrows the gap."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-024", "CLM-027"]
+    derived_from: ["MATH-05", "FAIL-03"]
+  - id: "PROD-02"
+    description: "Splice, mask and count audits at load time catch most connector bugs before they reach training or serving."
+    evidence_ids: ["CLM-006", "CLM-007", "CLM-021"]
+    derived_from: ["FAIL-01", "FAIL-02", "FAIL-04"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Cross-attention revival and sparse visual routing (CASA, ViCA, layer-wise fusion study, cross-layer injection)."
+    evidence_ids: ["CLM-024", "CLM-026"]
+    derived_from: ["PROD-01"]
+  - id: "RESEARCH-02"
+    description: "Native multimodal scaling and encoder-free or in-fusion designs."
+    evidence_ids: ["CLM-030"]
+    derived_from: ["MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Read CASA Table 1 visually to confirm the memory column units."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["RESEARCH-01"]
+  - id: "TODO-02"
+    description: "Read arXiv 2601.10710 in full before teaching its mechanism."
+    evidence_ids: ["CLM-031"]
+    derived_from: ["RESEARCH-01"]
+  - id: "TODO-03"
+    description: "Re-check old-README Qwen items (Module 02 scope) and LLaVA-1.5 pretrain.sh flags at the pinned commit."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-01"]
+
+candidate_capabilities:
+  - { capability: "Size a connector and its visual token budget from configuration and trace it in pinned source.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01"] }
+  - { capability: "Audit the splice: placeholder counts, masked_scatter, labels and truncation.", mapped_mechanisms: ["MECH-02", "MATH-02", "FAIL-01", "FAIL-02", "PROD-02"] }
+  - { capability: "Build the mask and KV ledger for prefix and cross-attention injection.", mapped_mechanisms: ["MECH-03", "MECH-05", "MATH-03", "MATH-05", "IMPL-02", "IMPL-04", "FAIL-04"] }
+  - { capability: "Decide whether a learned-query bottleneck fits a workload and test it.", mapped_mechanisms: ["MECH-04", "MATH-04", "IMPL-03", "FAIL-03"] }
+  - { capability: "Choose an injection point or native-fusion design with evidence and a falsifier.", mapped_mechanisms: ["MECH-06", "MATH-06", "IMPL-05", "FAIL-05", "PROD-01", "RESEARCH-01", "RESEARCH-02"] }
