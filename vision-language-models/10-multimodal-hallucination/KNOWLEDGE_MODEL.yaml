@@ -1,0 +1,229 @@
+module: "10-multimodal-hallucination"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "object_hallucination"
+  - "chair"
+  - "chair_ground_truth"
+  - "synonym_mapping"
+  - "mentions_per_caption"
+  - "pope"
+  - "negative_sampling"
+  - "yes_ratio"
+  - "yes_bias"
+  - "always_yes_baseline"
+  - "prompt_sensitivity"
+  - "answer_parser"
+  - "harness_version"
+  - "split_file_identity"
+  - "label_noise"
+  - "constant_baseline"
+  - "language_prior"
+  - "blind_control"
+  - "degraded_image_control"
+  - "counterfactual_conflict_probe"
+  - "prior_override_rate"
+  - "visual_contrastive_decoding"
+  - "plausibility_constraint"
+  - "diffusion_noise_distortion"
+  - "opera_decoding"
+  - "yes_push_control"
+  - "flip_decomposition"
+  - "preference_tuning_mitigation"
+  - "latent_steering"
+
+prerequisite_concepts:
+  - "confusion_matrix"
+  - "standard_error"
+  - "softmax"
+  - "next_token_logits"
+  - "beam_search"
+  - "vlm_data_path"
+  - "kv_cache"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "chair"
+  - "chair_ground_truth"
+  - "mentions_per_caption"
+  - "pope"
+  - "negative_sampling"
+  - "yes_ratio"
+  - "always_yes_baseline"
+  - "answer_parser"
+  - "split_file_identity"
+  - "label_noise"
+  - "blind_control"
+  - "degraded_image_control"
+  - "counterfactual_conflict_probe"
+  - "prior_override_rate"
+  - "visual_contrastive_decoding"
+  - "plausibility_constraint"
+  - "opera_decoding"
+  - "yes_push_control"
+  - "flip_decomposition"
+  - "latent_steering"
+
+concept_dependencies:
+  - { concept: "chair", depends_on: ["object_hallucination", "synonym_mapping", "chair_ground_truth"] }
+  - { concept: "mentions_per_caption", depends_on: ["chair"] }
+  - { concept: "pope", depends_on: ["object_hallucination", "negative_sampling", "confusion_matrix"] }
+  - { concept: "yes_ratio", depends_on: ["pope"] }
+  - { concept: "yes_bias", depends_on: ["yes_ratio"] }
+  - { concept: "always_yes_baseline", depends_on: ["pope", "yes_ratio"] }
+  - { concept: "prompt_sensitivity", depends_on: ["pope", "chair"] }
+  - { concept: "answer_parser", depends_on: ["pope"] }
+  - { concept: "harness_version", depends_on: ["answer_parser"] }
+  - { concept: "constant_baseline", depends_on: ["split_file_identity", "label_noise"] }
+  - { concept: "language_prior", depends_on: ["vlm_data_path", "negative_sampling"] }
+  - { concept: "blind_control", depends_on: ["language_prior", "experimental_units"] }
+  - { concept: "degraded_image_control", depends_on: ["blind_control"] }
+  - { concept: "prior_override_rate", depends_on: ["counterfactual_conflict_probe", "blind_control"] }
+  - { concept: "visual_contrastive_decoding", depends_on: ["next_token_logits", "softmax", "diffusion_noise_distortion", "kv_cache"] }
+  - { concept: "plausibility_constraint", depends_on: ["visual_contrastive_decoding", "softmax"] }
+  - { concept: "opera_decoding", depends_on: ["beam_search", "language_prior"] }
+  - { concept: "yes_push_control", depends_on: ["yes_bias", "next_token_logits"] }
+  - { concept: "flip_decomposition", depends_on: ["yes_ratio", "confusion_matrix"] }
+  - { concept: "preference_tuning_mitigation", depends_on: ["language_prior", "mentions_per_caption"] }
+  - { concept: "latent_steering", depends_on: ["vlm_data_path", "language_prior"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "CHAIR maps caption words to 80 COCO categories through synonyms and tests each mention against segments plus reference-caption objects; it has no recall term, so shorter captions lower it."
+    evidence_ids: ["CLM-001", "CLM-002"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "POPE polls balanced present/absent objects with random, popular and co-occurrence-adversarial negatives; a lower answer threshold raises recall and the yes-ratio, which F1 rewards."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006"]
+    derived_from: []
+  - id: "MECH-03"
+    description: "The parser, harness version, label set and split file are part of the POPE metric; each encodes a policy for unread answers or a different set of items."
+    evidence_ids: ["CLM-007", "CLM-009", "CLM-010", "CLM-011", "CLM-013", "CLM-014"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "The decoder's language prior (co-occurrence, commonsense) answers many visual questions without the image; under weak evidence or strong priors it overrides the visual tokens."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-018"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-05"
+    description: "Visual contrastive decoding subtracts logits from a noised image branch under a plausibility constraint; OPERA penalizes over-trust patterns in beam search for long outputs."
+    evidence_ids: ["CLM-019", "CLM-020", "CLM-022"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "On yes/no probes any mitigation acts through answer flips; whether flips gain depends on the model's starting bias, so yes-push and constraint-only controls can reproduce reported gains."
+    evidence_ids: ["CLM-023"]
+    derived_from: ["MECH-02", "MECH-05"]
+  - id: "MECH-07"
+    description: "Training- and representation-side mitigations (factual RLHF, hallucination-aware DPO, AI-feedback preference learning, latent steering, feature editing) change the model, its output length and answer style together."
+    evidence_ids: ["CLM-025", "CLM-026"]
+    derived_from: ["MECH-04"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "CHAIR_i = sum h / sum m, CHAIR_s = share of captions with h >= 1, mean mentions per caption; per-mention versus unique-object counting."
+    evidence_ids: ["CLM-003"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "POPE metrics from TP/FP/TN/FN; balanced-split identities Acc = (R+1-f)/2, Y = (R+f)/2, P = R/(R+f); always-yes F1 = 2/3; SE with a design effect."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Recall under three unread-answer policies (dropped, false negative, read as yes) and constant baselines max(pi, 1-pi) with a label-noise recall ceiling."
+    evidence_ids: ["CLM-012", "CLM-015"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Image-attributable gain, retained blind share and prior-override rate on conflict items."
+    evidence_ids: ["CLM-017", "CLM-030"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "VCD contrast (1+alpha) l - alpha l', log-space plausibility cutoff ln beta + max l, diffusion signal fraction abar_t, and doubled prefill/decode cost."
+    evidence_ids: ["CLM-019", "CLM-021"]
+    derived_from: ["MECH-05"]
+  - id: "MATH-06"
+    description: "Flip decomposition dAcc = (2a-k)/N, dY = k/N, a/k = (1 + dAcc/dY)/2, and the share of gain recovered by a control."
+    evidence_ids: ["CLM-024"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Reference CHAIR script (LisaAnne/Hallucination chair.py, synonyms.txt) and the official POPE evaluate.py/utils.py parse and sampling code."
+    evidence_ids: ["CLM-002", "CLM-007"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "IMPL-02"
+    description: "lmms-eval POPE task at b328f2b (stated-answer extractor, unparsed positives as FN, yes-ratio from predictions, greedy 128-token config) versus f95f681 (pre-#1748 recall)."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "VCD and RePOPE substring parsers, RePOPE corrected annotation files and OPERA's 2910-row POPE file."
+    evidence_ids: ["CLM-011", "CLM-014"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-04"
+    description: "VCD vcd_sample.py contrast and cutoff with alpha fallback 0.5, shallow state copy, sigmoid diffusion schedule, script defaults; OPERA README defaults; cd_rethink OLM yes-push."
+    evidence_ids: ["CLM-020", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-05", "MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Caption hallucination claimed down because captions got shorter or ground truth came from one source."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-032"]
+    derived_from: ["MATH-01"]
+  - id: "FAIL-02"
+    description: "POPE F1 at the always-yes level reported as a result; accuracy gains from yes-ratio moving toward 0.5."
+    evidence_ids: ["CLM-005", "CLM-008"]
+    derived_from: ["MATH-02"]
+  - id: "FAIL-03"
+    description: "Harness or parser changes move recall, F1 and yes-ratio with fixed outputs; a yes-ratio monitor computed from labels never fires."
+    evidence_ids: ["CLM-010", "CLM-012"]
+    derived_from: ["IMPL-02", "MATH-03"]
+  - id: "FAIL-04"
+    description: "Different split files or label sets under one benchmark name make tables incomparable and shift rankings."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015"]
+    derived_from: ["IMPL-03"]
+  - id: "FAIL-05"
+    description: "Mitigation gains that are yes-shifts, constraint effects or config drift (code defaults differ from the paper; method inactive on short answers)."
+    evidence_ids: ["CLM-020", "CLM-022", "CLM-023", "CLM-024", "CLM-029", "CLM-031"]
+    derived_from: ["MATH-05", "MATH-06", "IMPL-04"]
+  - id: "FAIL-06"
+    description: "The image is barely used: blind and degraded controls retain most of the score, so a benchmark gain is not evidence of better perception."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-030"]
+    derived_from: ["MATH-04"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Release gate: five-metric POPE on two label sets with pinned parser, harness and file hash, CHAIR with mentions, blind controls, and matched bias/length controls for any mitigation."
+    evidence_ids: ["CLM-009", "CLM-013", "CLM-023", "CLM-025"]
+    derived_from: ["FAIL-02", "FAIL-03", "FAIL-05"]
+  - id: "PROD-02"
+    description: "Telemetry: yes-ratio from predictions, unparsed rate, output length and mentions per caption, with monitors tested to fire; decoding mitigations priced by their extra prefill and decode work."
+    evidence_ids: ["CLM-010", "CLM-021"]
+    derived_from: ["FAIL-03", "MATH-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Benchmark validity frontier: label re-annotation, no-image and token-dropping controls, contrastive-decoding critique."
+    evidence_ids: ["CLM-013", "CLM-017", "CLM-023"]
+    derived_from: ["FAIL-04", "FAIL-06"]
+  - id: "RESEARCH-02"
+    description: "Prior-attribution frontier: conflict benchmarks and selective prior calibration that spares normal images."
+    evidence_ids: ["CLM-016", "CLM-018"]
+    derived_from: ["MECH-04"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Open LRV-Instruction (2306.14565) before teaching its method or numbers."
+    evidence_ids: ["CLM-027"]
+    derived_from: ["MECH-07"]
+  - id: "TODO-02"
+    description: "Read OPERA's patched transformers generation code for retrospection-allocation and the threshold parameter."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["MECH-05"]
+  - id: "TODO-03"
+    description: "Reproduce or refute VCD issue reports (#24 config drift, #13 shallow copy, #36 tables)."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["IMPL-04"]
+
+candidate_capabilities:
+  - { capability: "Compute CHAIR and POPE from raw counts with denominators and constant baselines.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "FAIL-01", "FAIL-02"] }
+  - { capability: "Specify and pin the full hallucination scoring contract and quantify its sensitivity.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-02", "IMPL-03", "FAIL-03", "FAIL-04", "PROD-02"] }
+  - { capability: "Measure the language prior with blind, degraded and conflict controls.", mapped_mechanisms: ["MECH-04", "MATH-04", "FAIL-06", "RESEARCH-01", "RESEARCH-02"] }
+  - { capability: "Implement, trace and cost decoding mitigations (VCD, OPERA).", mapped_mechanisms: ["MECH-05", "MATH-05", "IMPL-04", "TODO-02", "TODO-03"] }
+  - { capability: "Accept or reject mitigation claims with flip decomposition and matched controls in a release gate.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-06", "FAIL-05", "PROD-01", "TODO-01"] }
