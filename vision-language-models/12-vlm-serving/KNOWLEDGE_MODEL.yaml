@@ -1,0 +1,239 @@
+module: "12-vlm-serving"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "visual_token_count"
+  - "kv_bytes_per_position"
+  - "kv_ledger"
+  - "gqa"
+  - "max_pixels"
+  - "smart_resize"
+  - "anyres_tiling"
+  - "paged_kv"
+  - "encoder_share_of_ttft"
+  - "cross_attention_vlm"
+  - "prefill_flops"
+  - "encoder_cache"
+  - "cache_identity"
+  - "content_hash"
+  - "client_uuid"
+  - "multi_tenant_cache"
+  - "multimodal_prefix_cache"
+  - "approximate_kv_reuse"
+  - "token_budget"
+  - "encoder_budget"
+  - "chunked_prefill"
+  - "tbt_slo"
+  - "encoder_stall"
+  - "epd_disaggregation"
+  - "embedding_transfer"
+  - "modality_aware_scheduling"
+  - "visual_token_pruning"
+  - "fastv"
+  - "pre_llm_selection"
+  - "flops_vs_latency"
+  - "localization_failure"
+  - "admission_limits"
+  - "decompression_bomb"
+  - "failure_isolation"
+  - "flag_quality_gate"
+
+prerequisite_concepts:
+  - "ttft"
+  - "itl"
+  - "continuous_batching"
+  - "prefix_caching"
+  - "vit_patchify"
+  - "projector"
+  - "percentile_latency"
+  - "per_slice_evaluation"
+
+first_occurrence_concepts:
+  - "kv_ledger"
+  - "encoder_share_of_ttft"
+  - "cache_identity"
+  - "client_uuid"
+  - "multi_tenant_cache"
+  - "approximate_kv_reuse"
+  - "encoder_budget"
+  - "encoder_stall"
+  - "epd_disaggregation"
+  - "embedding_transfer"
+  - "modality_aware_scheduling"
+  - "pre_llm_selection"
+  - "localization_failure"
+  - "decompression_bomb"
+  - "failure_isolation"
+  - "flag_quality_gate"
+
+concept_dependencies:
+  - { concept: "visual_token_count", depends_on: ["vit_patchify", "smart_resize", "anyres_tiling", "max_pixels"] }
+  - { concept: "kv_bytes_per_position", depends_on: ["gqa"] }
+  - { concept: "kv_ledger", depends_on: ["visual_token_count", "kv_bytes_per_position", "paged_kv"] }
+  - { concept: "encoder_share_of_ttft", depends_on: ["ttft", "prefill_flops", "cross_attention_vlm"] }
+  - { concept: "encoder_cache", depends_on: ["projector", "cache_identity"] }
+  - { concept: "cache_identity", depends_on: ["content_hash", "client_uuid"] }
+  - { concept: "multi_tenant_cache", depends_on: ["cache_identity", "encoder_cache", "multimodal_prefix_cache"] }
+  - { concept: "multimodal_prefix_cache", depends_on: ["prefix_caching", "cache_identity"] }
+  - { concept: "approximate_kv_reuse", depends_on: ["multimodal_prefix_cache", "per_slice_evaluation"] }
+  - { concept: "chunked_prefill", depends_on: ["continuous_batching", "token_budget"] }
+  - { concept: "token_budget", depends_on: ["tbt_slo", "itl"] }
+  - { concept: "encoder_stall", depends_on: ["chunked_prefill", "encoder_budget", "itl", "percentile_latency"] }
+  - { concept: "epd_disaggregation", depends_on: ["encoder_share_of_ttft", "encoder_stall", "embedding_transfer"] }
+  - { concept: "embedding_transfer", depends_on: ["kv_bytes_per_position", "visual_token_count"] }
+  - { concept: "modality_aware_scheduling", depends_on: ["epd_disaggregation", "token_budget"] }
+  - { concept: "fastv", depends_on: ["visual_token_pruning"] }
+  - { concept: "flops_vs_latency", depends_on: ["prefill_flops", "visual_token_pruning"] }
+  - { concept: "localization_failure", depends_on: ["visual_token_pruning", "per_slice_evaluation"] }
+  - { concept: "pre_llm_selection", depends_on: ["visual_token_pruning", "projector"] }
+  - { concept: "admission_limits", depends_on: ["max_pixels", "kv_ledger"] }
+  - { concept: "decompression_bomb", depends_on: ["admission_limits"] }
+  - { concept: "failure_isolation", depends_on: ["admission_limits"] }
+  - { concept: "flag_quality_gate", depends_on: ["per_slice_evaluation"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Visual tokens are ordinary decoder positions fixed at prefill; their count is set by the deployed image contract (resize factor, pixel limits, tiles, newline tokens), and each costs b = 2 L n_kv d_h s bytes for the request lifetime; paging removes fragmentation but not tokens."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-006", "CLM-007"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "TTFT for an image request is preprocessing + an encoder pass + decoder prefill; the encoder's time share depends on encoder size, architecture (cross-attention), images per request and achieved utilization, and can reach most of TTFT."
+    evidence_ids: ["CLM-010", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "An encoder cache skips the encoder pass and a multimodal prefix cache skips decoder prefill; a hit is correct only if the key binds content, shape, processor settings and model, and client-steerable keys become cross-tenant channels."
+    evidence_ids: ["CLM-013", "CLM-016", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "Chunked prefill bounds decoder tokens per iteration by the token budget, but the vision encoder runs atomically per item, so iterations containing an encoder pass stall every running decode by about t_enc."
+    evidence_ids: ["CLM-014", "CLM-020", "CLM-022"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "MECH-05"
+    description: "Encode/prefill/decode disaggregation removes encoder stalls from decode and scales stages separately, at the cost of a transfer hop and idle capacity when one stage dominates."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-02", "MECH-04"]
+  - id: "MECH-06"
+    description: "Visual token reduction lowers N_v before or inside the decoder; in-LLM attention pruning needs attention weights and can be position-biased, pre-LLM selection keeps kernels unchanged, and FLOPs savings exceed latency savings."
+    evidence_ids: ["CLM-028", "CLM-030"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-07"
+    description: "A shared VLM endpoint decodes untrusted media in-process; admission limits checked before decode bound memory and KV per request, and per-request failure isolation keeps one input from stopping the engine."
+    evidence_ids: ["CLM-004", "CLM-032"]
+    derived_from: ["MECH-01"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "KV ledger: b = 2 L n_kv d_h s, M = (N_v + N_t + N_o) b, smart_resize token count, image-to-text KV ratio equals the token ratio; 2,691 vs 1,222 tokens, 147.2 vs 66.8 MiB, 83 vs 449 requests in 12 GiB."
+    evidence_ids: ["CLM-009"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "FLOP share F = 2PN for encoder and decoder versus time share with achieved throughputs; 3.5% FLOP share for an assumed LLaVA-1.5 setup."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Encoder cache capacity floor(C/N_v) with default C = max(B, largest item): 3, 14, 28 LLaVA images and 1, 3, 6 Qwen2-VL screenshots at 2048/8192/16384."
+    evidence_ids: ["CLM-015"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Decoder prefill iterations n_it = ceil(P/(B - D)) for D < B, and encoder stall t_enc / t_dec decode steps (7.8 and 25.4 from issue 69844 timings)."
+    evidence_ids: ["CLM-021"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Hop payloads S_emb = N_v h s versus S_KV = N_v b, ratio 2 L n_kv d_h / h = 8 for Qwen2-VL-7B; stage utilization lambda t / G."
+    evidence_ids: ["CLM-027"]
+    derived_from: ["MECH-05", "MATH-01"]
+  - id: "MATH-06"
+    description: "FastV Eq. 5 FLOPs ratio (47.6% on image tokens at K=2, R=0.5), KV saving S = R N_v (L-K) / ((N_v + N_t) L) = 39.9%, pooling 63.9%, README latency 23.6%/38.9%."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "Token-count paths: vLLM get_num_selected_vision_tokens, llava_next get_num_image_tokens, qwen2_vl _get_vision_info; transformers smart_resize and LlavaNextConfig."
+    evidence_ids: ["CLM-002", "CLM-004", "CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "vLLM EncoderCacheManager (refcounts, freeable, oldest-first eviction) and SchedulerConfig defaults tying encoder budget and cache size to max_num_batched_tokens; server batch defaults by device memory."
+    evidence_ids: ["CLM-013", "CLM-014"]
+    derived_from: ["MECH-03", "MECH-04"]
+  - id: "IMPL-03"
+    description: "vLLM get_mm_hashes content vs uuid identity, MultiModalHasher shape-aware serialization, embed-mismatch rejection; SGLang media_prefix_for_prompt."
+    evidence_ids: ["CLM-016", "CLM-017"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-04"
+    description: "vLLM scheduler long_prefill_token_threshold and disable_chunked_mm_input govern decoder tokens only; vLLM disagg_encoder docs and SGLang encoder receiver implement E / PD."
+    evidence_ids: ["CLM-022", "CLM-024"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "IMPL-05"
+    description: "FastV in-place drop path (attention top-k at layer K, KV cache unsupported) and VisionZip CLS-attention dominant plus merged contextual tokens before the LLM."
+    evidence_ids: ["CLM-028", "CLM-030"]
+    derived_from: ["MECH-06"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Capacity planned with the wrong image contract (library default max_pixels, tiles x 576, wrong resize factor) under-counts tokens and KV by 2x or more."
+    evidence_ids: ["CLM-003", "CLM-008", "CLM-009"]
+    derived_from: ["MATH-01", "IMPL-01"]
+  - id: "FAIL-02"
+    description: "A FLOP count is quoted as the encoder's TTFT share, so the wrong stage is optimized."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-012"]
+    derived_from: ["MATH-02"]
+  - id: "FAIL-03"
+    description: "Cache identity defects: bytes-only hashes collide, client uuids serve stale or another tenant's features, caller-declared hashes steer prefix reuse, approximate reuse injects spurious content."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-019"]
+    derived_from: ["IMPL-03"]
+  - id: "FAIL-04"
+    description: "Image bursts stall decodes despite chunked prefill because encoder passes are atomic; shrinking the token budget does not remove the spike."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-023"]
+    derived_from: ["MATH-04", "IMPL-04"]
+  - id: "FAIL-05"
+    description: "Disaggregation applied where one stage dominates idles capacity, raises mean TTFT, or puts a slow transfer hop on the critical path."
+    evidence_ids: ["CLM-025", "CLM-026"]
+    derived_from: ["MATH-05"]
+  - id: "FAIL-06"
+    description: "Token reduction enabled on average accuracy or FLOPs: localization and small-text slices collapse and latency falls less than FLOPs."
+    evidence_ids: ["CLM-028", "CLM-030", "CLM-031"]
+    derived_from: ["MATH-06", "IMPL-05"]
+  - id: "FAIL-07"
+    description: "One input or flag harms the shared engine: pixel-limit bypass exhausts memory, a degenerate image trips an assertion that kills the engine, an encoder TP flag silently corrupts outputs."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-07"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Current default: paged KV, chunked prefill with B from a measured ITL curve, explicit server pixel/image caps, encoder cache sized for reuse and keyed by server-computed identity, per-request visual telemetry, A/B gates for vision-path flags."
+    evidence_ids: ["CLM-001", "CLM-014", "CLM-016", "CLM-020", "CLM-032"]
+    derived_from: ["MECH-03", "MECH-04", "MECH-07"]
+  - id: "PROD-02"
+    description: "Topology choice (shared, E / PD, EPD) from measured encoder share, stage utilization and hop cost on a replay of real traffic."
+    evidence_ids: ["CLM-010", "CLM-024", "CLM-025", "CLM-026", "CLM-027"]
+    derived_from: ["MECH-05", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Serving frontier: modality-aware scheduling, energy-latency trade-offs of EPD, and an open RFC on chunking the vision encoder."
+    evidence_ids: ["CLM-022", "CLM-026"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "RESEARCH-02"
+    description: "Reuse and reduction frontier: position-independent and approximate multimodal KV reuse, and position-unbiased visual token selection."
+    evidence_ids: ["CLM-019", "CLM-030"]
+    derived_from: ["MECH-03", "MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Trace an engine's Qwen3-VL serving path to confirm smart_resize at factor 32 with the 65536/16777216 limits (2,040 tokens for 1080x1920)."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["IMPL-01"]
+  - id: "TODO-02"
+    description: "Confirm publication venues of SARATHI, Sarathi-Serve, VisionZip and VisPruner."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["MECH-04", "MECH-06"]
+
+candidate_capabilities:
+  - { capability: "Build a visual token and KV ledger from deployed configs and reconcile it with engine counts.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01"] }
+  - { capability: "Decompose image TTFT by stage and decide from measurement whether the encoder is worth optimizing.", mapped_mechanisms: ["MECH-02", "MATH-02", "FAIL-02"] }
+  - { capability: "Specify, size and test encoder and multimodal prefix caches whose hits prove identity across tenants.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-02", "IMPL-03", "FAIL-03", "RESEARCH-02"] }
+  - { capability: "Schedule mixed text and image traffic and separate decoder-chunk interference from encoder stalls.", mapped_mechanisms: ["MECH-04", "MATH-04", "IMPL-04", "FAIL-04", "PROD-01", "RESEARCH-01"] }
+  - { capability: "Choose shared, E / PD or EPD topology from replayed traffic, stage utilization and transfer cost.", mapped_mechanisms: ["MECH-05", "MATH-05", "FAIL-05", "PROD-02"] }
+  - { capability: "Predict and measure visual token reduction savings and gate them on per-slice quality.", mapped_mechanisms: ["MECH-06", "MATH-06", "IMPL-05", "FAIL-06"] }
+  - { capability: "Set admission limits and failure isolation so one request or flag cannot harm a shared VLM engine.", mapped_mechanisms: ["MECH-07", "FAIL-07", "PROD-01"] }
