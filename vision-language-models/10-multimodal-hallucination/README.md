@@ -24,7 +24,7 @@ flowchart LR
 *Notation note.*
 - $TP, FP, TN, FN$ are counted with "yes" (object present) as the positive class. $N$ is the number of questions.
 - $Y$ is the yes-ratio, the share of predictions that are "yes". $\Delta Y$ and $\Delta\text{Acc}$ are changes in percentage points unless stated.
-- $\alpha$ is overloaded: the VCD contrast weight in Lessons 10.6–10.7 and OPERA's penalty weight in Lesson 10.6. It is written $\alpha_{\text{VCD}}$ where both appear. $\beta$ is the VCD plausibility threshold. $\bar\alpha_t$ is the diffusion signal fraction at noise step $t$.
+- $\alpha$ is overloaded: the VCD contrast weight in Lessons 10.6–10.7 and OPERA's penalty weight in Lesson 10.6 (code `penalty_weights`, written $w$ in the OPERA worked example). It is written $\alpha_{\text{VCD}}$ where both appear. $\beta$ is the VCD plausibility threshold. $\bar\alpha_t$ is the diffusion signal fraction at noise step $t$.
 - $v$ is the image, $v'$ a distorted image, $x$ the text prompt, $\ell(y \mid v, x)$ a next-token logit.
 
 Scope boundaries:
@@ -38,7 +38,7 @@ Scope boundaries:
 - Read in full (relevant sections and tables): CHAIR (arXiv 1809.02156), POPE (2305.10355), VCD (2311.16922), OPERA method (2311.17911), the contrastive-decoding critique (2504.10020) and RePOPE (2504.15707). Other papers were read at abstract level; the registry records the depth per claim.
 - Source files were read at pinned commits of RUCAIBox/POPE, LisaAnne/Hallucination, DAMO-NLP-SG/VCD, EvolvingLMMs-Lab/lmms-eval, shikiw/OPERA, ustc-hyin/cd_rethink and YanNeu/RePOPE on 2026-12-22. Only the parser comparison of Lesson 10.3 was executed; everything else is static reading.
 - The lmms-eval POPE recall behaviour described as current in the 2026-11-28 revision was fixed on 2026-12-07 (PR #1748). This module pins lmms-eval at `b328f2b` and teaches the old behaviour as a version-pinned incident.
-- Open `TODO_VERIFY` items: the LRV-Instruction method (CLM-027), OPERA's retrospection-allocation implementation (CLM-028), and VCD reproduction issue reports (CLM-029). Venues marked "unconfirmed" in §05 were not confirmed.
+- Resolved on 2026-12-23: the LRV-Instruction method (CLM-027, paper read), OPERA's patched beam-search implementation (CLM-028, static read of `generation/utils.py` at the pinned commit) and the state of VCD issues #24, #13 and #36 (CLM-029). No claim in this module is still open; venues still marked "unconfirmed" in §05 were not confirmed.
 
 **Module Orientation**
 
@@ -278,7 +278,7 @@ Step by step:
 - Each parser encodes a different policy for the same ambiguity. The official parser assigns unread outputs to "yes" (inflates $Y$ and recall). VCD's substring test reads "no" inside "cannot", "nothing" or "know". lmms-eval abstains and scores the item wrong. RePOPE drops it from the denominator.
 - Harness history is part of the contract. At the old lmms-eval pin `f95f681`, `pope_aggregate_recall` counted FN only `elif gt == "yes" and pred == "no"`, so unparsed positives left the denominator and recall rose as the parse rate fell. Issue #1747 reported it, and PR #1748 (merged 2026-12-07, merge commit `82df9e8`) changed the condition to `elif gt == "yes"` (**O**, CLM-010).
 - A second fix, issue #1591 and PR #1592 (merged 2026-10-22), made `pope_aggregate_yes_ratio` count predictions equal to "yes"; before it the reported yes-ratio was computed from labels and was always 0.5 on a balanced split. A bias monitor built on it could not fire (**O**, CLM-010).
-- Generation settings are also contract: lmms-eval's `pope_adv.yaml` uses `max_new_tokens: 128`, `temperature: 0`, `do_sample: false`, `num_beams: 1` and the post-prompt "Answer the question using a single word or phrase." (**O**, CLM-009). VCD's evaluation script samples by default (Lesson 10.5).
+- Generation settings are also contract: lmms-eval's `pope_adv.yaml` uses `max_new_tokens: 128`, `temperature: 0`, `do_sample: false`, `num_beams: 1` and the post-prompt "Answer the question using a single word or phrase." (**O**, CLM-009). VCD's evaluation script samples by default (Lesson 10.6).
 
 **Quantitative Model / Derivation:**
 
@@ -474,17 +474,20 @@ Hypothesis for LAB C: on POPE adversarial, the blind or degraded control retains
 **Concepts & Definitions:**
 - **Visual Contrastive Decoding (VCD):** run the model twice per step, on the real image $v$ and on a distorted image $v'$, and contrast the logits: $p_{\text{vcd}} = \text{softmax}[(1+\alpha)\,\ell(y \mid v, x) - \alpha\,\ell(y \mid v', x)]$; $\alpha = 0$ is regular decoding (**O**, CLM-019).
 - **Adaptive plausibility constraint:** keep only tokens with $p(y \mid v, x) \ge \beta \max_w p(w \mid v, x)$, $\beta \in [0, 1]$ (**O**, CLM-019).
-- **Distortion:** Gaussian diffusion noise $v' = \sqrt{\bar\alpha_t}\,v + \sqrt{1-\bar\alpha_t}\,\epsilon$. The paper uses $\alpha = 1$, $\beta = 0.1$, $\gamma = 0.1$ and $T = 500$ noise steps, against a direct-sampling baseline (**O**, CLM-019).
-- **OPERA:** beam-search decoding with an over-trust penalty on candidates whose attention concentrates on a few summary tokens, and a retrospection step that can roll back; paper defaults $N_{\text{beam}} = 5$, $\sigma = 50$, $N_{\text{can}} = 5$, $\alpha = 1$ (**O**, CLM-022). The retrospection-allocation implementation was not read (TODO_VERIFY, CLM-028).
+- **Distortion:** Gaussian diffusion noise $v' = \sqrt{\bar\alpha_t}\,v + \sqrt{1-\bar\alpha_t}\,\epsilon$. The paper uses $\alpha = 1$, $\beta = 0.1$, $\gamma = 0.1$ against a direct-sampling baseline, with $T = 500$ noise steps for MME and LLaVA-Bench and $T = 999$ for POPE (Appendix A), so its POPE table was produced with an almost fully noised image (**O**, CLM-019).
+- **OPERA:** beam-search decoding with an over-trust penalty on candidates whose attention concentrates on a few summary tokens, and a retrospection step that can roll back; paper defaults $N_{\text{beam}} = 5$, $\sigma = 50$, $N_{\text{can}} = 5$, $\alpha = 1$, rollback threshold $r = 15$ and at most 5 rollbacks per position (**O**, CLM-022). The code (`opera_beam_search` in the patched `transformers-4.29.2` tree) differs in ways that matter for short answers (**O**, CLM-028).
 
 **Mechanism Explanation:**
 - The idea: the distorted image keeps the prompt and the prior but loses detail. Tokens that the noisy branch also likes are prior-driven; subtracting its logits boosts tokens that depend on the clean image.
 - The plausibility constraint stops the contrast from promoting tokens the clean model thinks are implausible. The code applies it in logit space: `cutoff = torch.log(torch.tensor(cd_beta)) + next_token_logits.max(...)`, `diffs = (1+cd_alpha)*next_token_logits - cd_alpha*next_token_logits_cd`, `cd_logits = diffs.masked_fill(next_token_logits < cutoff, -inf)` (**O**, CLM-020). Since both probabilities share one softmax normalizer, $p_y \ge \beta p_{\max}$ is the same test as $\ell_y \ge \ln\beta + \ell_{\max}$ (**D**, CLM-021).
 - Code defaults differ from the paper: in `vcd_sample.py` the fallback for a missing `cd_alpha` is 0.5 (paper 1) and `cd_beta` 0.1; the POPE evaluation script defaults to `noise_step` 500, alpha 1, beta 0.1, temperature 1.0, top_p 1, seed 42 and `do_sample=True`; the shell script `llava1.5_pope.bash` sets `cd_beta=${6:-0.2}` and seed 55 (**O**, CLM-020). Report the values you ran, not the paper's.
-- State copying: `model_kwargs_cd = model_kwargs.copy()` is a shallow copy of the generation state (**O**, CLM-020). User reports that this corrupts the contrastive branch's cache with newer model classes are unconfirmed (TODO_VERIFY, CLM-029).
-- The noise schedule in `add_diffusion_noise` uses 1000 steps with `betas = sigmoid(linspace(-6, 6, 1000)) * (0.5e-2 - 1e-5) + 1e-5` (**O**, CLM-020). At step 500 the image keeps $\sqrt{\bar\alpha} = 0.863$ of its signal; at step 999 only 0.285 (**D**, CLM-021).
+- State copying, a confirmed and fixed bug: the code first released copied `model_kwargs` *inside* the decoding loop, so after the first step both branches read and extended the same `past_key_values` and the "noisy" logits no longer came from a context conditioned only on $v'$. The maintainer confirmed this in issue #13 ("We are sorry that we made this mistake when cleaning the open-source code"), stated that the paper's results used the correct logic and that POPE is unaffected because it emits one output token, and fixed it in commit `c637c85` (2024-07-16), which moved the copy before `while True` (**O**, CLM-029). The pinned `d6568ff` contains the fix: L90 `model_kwargs_cd = model_kwargs.copy()` is the pre-loop copy, not the bug (**O**, CLM-020). Later user comments on #13 report corrupted caches with Qwen2.5-VL and LLaVA-NeXT on newer `transformers`; the maintainers did not reply and these are unconfirmed (**O**, CLM-029). A plausible cause is that a shallow dict copy still shares a mutable `Cache` object, whereas the repository pins `transformers==4.31.0`, where `past_key_values` are tuples that each forward replaces (**H**, CLM-034).
+- The noise schedule in `add_diffusion_noise` uses 1000 steps with `betas = sigmoid(linspace(-6, 6, 1000)) * (0.5e-2 - 1e-5) + 1e-5` (**O**, CLM-020). At step 500 (the script default, and the paper's MME setting) the image keeps $\sqrt{\bar\alpha} = 0.863$ of its signal; at step 999 (the paper's POPE setting) only 0.285 (**D**, CLM-021). Running POPE with the script default is therefore a different distortion from the one behind the paper's POPE table.
 - The paper's POPE result has a shape worth reading: on COCO adversarial with LLaVA-1.5, regular decoding P 72.08 / R 78.49 / F1 75.15 versus VCD P 70.01 / R 87.36 / F1 77.73. Recall rises, precision falls: VCD says "yes" more (author-reported) (**O**, CLM-019).
-- OPERA operates on beams over long outputs. Its README defaults are `num_beams=5, scale_factor=50, threshold=15, num_attn_candidates=5, penalty_weights=1`, with a "more efficient" variant at `threshold=25, num_attn_candidates=1`. The author states in issue #48 that on classification or short answers it has no effect because there are too few tokens, and it requires beam > 1 (issue #15) (**O**, CLM-022). A POPE gain from OPERA is therefore suspect by construction.
+- OPERA operates on beams. Its README defaults are `num_beams=5, scale_factor=50, threshold=15, num_attn_candidates=5, penalty_weights=1`, with a "more efficient" variant at `threshold=25, num_attn_candidates=1`; it requires beam > 1 (issue #15; the greedy path asserts "OPERA does not support beam=1") (**O**, CLM-022, CLM-028).
+- What the code does per step (**O**, CLM-028): take the top `num_attn_candidates` tokens per beam by raw logit and set every other token to $-999$; run one extra forward per candidate; take last-layer attention, max over heads, row-normalised. For the first 10 response tokens the penalty is the *negative image-attention mass* of each candidate, so each candidate logit gets a bonus $w \cdot A_{\text{img}} \in [0, w]$ (`penalty_scores = - attn_scores if cur_response_lens <= 10 else rollback_scores`). After 10 tokens it is the paper's column-wise over-trust score, $\max_j 10^{-7}\prod_{i \ge j} \sigma\, a_{ij}$ over the response region.
+- Rollback in the code: each step records the argmax column per beam; rollback fires when, for every beam, the count of recorded steps at the current location is strictly greater than `int(threshold)` (paper: $\ge r$), never for a location below 10; it restarts at location + 1 with previously chosen tokens banned, at most `num_attn_candidates` times per position (**O**, CLM-028). With threshold 15 and location $\ge 10$, rollback cannot fire in responses shorter than about 25 tokens (**D**, CLM-033).
+- Consequence for POPE: the over-trust penalty and rollback never act on a one-word answer, but the image-attention bonus does, and it can flip Yes/No when the logit margin is smaller than the gap in image attention. The author's statement in issue #48 that OPERA has no effect on classification refers to the over-trust mechanism; the same thread notes the image-attention term was added for short answers (**O**, CLM-022). A POPE change under OPERA is therefore an image-attention reweighting plus beam search, not the paper's over-trust penalty, and must be attributed that way.
 
 **Quantitative Model / Derivation:**
 
@@ -525,29 +528,36 @@ Step by step:
 **Break cases:**
 - Running VCD with the code fallback $\alpha = 0.5$ and citing the paper's $\alpha = 1$ numbers.
 - Comparing VCD with sampling against a greedy baseline, or the reverse.
-- OPERA on POPE: too few tokens for the penalty to act; any change is from beam search itself.
-- A shared cache object between branches: the contrastive logits come from the wrong context (TODO_VERIFY, CLM-029).
+- OPERA on POPE read as evidence for the over-trust penalty: on a one-word answer only the image-attention bonus and beam search act (CLM-028).
+- Running VCD on POPE at the script's `noise_step` 500 and comparing with the paper's POPE table, which used 999.
+- A shared cache object between branches: after the first step the contrastive branch no longer conditions only on $v'$; to the extent its logits approach the clean ones, the contrast collapses toward $(1+\alpha)\ell - \alpha\ell = \ell$. This was a real bug in VCD's first release (issue #13, fixed in `c637c85`); one-token POPE answers do not expose it, long captions do (**O**, CLM-029).
 
 **Worked Example (one decoding step, $\alpha = 1$, $\beta = 0.1$):**
 - Clean logits: No 2.0, Yes 1.5. Noisy-image logits: No 2.0, Yes 0.5.
 - Cutoff $= \ln 0.1 + 2.0 = -0.303$; both tokens survive.
 - Contrast $2\ell - \ell'$: No $= 2.0$, Yes $= 2.5$. The answer flips to Yes. Clean $p(\text{Yes}) = 0.378$; contrasted $p(\text{Yes}) = 0.622$.
 - The flip happened because the noisy branch lost confidence in "Yes", not because the clean branch saw an object. On a no-label question this is a new FP (**D**, CLM-021).
-- Noise: $\bar\alpha_{500} = 0.745$ ($\sqrt{} = 0.863$ signal, $0.505$ noise); $\bar\alpha_{999} = 0.081$ ($0.285$ signal, $0.959$ noise) (**D**, CLM-021).
+- Noise: $\bar\alpha_{500} = 0.745$ ($\sqrt{} = 0.863$ signal, $0.505$ noise); $\bar\alpha_{999} = 0.081$ ($0.285$ signal, $0.959$ noise) (**D**, CLM-021). The paper's POPE setting is the second one.
 
-**Knowledge Check:** Why does VCD tend to raise recall on POPE? Why is the logit-space cutoff equivalent to the paper's probability-space constraint? Why can OPERA not help on one-word answers?
+**Worked Example (OPERA on a one-word answer, `penalty_weights` $w = 1$):**
+- Candidate logits: Yes 3.00, No 2.80 (margin 0.20). Image-attention mass of each candidate's extra forward: Yes 0.10, No 0.40.
+- Response length $\le 10$, so the score is $\ell + w A_{\text{img}}$: Yes $3.10$, No $3.20$. The answer flips to No.
+- A flip needs margin $< w\,(A_{\text{img}}^{\text{No}} - A_{\text{img}}^{\text{Yes}}) \le w$; with $w = 1$ only answers whose top-two logit gap is below 1 can move. The over-trust score was never computed (**D**, CLM-033).
 
-**Guided Practice:** (a) Repeat the step with $\alpha = 0.5$ and with noisy logits No 1.0, Yes 1.5; does the answer flip? (b) In the VCD repository at the pinned commit, find the cutoff line, the `cd_alpha` fallback and the shallow copy, and write file and line for each.
+**Knowledge Check:** Why does VCD tend to raise recall on POPE? Why is the logit-space cutoff equivalent to the paper's probability-space constraint? Which part of OPERA's code acts on a one-word answer, which part cannot, and what flip condition does it imply?
+
+**Guided Practice:** (a) Repeat the step with $\alpha = 0.5$ and with noisy logits No 1.0, Yes 1.5; does the answer flip? (b) In the VCD repository at the pinned commit, find the cutoff line, the `cd_alpha` fallback and the `model_kwargs` copy; state whether the copy is inside or outside the decoding loop and which commit moved it. (c) In OPERA's patched `generation/utils.py`, find the line that switches between the image-attention penalty and the over-trust score.
 
 **Feedback Contract:**
 - *Expected Evidence*:
   - (a) $\alpha = 0.5$: $1.5\ell - 0.5\ell'$ gives No $2.0$, Yes $2.0$, a tie. Noisy No 1.0, Yes 1.5 with $\alpha = 1$: No $3.0$, Yes $1.5$, so the answer moves further toward No.
-  - (b) `vcd_utils/vcd_sample.py` L142 (`cd_alpha` fallback 0.5), L150 (cutoff), L152–153 (contrast and mask), L90 (`model_kwargs.copy()`).
+  - (b) `vcd_utils/vcd_sample.py` L142 (`cd_alpha` fallback 0.5), L150 (cutoff), L152–153 (contrast and mask), L90 (`model_kwargs.copy()`, before `while True`; moved there by `c637c85`, the issue #13 fix).
+  - (c) `transformers-4.29.2/src/transformers/generation/utils.py`, `opera_beam_search` (L3116+): L3440 `penalty_scores = - attn_scores if cur_response_lens <= 10 else rollback_scores`; L3449 subtracts `penalty_weights * penalty_scores`.
 - *Common Failure*: describing VCD as "removing hallucination" without stating which direction it moves the yes-ratio.
 - *Diagnostic Hint*: log $Y$ for regular and contrastive decoding on the same items before reading accuracy.
 - *Concept to Revisit*: plausibility constraint; noise schedule.
 
-**Learning Outcome:** Derive and implement VCD, trace its defaults and cost at a pinned commit, and state when OPERA cannot act.
+**Learning Outcome:** Derive and implement VCD, trace its defaults and cost at a pinned commit, and state which part of OPERA acts on short answers.
 
 *(Effort: 60m instruction, 30m practice)*
 
@@ -559,7 +569,8 @@ Step by step:
 - **Yes-push control:** a rule that only moves the answer threshold. cd_rethink's `olm_utils.py` forces Yes when $p(\text{yes}) + p(\text{no}) > 0.2$ and $|p(\text{yes}) - p(\text{no})| < 0.5$ (**O**, CLM-023).
 - **Contrastive-decoding critique:** Yin et al. (2504.10020) report that POPE gains from contrastive decoding are reproduced by yes-pushing rules and by the plausibility constraint alone, and turn into losses where the model already leans yes (**O**, CLM-023).
 - **Flip decomposition:** if a method changes $k$ answers from "no" to "yes" and $a$ of them have label yes, $\Delta\text{Acc} = (2a - k)/N$ (**D**, CLM-024).
-- **Training-side mitigations:** robust instruction data with negative instructions (LRV-Instruction, 2306.14565; method not read, TODO_VERIFY, CLM-027); factually augmented RLHF with MMHal-Bench (LLaVA-RLHF, 2309.14525); hallucination-aware DPO (HA-DPO, 2311.16839); AI-feedback preference learning (RLAIF-V, 2405.17220) (**O**, CLM-025). Representation-side: test-time latent steering (VTI, 2410.15778) and internal-confidence feature editing (2410.02762) (**O**, CLM-026).
+- **Training-side mitigations:** robust instruction data with negative instructions (LRV-Instruction, 2306.14565: 400k GPT-4-generated instructions over 35k images, of which 180k are negative at three levels, nonexistent-object, existent-object-with-wrong-attribute and knowledge manipulation; author-reported POPE accuracy for mPLUG-Owl-7B rises from 0.52 to 0.86 on random and from 0.60 to 0.65 on adversarial, CLM-027); factually augmented RLHF with MMHal-Bench (LLaVA-RLHF, 2309.14525); hallucination-aware DPO (HA-DPO, 2311.16839); AI-feedback preference learning (RLAIF-V, 2405.17220) (**O**, CLM-025). Representation-side: test-time latent steering (VTI, 2410.15778) and internal-confidence feature editing (2410.02762) (**O**, CLM-026).
+- **Training data sets the answer threshold:** LRV-Instruction's ratio ablation reports accuracy on positive / negative instructions of 0.97 / 0.05 when trained on positives only, 0.92 / 0.85 at 1:1 and 0.10 / 0.98 on negatives only (author-reported, Table 7) (**O**, CLM-027). The positive:negative mix of tuning data moves the yes-ratio directly, so a training-side gain needs the same matched bias control as a decoding one; LRV's POPE table reports no yes-ratio.
 
 **Mechanism Explanation:**
 - On a yes/no benchmark any method that changes answers is, at the output, a set of flips. Net "no → yes" flips gain accuracy only when more than half of the flipped items are truly "yes". That depends on the model's starting bias, not on the method's perception.
@@ -620,7 +631,7 @@ Hypothesis for LAB D: on your model and split, VCD's accuracy change is within t
 **REFERENCE / BASELINE**
 - [Object Hallucination in Image Captioning](https://arxiv.org/abs/1809.02156) — Rohrbach et al., EMNLP 2018. Reading pointers: §2.1 (CHAIR$_i$, CHAIR$_s$, 80 categories, both annotation sources), §3.2, Table 1 (**O**, CLM-001).
 - [Evaluating Object Hallucination in Large Vision-Language Models](https://arxiv.org/abs/2305.10355) — Li et al., EMNLP 2023. Reading pointers: §4 (co-occurrence), §5.1–5.2 (pipeline, sampling, sizes), Tables 3–5 (**O**, CLM-004, CLM-005, CLM-006, CLM-016). The §5.1 prose describes precision and recall as "ratios of correctly answering questions whose answers are Yes or No"; the official code implements the standard TP/FP/FN definitions used here.
-- [Mitigating Object Hallucinations in Large Vision-Language Models through Visual Contrastive Decoding](https://arxiv.org/abs/2311.16922) — Leng et al., CVPR 2024 (per repository README). Reading pointers: Eq. 2–5, §4 implementation details, Table 1 (**O**, CLM-019).
+- [Mitigating Object Hallucinations in Large Vision-Language Models through Visual Contrastive Decoding](https://arxiv.org/abs/2311.16922) — Leng et al., CVPR 2024 (per repository README). Reading pointers: Eq. 2–5, §4 implementation details, Appendix A (noise step per benchmark), Table 1 (**O**, CLM-019).
 - [OPERA: Alleviating Hallucination in Multi-Modal Large Language Models via Over-Trust Penalty and Retrospection-Allocation](https://arxiv.org/abs/2311.17911) — Huang et al., CVPR 2024. Reading pointer: §3 method, Table 7 defaults (**O**, CLM-022).
 - [HallusionBench](https://arxiv.org/abs/2310.14566) — Guan et al., CVPR 2024; [VLind-Bench](https://arxiv.org/abs/2406.08702) — Lee et al., NAACL Findings 2025 (abstract level) (**O**, CLM-016).
 
@@ -631,9 +642,9 @@ Hypothesis for LAB D: on your model and split, VCD's accuracy change is within t
 - training-side mitigation (data, preference, steering) when outputs are long and the base model is tuned anyway; preference data design belongs to Vision-Language Module 07:
   - [Aligning Large Multimodal Models with Factually Augmented RLHF](https://arxiv.org/abs/2309.14525) — Sun et al. (2023, preprint) (**O**, CLM-025);
   - [HA-DPO](https://arxiv.org/abs/2311.16839) — Zhao et al. (2023, venue unconfirmed) (**O**, CLM-025);
-  - [RLAIF-V](https://arxiv.org/abs/2405.17220) — Yu et al. (2024, venue unconfirmed) (**O**, CLM-025);
-  - [Mitigating Hallucination in Large Multi-Modal Models via Robust Instruction Tuning](https://arxiv.org/abs/2306.14565) — Liu et al., ICLR 2024 (title and comment only) (TODO_VERIFY, CLM-027);
-  - [VTI: latent space steering](https://arxiv.org/abs/2410.15778) — Liu et al. (2024, venue unconfirmed) and [Interpreting and Editing Vision-Language Representations](https://arxiv.org/abs/2410.02762) — Jiang et al., ICLR 2025 (**O**, CLM-026).
+  - [RLAIF-V](https://arxiv.org/abs/2405.17220) — Yu et al., CVPR 2025 (per repository README) (**O**, CLM-025);
+  - [Mitigating Hallucination in Large Multi-Modal Models via Robust Instruction Tuning](https://arxiv.org/abs/2306.14565) — Liu et al., ICLR 2024 (per arXiv comment). Reading pointers: §3 (negative instructions at three semantic levels), Tables 3–4 (POPE, GAVIE), Table 7 (positive:negative ratio). GAVIE is scored by GPT-4 without human ground truth (**O**, CLM-027);
+  - [VTI: latent space steering](https://arxiv.org/abs/2410.15778) — Liu et al., ICLR 2025 (per proceedings listing) and [Interpreting and Editing Vision-Language Representations](https://arxiv.org/abs/2410.02762) — Jiang et al., ICLR 2025 (**O**, CLM-026).
 
 **FRONTIER / NEWER WORK** (2025–2026; author-reported; none replaces a measured baseline):
 - [The Mirage of Performance Gains: Why Contrastive Decoding Fails to Mitigate Object Hallucinations in MLLMs?](https://arxiv.org/abs/2504.10020) — Yin et al., NeurIPS 2025 (per PDF footer). Changes the CURRENT DEFAULT: contrastive decoding needs yes-push and constraint-only controls (**O**, CLM-023).
@@ -650,7 +661,7 @@ Hypothesis for LAB D: on your model and split, VCD's accuracy change is within t
 - POPE numbers without parser, harness commit and split-file hash; lmms-eval POPE recall from versions before PR #1748, and yes-ratio from versions before PR #1592;
 - CHAIR$_s$ without CHAIR$_i$ and mentions per caption, or on segmentation-only ground truth;
 - a decoding mitigation compared only with its own baseline, or with a baseline that uses a different sampling mode;
-- OPERA or any long-output method evaluated only on one-word POPE answers;
+- OPERA or any long-output method evaluated only on one-word POPE answers (OPERA's POPE change comes from its image-attention bonus and beam search, not its over-trust penalty);
 - relative hallucination reductions quoted without base rate, metric and length.
 
 **PRODUCTION SOURCE TRACE**
@@ -661,12 +672,12 @@ Hypothesis for LAB D: on your model and split, VCD's accuracy change is within t
 | LisaAnne/Hallucination @ `6e4d33c4bedf6dfcd24c61bf527f40714717be47` | `utils/chair.py`; `data/synonyms.txt` | `CHAIR.caption_to_words` (L98), `get_annotations` (L181), `compute_chair` (L190, L259–260) | segments ∪ captions; per-mention counting; 80 synonym lines; Python 2 (**O**, CLM-002) |
 | EvolvingLMMs-Lab/lmms-eval @ `b328f2b282eca509fe9f78a15b29748cf48a404a` | `lmms_eval/tasks/pope/utils.py`; `pope_adv.yaml`; `lmms_eval/tasks/_task_utils/yes_no_extract.py` | `pope_process_results` (L18), `pope_aggregate_recall` (L54), `pope_aggregate_yes_ratio` (L75); `extract_yes_no_answer` | extractor abstains; unparsed positives are FN; yes-ratio from predictions; greedy, 128 tokens (**O**, CLM-009) |
 | EvolvingLMMs-Lab/lmms-eval @ `f95f681fb1ce466ea5892393055b4a4b72bdc59c` | `lmms_eval/tasks/pope/utils.py` | `pope_aggregate_recall` | pre-fix `elif gt == "yes" and pred == "no"` (**O**, CLM-010) |
-| DAMO-NLP-SG/VCD @ `d6568ff81b8fd306a49e630df44f2db5c2300191` | `vcd_utils/vcd_sample.py`; `vcd_utils/vcd_add_noise.py`; `experiments/eval/object_hallucination_vqa_llava.py`; `experiments/eval/eval_pope.py` | contrast and cutoff (L141–157), shallow copy (L90); `add_diffusion_noise`; script defaults; substring parser | α fallback 0.5; log-space cutoff; sigmoid schedule; `do_sample=True` (**O**, CLM-020, CLM-011) |
-| shikiw/OPERA @ `e1bb7632508bdfaa5cdaf5b69b64419688107da8` | `README.md`; `pope_coco/coco_pope_random.json` | `model.generate(... opera_decoding=True ...)` example | defaults 5/50/15/5/1; 2910-row random file (**O**, CLM-022, CLM-014) |
+| DAMO-NLP-SG/VCD @ `d6568ff81b8fd306a49e630df44f2db5c2300191` | `vcd_utils/vcd_sample.py`; `vcd_utils/vcd_add_noise.py`; `experiments/eval/object_hallucination_vqa_llava.py`; `experiments/eval/eval_pope.py` | contrast and cutoff (L141–157), pre-loop `model_kwargs` copy (L90, issue #13 fix from `c637c85`); `add_diffusion_noise`; script defaults; substring parser | α fallback 0.5; log-space cutoff; sigmoid schedule; `noise_step` 500 (paper POPE: 999); `do_sample=True` (**O**, CLM-020, CLM-011, CLM-029) |
+| shikiw/OPERA @ `e1bb7632508bdfaa5cdaf5b69b64419688107da8` | `README.md`; `pope_coco/coco_pope_random.json`; `transformers-4.29.2/src/transformers/generation/utils.py` | `model.generate(... opera_decoding=True ...)` example; `generate()` kwargs (L1156–1162); `opera_beam_search` (L3116+, penalty switch L3440, rollback test L3459) | defaults 5/50/15/5/1; 2910-row random file; image-attention bonus for the first 10 tokens; rollback count `> int(threshold)`, location $\ge 10$; bare `except:` falls back to plain re-scoring and also hides real errors in the rollback block (**O**, CLM-022, CLM-014, CLM-028) |
 | ustc-hyin/cd_rethink @ `c996ec376cd55279f3695cbe2af895226aa955c9` | `inference/spurious_utils/olm_utils.py` | yes-push block (~L123–138) | `abs_diff < 0.5` → Yes (**O**, CLM-023) |
 | YanNeu/RePOPE @ `bcf22e5690d587cce34e1728af3efdcfaf747d29` | `src/eval_utils.py`; `annotations/coco_repope_*.json` | `compute_answer` | None dropped from all counts; corrected split sizes (**O**, CLM-011, CLM-014) |
 
-Scope statement: all traces are static readings at the listed commits, except that the official POPE, VCD and lmms-eval parsers were run on the five strings of Lesson 10.3. OPERA's beam-search implementation lives in a patched `transformers-4.29.2` tree that was not opened (TODO_VERIFY, CLM-028). Record the commit you run; the lmms-eval POPE task changed twice in the last three months.
+Scope statement: all traces are static readings at the listed commits, except that the official POPE, VCD and lmms-eval parsers were run on the five strings of Lesson 10.3. OPERA's beam-search implementation in the patched `transformers-4.29.2` tree was read statically on 2026-12-23, not run (CLM-028). Record the commit you run; the lmms-eval POPE task changed twice in the last three months.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -710,7 +721,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** VCD's accuracy change is within the uncertainty of a yes-push control matched to its $\Delta Y$; constraint-only recovers a large share of the sampling-mode gain (**H**, CLM-031).
 - **Independent Variables:** $\alpha_{\text{VCD}}$, $\beta$, noise step (500, 999), sampling vs greedy, seed, split.
 - **Dependent Variables:** Acc, P, R, F1, $Y$, $a/k$, time per item and prefill count, CHAIR and $\bar m$ on 100 captions.
-- **Break & Falsify:** run with the code fallback $\alpha = 0.5$; share one cache object between branches; evaluate on a yes-leaning split.
+- **Break & Falsify:** run with the code fallback $\alpha = 0.5$; share one cache object between branches (the pre-`c637c85` bug) and log the per-step gap between clean and contrastive logits on long captions; evaluate on a yes-leaning split.
 - **Alignment:** Lessons 10.6 and 10.7.
 - **Effort Estimate:** 4h.
 
@@ -820,6 +831,12 @@ assert round(abar[500], 3) == 0.745 and round(math.sqrt(abar[500]), 3) == 0.863
 assert round(math.sqrt(1 - abar[500]), 3) == 0.505
 assert round(abar[999], 3) == 0.081 and round(math.sqrt(abar[999]), 3) == 0.285
 assert round(math.sqrt(1 - abar[999]), 3) == 0.959
+# Lesson 10.6: OPERA short-answer rule, score = logit + w * image attention for the first 10 tokens
+logit, a_img, w = {"Yes": 3.00, "No": 2.80}, {"Yes": 0.10, "No": 0.40}, 1.0
+op = {k: logit[k] + w * a_img[k] for k in logit}
+assert max(logit, key=logit.get) == "Yes" and max(op, key=op.get) == "No"
+assert math.isclose(op["Yes"], 3.10) and math.isclose(op["No"], 3.20)
+assert logit["Yes"] - logit["No"] < w * (a_img["No"] - a_img["Yes"]) <= w
 
 # Lesson 10.7: flip decomposition on the critique's tables
 def share(dacc, dy):
@@ -844,7 +861,7 @@ print("OK")
 A release ships a preference-tuned checkpoint with VCD decoding, evaluated with an lmms-eval upgrade made in the same week. The release note claims POPE adversarial F1 +4 points and "hallucination down". The yes-ratio dashboard has read 0.50 on every split for months. Within a week, users of the captioning feature report more invented objects; captions are also shorter. A researcher cannot reproduce the VCD gain from the paper's settings. An external comparison table puts the new model above a competitor whose number came from OPERA's repository files.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** harness change in recall (pre- vs post-#1748) or yes-ratio (pre-#1592 reads labels, always 0.5); parser policy change with a new answer style; VCD raising $Y$ rather than discrimination; VCD config drift (code fallback $\alpha = 0.5$, script $\beta = 0.2$, sampling on); preference tuning shortening captions so CHAIR falls in offline tests while long production captions hallucinate; split-file mismatch (3000 vs 2910 rows) in the external table; label errors (RePOPE); real perception change.
+1. **Form Competing Hypotheses:** harness change in recall (pre- vs post-#1748) or yes-ratio (pre-#1592 reads labels, always 0.5); parser policy change with a new answer style; VCD raising $Y$ rather than discrimination; VCD config drift (code fallback $\alpha = 0.5$, script $\beta = 0.2$, script `noise_step` 500 where the paper's POPE runs used 999, sampling on; in the open issue #24 a user who switched to 999 still could not reproduce the POPE numbers, so drift is one hypothesis, not the whole explanation); preference tuning shortening captions so CHAIR falls in offline tests while long production captions hallucinate; split-file mismatch (3000 vs 2910 rows) in the external table; label errors (RePOPE); real perception change.
 2. **Identify Missing Evidence:** raw outputs for both checkpoints; harness commits and parser for each number; split-file hashes and label counts; full five-metric tables with $Y$ from predictions; VCD $\alpha$, $\beta$, noise step, sampling mode and seed as run; CHAIR$_i$, CHAIR$_s$ and $\bar m$ on production-length captions; blind control on both checkpoints.
 3. **Design Discriminating Measurements:** re-score saved outputs from both checkpoints with one pinned parser and harness `b328f2b`; compute $Y$ from predictions; compute $a/k$ for the F1 change and a $\Delta Y$-matched logit-bias control; turn VCD off with the tuned checkpoint and on with the base; CHAIR at matched $\bar m$; rescore the competitor on the official 3000-row file and on RePOPE labels.
 4. **Rank Explanations:** any change that disappears under a fixed parser and harness is measurement; a gain matched by the bias control is bias; a CHAIR gain that disappears at matched length is length; only what survives all three is perception.
