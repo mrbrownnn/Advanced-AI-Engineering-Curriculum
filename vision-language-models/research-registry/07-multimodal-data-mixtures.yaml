@@ -1,0 +1,465 @@
+module: "07-multimodal-data-mixtures"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the data-mixture, forgetting and preference-tuning module, split from vision-language-models/04-multimodal-training (Lessons VL4.3-VL4.4, LAB B, Incident VL4.1; audited 2026-11-28). Written from dossier 07 (verified 2026-12-22): papers read from PDF text extraction stored under .work/vlm/raw/07 at the sections named per claim; DA-DPO at abstract level; Eagle 2 and LLaVA-OneVision in excerpts. Source files read at default-branch SHAs of 2026-12-22 (static reading, nothing executed). New versus the old module: preference tuning (DPO, RLHF, RLAIF-V, mDPO, MPO), cited sampling rules (mT5, Molmo, InternVL, DataComp-VLM), per-source caps, measured replay points (Molmo Table 13), LR/LoRA forgetting levers, and the two source conflicts (instruction data in pretraining; stage-1 adapter data) taught as workload-dependent. The old hypothesis of a monotone replay curve is replaced by CLM-030. Worked numbers are asserted by the README python block."
+out_of_scope_candidates:
+  - "Staged training, chat templates, image placeholders, loss-mask construction and stage cost: Vision-Language Module 06."
+  - "Hallucination metrics (CHAIR, POPE) and their measurement: Vision-Language Module 10."
+  - "Benchmark scoring contracts, contamination statistics and comparison intervals across models: Vision-Language Module 11."
+  - "Contrastive-pretraining data curation (CLIP/SigLIP filtering): Vision-Language Module 03."
+  - "Eagle 2 (2501.14818) K-means selection and per-source caps: read in excerpts; listed in §05, no numbers cited."
+  - "LLaVA-NeXT train_dpo.py LLaVADPOTrainer (~L1787): located, not traced."
+claims:
+  - id: CLM-001
+    claim: "LLaVA-Instruct-158K is 58K conversations, 23K detailed descriptions and 77K complex reasoning samples, and the three types are sampled uniformly. LLaVA-1.5's SFT mixture (Table 7) lists LLaVA 158K, ShareGPT 40K, VQAv2 83K, GQA 72K, OKVQA 9K, OCRVQA 80K, A-OKVQA 66K, TextCaps 22K, RefCOCO 48K and VG 86K with 'Total 665K'; App. A.2 states 'All data splits are concatenated together and sampled with the same probability'; short-answer data carry response-format prompts such as 'Answer the question using a single word or phrase.'; §5.1 reports that 'with only 50% of the samples, the model still maintains more than 98% of the full dataset performance'; §5.2 links hallucination to annotations more detailed than the input resolution can resolve (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [data_mixture, sampling_probability, response_format_prompt, annotation_granularity]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Visual Instruction Tuning", authors: "Haotian Liu, Chunyuan Li, Qingyang Wu, Yong Jae Lee", year: "2023", url: "https://arxiv.org/abs/2304.08485", section: "§3 data composition; §4.3/§5 uniform sampling (NeurIPS 2023)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Improved Baselines with Visual Instruction Tuning", authors: "Haotian Liu, Chunyuan Li, Yuheng Li, Yong Jae Lee", year: "2023", url: "https://arxiv.org/abs/2310.03744", section: "Table 7, Tables 7-8 format prompts, App. A.2, §5.1, §5.2 (CVPR 2024)", accessed_at: "2026-12-22" }
+    limitations: ["Table 7 rows sum to 664K because of rounding.", "Classifying ShareGPT as the only text-only source is this module's reading."]
+    applicability: "Reference SFT mixture and ledger exercises."
+    curriculum_usage: { lessons: ["7.1", "7.3", "7.4", "7.6"], labs: ["LAB-A"], assessments: ["Mastery-07"] }
+  - id: CLM-002
+    claim: "At haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, llava/constants.py defines IGNORE_INDEX = -100 and IMAGE_TOKEN_INDEX = -200; in llava/train/train.py, preprocess_v1 (L414) sets target[:] = IGNORE_INDEX and prints 'WARNING: tokenization mismatch' when cur_len != total_len (L486-491), with the same pattern at L402 and L576; _mask_targets (L276) masks human turns; preprocess_plain (L588) masks only the first turn's length. scripts/v1_5/pretrain.sh trains on blip_laion_cc_sbu_558k.json with --tune_mm_mlp_adapter True at --learning_rate 1e-3; finetune.sh trains on llava_v1_5_mix665k.json at --learning_rate 2e-5."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [label_masking, tokenization_mismatch, supervised_token_share]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (reference implementation)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA preprocessing, masks and v1.5 scripts"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/train/train.py"
+        symbol: "preprocess_v1 (L414; mismatch L486-491); _mask_targets (L276); preprocess_plain (L588); scripts/v1_5/pretrain.sh, finetune.sh; llava/constants.py IGNORE_INDEX"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/train/train.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the mismatch path was not executed here."]
+    applicability: "Detecting sources that contribute no gradient; LR reference for forgetting."
+    curriculum_usage: { lessons: ["7.1", "7.5"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-07.1"] }
+  - id: CLM-003
+    claim: "At LLaVA-VL/LLaVA-NeXT commit bce12e479bc4dfee2b9c50c88137b01ff51bd483, LazySupervisedDataset.__init__ (llava/train/train.py L959) accepts a YAML data file (L978-1027) listing json_path and a per-file sampling_strategy of all, first:N, end:N, random:N or N%, applies it and concatenates the results with self.list_data_dict.extend; random:N calls random.shuffle with no seed visible in the code read."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [data_mixture, repeat_factor]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA-NeXT YAML data mixture loader"
+        repository: "https://github.com/LLaVA-VL/LLaVA-NeXT"
+        commit: "bce12e479bc4dfee2b9c50c88137b01ff51bd483"
+        verification_date: "2026-12-22"
+        file: "llava/train/train.py"
+        symbol: "LazySupervisedDataset.__init__ (L959; YAML branch L978-1027)"
+        url: "https://github.com/LLaVA-VL/LLaVA-NeXT/blob/bce12e479bc4dfee2b9c50c88137b01ff51bd483/llava/train/train.py"
+        accessed_at: "2026-12-22"
+    limitations: ["A global seed may be set elsewhere; only the loader excerpt was read."]
+    applicability: "Per-source subsampling in LLaVA-NeXT-style recipes."
+    curriculum_usage: { lessons: ["7.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-004
+    claim: "At OpenGVLab/InternVL commit 2410d1dbf208f0e799459aff9376e5747dbf41a2, internvl_chat/internvl/train/internvl_chat_finetune.py keeps the first fraction of a file when repeat_time < 1 (raw_data[:int(len*repeat_time)], L339-345) and repeats the list when repeat_time > 1 (asserted int); with use_data_resampling (default False, L195-196) dataset weights are sqrt(len(dataset)) normalised (L755-758, L777-780), otherwise sources are concatenated or weighted by length; len2weight (L786-795) returns 1 for 'token', 1/x for 'sample' and 1/x**0.5 for 'square', with 'token' the default (L259-260)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [repeat_factor, sqrt_sampling, loss_reduction]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "InternVL chat fine-tuning data mixture and loss reduction"
+        repository: "https://github.com/OpenGVLab/InternVL"
+        commit: "2410d1dbf208f0e799459aff9376e5747dbf41a2"
+        verification_date: "2026-12-22"
+        file: "internvl_chat/internvl/train/internvl_chat_finetune.py"
+        symbol: "repeat_time (L339-345); use_data_resampling (L755-758, L777-780); len2weight (L786-795)"
+        url: "https://github.com/OpenGVLab/InternVL/blob/2410d1dbf208f0e799459aff9376e5747dbf41a2/internvl_chat/internvl/train/internvl_chat_finetune.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Released checkpoints may have used configs that set these flags differently."]
+    applicability: "Auditing what an InternVL-style recipe actually samples and how it weights tokens."
+    curriculum_usage: { lessons: ["7.1", "7.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-005
+    claim: "Molmo §3 states 'We sample datasets at rates proportional to the square root of their size, with manual down weighting of some very large synthetic datasets', with pointing data up-weighted. At allenai/molmo commit 793fa387edfd6fd0f5b21eb8e0a7620a1f3799e1, olmo/data/__init__.py (build_train_dataloader, L165-177) gives each dataset in a RootSizeMixture group the weight np.sqrt(size), where size is an optional override or len(dataset), and scales by the group's rate; IterableDatasetMixture._get_next_sources (olmo/data/iterable_dataset_mixture.py L49-68) draws sources with rng.choice(..., p=self.mixture_rates) or, with stratify, picks the most under-represented source."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [sqrt_sampling, mixture_weight, data_mixture]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models", authors: "Matt Deitke et al.", year: "2024", url: "https://arxiv.org/abs/2409.17146", section: "§3 data mixture", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "Molmo root-size mixture and iterable mixture"
+        repository: "https://github.com/allenai/molmo"
+        commit: "793fa387edfd6fd0f5b21eb8e0a7620a1f3799e1"
+        verification_date: "2026-12-22"
+        file: "olmo/data/__init__.py"
+        symbol: "build_train_dataloader root_size_mixture (L165-177); olmo/config.py RootSizeMixture; olmo/data/iterable_dataset_mixture.py IterableDatasetMixture._get_next_sources (L49-68)"
+        url: "https://github.com/allenai/molmo/blob/793fa387edfd6fd0f5b21eb8e0a7620a1f3799e1/olmo/data/__init__.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Manual down-weights are config values, not derived from a rule."]
+    applicability: "Implementing sqrt sampling with overrides."
+    curriculum_usage: { lessons: ["7.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-006
+    claim: "mT5 §3 samples languages with p(L) proportional to |L|^alpha, where alpha 'allows us to control how much to boost' low-resource languages; it notes prior values 0.7, 0.3 and 0.2 and uses alpha = 0.3."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [temperature_sampling]
+    confidence: high
+    currentness_status: "REFERENCE (NLP origin)"
+    evidence: [{ source_type: paper, tier: 1, title: "mT5: A massively multilingual pre-trained text-to-text transformer", authors: "Linting Xue et al.", year: "2020", url: "https://arxiv.org/abs/2010.11934", section: "§3", accessed_at: "2026-12-22" }]
+    limitations: ["Multilingual text pretraining; transfer to VLM source mixing is an analogy."]
+    applicability: "Citing the temperature-sampling formula."
+    curriculum_usage: { lessons: ["7.2"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-007
+    claim: "Cambrian-1 §5.2 reports that a per-source cap of 'a threshold between 250k and 350k work the best' (Table 7 setting) and that 'an excessive OCR ratio compromises general VQA and vision-centric performance'; §5.3 describes an 'answer machine' effect, strong benchmark scores with curt replies from short-answer-heavy data, mitigated with system prompts (author-reported). Eagle 2 also uses data filtering, per-source caps and K-means selection (read in excerpts)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [per_source_cap, answer_machine, category_ratio]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs", authors: "Shengbang Tong et al.", year: "2024", url: "https://arxiv.org/abs/2406.16860", section: "§5.2 Table 7; §5.3 Fig. 12 (NeurIPS 2024)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Eagle 2: Building Post-Training Data Strategies from Scratch for Frontier Vision-Language Models", authors: "Zhiqi Li et al.", year: "2025", url: "https://arxiv.org/abs/2501.14818", section: "§2 (excerpts)", accessed_at: "2026-12-22" }
+    limitations: ["Exact category ratios are open (CLM-032)."]
+    applicability: "Capping dominant sources; diagnosing curt chat behaviour."
+    curriculum_usage: { lessons: ["7.2", "7.3", "7.5"], labs: ["LAB-B", "LAB-D"], assessments: ["Incident-07.1"] }
+  - id: CLM-008
+    claim: "DataComp-VLM's baseline mix is '10% image-caption pairs, 5% multimodal documents, 15% text-only, and 70% multimodal instruction-tuning data'. In §4.2 text-only (15%) and documents (5%) are fixed and three caption/instruction mixes (65/15, 40/40, 10/70) are run on 1B/2B/4B models at 6.25B/12.5B/25B tokens; the instruction-heavy mix is the worst at 1B x 6.25B and the best at 2B x 25B and 4B x 25B, so 'mixture rankings established at small scale do not transfer reliably to larger scales'. Table 2 (repetition test at the benchmark's medium scale per the text) gives Core Avg 51.7 unique, 50.2 at ~2x, 49.8 at ~4x and 48.6 at ~8x for instruction-heavy, against balanced 50.9, caption-heavy 50.3 and base mix 48.8; each doubling of repetition costs roughly 0.5-1.0% (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [caption_instruction_ratio, scale_aware_mixing, data_repetition, text_only_replay]
+    confidence: high
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "DataComp-VLM: Improved Open Datasets for Vision-Language Models", authors: "Matteo Farina et al.", year: "2026", url: "https://arxiv.org/abs/2606.28551", section: "Fig. 1; §4.2, Fig. 5, Table 2 (preprint v3)", accessed_at: "2026-12-22" }]
+    limitations: ["Text-only share was fixed, not swept.", "Token-vs-sample unit of the percentages is open (CLM-032)."]
+    applicability: "Reference mixes and scale-aware mixture experiments."
+    contradicts: ["CLM-012"]
+    curriculum_usage: { lessons: ["7.2", "7.3", "7.6"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-009
+    claim: "DataComp-VLM App. H (small scale, balanced mix) sweeps temperature T in {0.5, 0.8, 1, 2, 4} with T as the inverse of the exponent: T = 1 (length-proportional) is near-optimal, T = 2 scores 42.4% (-1.7 pp) and T = 4 40.0% (-4.1 pp). App. H.5 Table 24 rewrites only the DataComp-1B captions (about 30% of the mixture; other sources already synthetic) and reports validation averages 44.1 alt-text, 43.2 synthetic-short and 44.0 synthetic-spatial (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [temperature_sampling, recaptioning]
+    confidence: high
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "DataComp-VLM: Improved Open Datasets for Vision-Language Models", authors: "Matteo Farina et al.", year: "2026", url: "https://arxiv.org/abs/2606.28551", section: "App. H; App. H.5 Table 24", accessed_at: "2026-12-22" }]
+    limitations: ["Small scale only; does not show flattening never helps a specific skill."]
+    applicability: "Choosing the sampling exponent; reading recaptioning results."
+    curriculum_usage: { lessons: ["7.2", "7.4"], labs: ["LAB-B", "LAB-C"], assessments: ["Mastery-07"] }
+  - id: CLM-010
+    claim: "MM1 §3: the base pretraining ablation mix is 45% captions, 45% interleaved and 10% text-only; Data Lesson 3 calls a caption/interleaved/text ratio of 5:5:1 a good balance; Data Lesson 4 reports that VeCap synthetic captions, 'only 7%' of caption data, give +2.4% and +4% absolute few-shot gains (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [caption_instruction_ratio, synthetic_captions, text_only_replay]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "MM1: Methods, Analysis & Insights from Multimodal LLM Pre-training", authors: "Brandon McKinzie et al.", year: "2024", url: "https://arxiv.org/abs/2403.09611", section: "§3 Data Lessons 1-4, Fig. 5", accessed_at: "2026-12-22" }]
+    limitations: ["Pretraining-stage ratios for MM1's models and evaluations."]
+    applicability: "Reference type ratios for VLM pretraining."
+    curriculum_usage: { lessons: ["7.3", "7.4", "7.6"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-011
+    claim: "InternVL3 §2.2 uses native multimodal pretraining with 'a 1:3 ratio of language to multimodal data', about 200B tokens (50B language, 150B multimodal); §2.3 applies SFT then MPO with L = w_p L_p + w_q L_q + w_g L_g, where L_p is DPO with KL coefficient beta (author-reported). At OpenGVLab/InternVL commit 2410d1dbf208f0e799459aff9376e5747dbf41a2, internvl_chat/internvl/train/trainer_dpo.py (L254-270) splits a comma-separated loss_type and sums the per-type losses weighted by {type}_loss_weight."
+    provenance: VERIFIED_FACT
+    domain: preference_tuning
+    concepts: [pretraining_time_mixing, mpo, dpo]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "InternVL3: Exploring Advanced Training and Test-Time Recipes for Open-Source Multimodal Models", authors: "Jinguo Zhu et al.", year: "2025", url: "https://arxiv.org/abs/2504.10479", section: "§2.2; §2.3 Eq. 9-10 (tech report)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "InternVL DPO trainer weighted loss types"
+        repository: "https://github.com/OpenGVLab/InternVL"
+        commit: "2410d1dbf208f0e799459aff9376e5747dbf41a2"
+        verification_date: "2026-12-22"
+        file: "internvl_chat/internvl/train/trainer_dpo.py"
+        symbol: "loss_type split and {type}_loss_weight (L254-270)"
+        url: "https://github.com/OpenGVLab/InternVL/blob/2410d1dbf208f0e799459aff9376e5747dbf41a2/internvl_chat/internvl/train/trainer_dpo.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Text retention is author-reported for their recipe."]
+    applicability: "Pretraining-time mixing and MPO-style preference losses."
+    curriculum_usage: { lessons: ["7.3", "7.6", "7.7"], labs: ["LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-012
+    claim: "Keh et al. (ICLR 2025): with 1B-scale models, 90% text / 10% image captions and about 28B image-text tokens, adding images at the 80% checkpoint of LLM pretraining helps vision while keeping text high, adding them from scratch hurts both at this scale, and the abstract reports a 2% average gain over 6 tasks for 1B; §3.4: 'The presence of image instruction tuning data in pre-training harms downstream evaluations' (it slightly helps text-only tasks); §3.5: up to 4 LLaVA fine-tuning epochs vision rises while text falls, beyond 4 both degrade. Han et al. report that the base LLM's text pretraining mixture affects later VQA, best near 60% reasoning and 15% visual-world content (3B LLM, 30B-token blends) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [pretraining_time_mixing, caption_instruction_ratio]
+    confidence: high
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Should VLMs be Pre-trained with Image Data?", authors: "Sedrick Keh et al.", year: "2025", url: "https://arxiv.org/abs/2503.07603", section: "§3.1-3.5, Fig. 7-8 (ICLR 2025)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Learning to See Before Seeing: Demystifying LLM Visual Priors from Language Pre-training", authors: "Junlin Han et al.", year: "2025", url: "https://arxiv.org/abs/2509.26625", section: "§3.3-3.4, Table 1", accessed_at: "2026-12-22" }
+    limitations: ["1B-scale pretraining with instruction data inside a 10% image share; conflicts with CLM-008 at a different scale, stage and protocol."]
+    applicability: "Deciding where instruction and image data enter training."
+    contradicts: ["CLM-008"]
+    curriculum_usage: { lessons: ["7.3", "7.6"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-013
+    claim: "Prismatic VLMs (ICML 2024) report that single-stage training, skipping projector-only pretraining on caption data, maintains or improves aggregate performance (p = 0.00558) and saves 20-25% of training cost; Cambrian-1 Finding 3 reports 'Two-stage training is beneficial; more adapter data further improves results' with 0, 0.5M and 1.2M adapter samples (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_mixture
+    concepts: [stage1_alignment_data]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT (conflicting)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Prismatic VLMs: Investigating the Design Space of Visually-Conditioned Language Models", authors: "Siddharth Karamcheti et al.", year: "2024", url: "https://arxiv.org/abs/2402.07865", section: "§4.1, Fig. 4 left (ICML 2024)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs", authors: "Shengbang Tong et al.", year: "2024", url: "https://arxiv.org/abs/2406.16860", section: "§3 Finding 3, Fig. 5", accessed_at: "2026-12-22" }
+    limitations: ["Different encoders and data; staging itself belongs to Vision-Language Module 06."]
+    applicability: "Treating caption-alignment data as an ablatable budget line."
+    curriculum_usage: { lessons: ["7.3"], labs: [], assessments: ["Mastery-07"] }
+  - id: CLM-014
+    claim: "ShareGPT4V collected 100K GPT4-Vision captions (average 942 characters) and expanded them to 1.2M with a trained captioner; Li et al. recaptioned 1.3B DataComp-1B images with a LLaMA-3-based model and report gains for CLIP and text-to-image models, not generative VLM pretraining; LLaVA-OneVision §4.1 states 'almost all (accounting for 99.8%) of the high-quality knowledge data is synthetic' (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: synthetic_data
+    concepts: [synthetic_captions, recaptioning]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "ShareGPT4V: Improving Large Multi-Modal Models with Better Captions", authors: "Lin Chen et al.", year: "2023", url: "https://arxiv.org/abs/2311.12793", section: "Abstract, §1", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "What If We Recaption Billions of Web Images with LLaMA-3?", authors: "Xianhang Li et al.", year: "2024", url: "https://arxiv.org/abs/2406.08478", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "LLaVA-OneVision: Easy Visual Task Transfer", authors: "Bo Li et al.", year: "2024", url: "https://arxiv.org/abs/2408.03326", section: "§4.1 (excerpts)", accessed_at: "2026-12-22" }
+    limitations: ["Gains are scoped to each paper's models and benchmarks."]
+    applicability: "Placing synthetic data in the ledger."
+    curriculum_usage: { lessons: ["7.4"], labs: ["LAB-C"], assessments: ["Mastery-07"] }
+  - id: CLM-015
+    claim: "Zhang et al. report a held-out non-hallucination caption rate rising from 48.3% to 77.9% for a 7B captioner trained with continuous DPO; Table 1 gives Recap-DataComp-1B 29.7% non-hallucination (24.9% in the hallucination-rate column) and their recaption of it 73.3% (5.64%), with their own judge and metric (§4.1) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: synthetic_data
+    concepts: [caption_hallucination]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Low-hallucination Synthetic Captions for Large-Scale Vision-Language Model Pre-training", authors: "Xinsong Zhang et al.", year: "2025", url: "https://arxiv.org/abs/2504.13123", section: "§4.1, Table 1", accessed_at: "2026-12-22" }]
+    limitations: ["Author-run judge; rates are not comparable across papers."]
+    applicability: "Auditing synthetic caption sources."
+    curriculum_usage: { lessons: ["7.4"], labs: ["LAB-C"], assessments: ["Mastery-07"] }
+  - id: CLM-016
+    claim: "Zhai et al.'s EMT evaluates MLLMs as image classifiers and finds that the vision encoder's classification skill is lost after multimodal tuning; §5.2-5.3 report that moderate fine-tuning helps non-target tasks while excessive fine-tuning causes forgetting and answers in the fine-tuning set's style 'disregarding the questions'."
+    provenance: VERIFIED_FACT
+    domain: forgetting
+    concepts: [catastrophic_forgetting, task_overfitting]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence: [{ source_type: paper, tier: 1, title: "Investigating the Catastrophic Forgetting in Multimodal Large Language Models", authors: "Yuexiang Zhai et al.", year: "2023", url: "https://arxiv.org/abs/2309.10313", section: "§5.2-5.3", accessed_at: "2026-12-22" }]
+    limitations: ["2023-era MLLMs and classification datasets."]
+    applicability: "Including perception skills in forgetting checks."
+    curriculum_usage: { lessons: ["7.5"], labs: ["LAB-D"], assessments: ["Incident-07.1"] }
+  - id: CLM-017
+    claim: "Srivastava et al. (CoLLAs 2025) Table 1 reports average forgetting of -0.15 on NLU and 5.31 on NLG after multimodal training, with instruction-tuned LLaMA-2 and Pythia showing minimal or negative forgetting and base LLMs more; the abstract reports up to 15% less linguistic degradation for their best mitigation (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: forgetting
+    concepts: [catastrophic_forgetting]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Improving Multimodal Large Language Models Using Continual Learning", authors: "Shikhar Srivastava et al.", year: "2024", url: "https://arxiv.org/abs/2410.19925", section: "Table 1; Abstract (CoLLAs 2025)", accessed_at: "2026-12-22" }]
+    limitations: ["Table 3 mitigation numbers are not used: column mapping open (CLM-032)."]
+    applicability: "Expecting different forgetting by skill type and base model."
+    curriculum_usage: { lessons: ["7.5"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
+  - id: CLM-018
+    claim: "He Li et al. (2026) Table 1 reports Δ pp against zero-shot on OOD_T-IDI and OOD_T-OODI: full LLM fine-tuning at 1e-5 -16.56 and -33.64; LoRA at 1e-4 +0.46 and -2.97; full at 1e-6 +1.06 and -1.51; projector-only at 1e-6 costs 4.70 pp target accuracy. §4: out-of-distribution text on in-distribution images falls 53.35 to 42.95 even with regularisation and to 5.55 with a class-label distractor; data-hybrid training with LLaVA-665K up to 50% keeps ImageNet-VQA within ~1 pp while markedly improving ImageWikiQA, with no further OOD_T-IDI gains at 70%; Flowers102 gives only marginal gains, OCR-VQA more (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: forgetting
+    concepts: [catastrophic_forgetting, lora, task_overfitting, data_hybrid]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Fine-tuning MLLMs Without Forgetting Is Easier Than You Think", authors: "He Li et al.", year: "2026", url: "https://arxiv.org/abs/2603.14493", section: "Table 1; §4.2-4.3, Fig. 4", accessed_at: "2026-12-22" }]
+    limitations: ["Classification-style target tasks; metrics as defined by the authors."]
+    applicability: "Ordering LR/LoRA before replay; sizing data-hybrid arms."
+    curriculum_usage: { lessons: ["7.5", "7.6"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
+  - id: CLM-019
+    claim: "Molmo Table 13 (MMLU, MMLU-Pro, GSM-8K, MATH, ARC-C, HumanEval; 11-benchmark multimodal average): Qwen2-7B 70.2, 42.1, 71.8, 40.3, 87.5, 47.6; Molmo-7B-D 64.6, 32.2, 58.8, 11.5, 81.5, 36.6, 76.9; +Tulu 3 64.9, 38.6, 67.7, 8.3, 84.5, 51.2, 76.9; +Tulu 3 x0.1 65.4, 37.3, 71.2, 27.5, 84.9, 55.5, 77.1 (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: forgetting
+    concepts: [text_only_replay, catastrophic_forgetting]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models", authors: "Matt Deitke et al.", year: "2024", url: "https://arxiv.org/abs/2409.17146", section: "Table 13", accessed_at: "2026-12-22" }]
+    limitations: ["One model family and one replay set at two sizes."]
+    applicability: "Measured reference for non-monotone replay."
+    curriculum_usage: { lessons: ["7.5", "7.6"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
+  - id: CLM-020
+    claim: "At huggingface/trl commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, trl/trainer/dpo_config.py defaults beta to 0.1 (L305-306) and loss_type to ['sigmoid'] (L252-253); trl/trainer/dpo_trainer.py defines DataCollatorForVisionPreference (L219), repeats images for chosen and rejected (L309 '* 2  # repeat for chosen and rejected') and computes -F.logsigmoid(self.beta * delta_score) (L1541)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [dpo, preference_pair]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "TRL DPO trainer, vision collator and config defaults"
+        repository: "https://github.com/huggingface/trl"
+        commit: "0c20001ed88dc3d83b67143c3b5acd8766b1c2fb"
+        verification_date: "2026-12-22"
+        file: "trl/trainer/dpo_trainer.py"
+        symbol: "DataCollatorForVisionPreference (L219, L309); sigmoid loss (L1541); trl/trainer/dpo_config.py beta (L305-306), loss_type (L252-253)"
+        url: "https://github.com/huggingface/trl/blob/0c20001ed88dc3d83b67143c3b5acd8766b1c2fb/trl/trainer/dpo_trainer.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Defaults change across TRL releases."]
+    applicability: "Tracing a VLM DPO run."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-021
+    claim: "mDPO (EMNLP 2024) restates DPO as L = -log sigma(beta log pi(y_w|m,q)/pi_ref(y_w|m,q) - beta log pi(y_l|m,q)/pi_ref(y_l|m,q)); §2.2 Fig. 1 shows DPO with images removed performs similarly or slightly better on MMHalBench than with images (unconditional preference); §3 defines L_MDPO = L_DPOm + L_CoPO + L_AncPO, where CoPO compares (m_w, q, y_w) against (m_l, q, y_w) with m_l made by 'randomly cropping less than 20% of the original image' (Table 3: crop 0-20% beats 20-50%, random image and MoCo v2), and AncPO = -log sigma(beta log pi(y_w|m_w,q)/pi_ref(y_w|m_w,q) - delta) with delta = 0 by default (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: preference_tuning
+    concepts: [dpo, unconditional_preference, conditional_preference, anchored_preference]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "mDPO: Conditional Preference Optimization for Multimodal Large Language Models", authors: "Fei Wang et al.", year: "2024", url: "https://arxiv.org/abs/2406.11839", section: "§2, §2.2 Fig. 1, §3.1-3.3, Table 3 (EMNLP 2024)", accessed_at: "2026-12-22" }]
+    limitations: ["Crop semantics (area kept or removed) open (CLM-032)."]
+    applicability: "Making preference tuning depend on the image."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-E"], assessments: ["Mastery-07"] }
+  - id: CLM-022
+    claim: "LLaVA-RLHF collects about 10K human preferences for about $3000, trains a reward model with L = -E[log sigma(r(I,x,y_i) - r(I,x,y_{1-i}))], optimises with a per-token KL penalty, and adds factual information to the reward model against reward hacking; RLAIF-V generates deconfounded candidates, scores them with divide-and-conquer AI feedback, uses length normalisation against short-answer bias, and reports 80.7% lower object hallucination and 33.7% lower overall hallucination for a 7B model; DA-DPO's abstract argues that difficulty imbalance in preference pairs, with easy pairs dominating, causes overfitting (author-reported; DA-DPO abstract-level)."
+    provenance: VERIFIED_FACT
+    domain: preference_tuning
+    concepts: [reward_model, kl_penalty, ai_feedback, pair_difficulty]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Aligning Large Multimodal Models with Factually Augmented RLHF", authors: "Zhiqing Sun et al.", year: "2023", url: "https://arxiv.org/abs/2309.14525", section: "§2, Eq. 1", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "RLAIF-V: Open-Source AI Feedback Leads to Super GPT-4V Trustworthiness", authors: "Tianyu Yu et al.", year: "2024", url: "https://arxiv.org/abs/2405.17220", section: "Abstract, method", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "DA-DPO: Cost-efficient Difficulty-aware Preference Optimization for Reducing MLLM Hallucinations", authors: "Longtian Qiu et al.", year: "2026", url: "https://arxiv.org/abs/2601.00623", section: "Abstract only (TMLR)", accessed_at: "2026-12-22" }
+    limitations: ["DA-DPO read at abstract level only; hallucination numbers use each paper's metrics."]
+    applicability: "Choosing preference-data sources and pair construction."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-E"], assessments: ["Mastery-07"] }
+  - id: CLM-023
+    claim: "User and maintainer reports: haotian-liu/LLaVA issues #779 ('tokenization mismatch ... caused the loss to be 0'), #1153 (Qwen2 backend loss 0.0), #816 (LoRA loss 0.00) and #661 (mismatch on v1.5-7b), all open; huggingface/trl #8342 ('Vision collators never append EOS for standard (non-conversational) data in SFT, DPO and KTO', closed 2026-11-14 as not planned) and #7701 ('tokens: 872, features: 18432' in VLM preference training, closed 2026-10-13)."
+    provenance: VERIFIED_FACT
+    domain: failure_reports
+    concepts: [tokenization_mismatch, label_masking]
+    confidence: medium
+    currentness_status: "INCIDENT EVIDENCE"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #779 (open)", url: "https://github.com/haotian-liu/LLaVA/issues/779", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #1153 (open)", url: "https://github.com/haotian-liu/LLaVA/issues/1153", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #816 (open)", url: "https://github.com/haotian-liu/LLaVA/issues/816", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #661 (open)", url: "https://github.com/haotian-liu/LLaVA/issues/661", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/trl issue #8342 (closed 2026-11-14, not planned)", url: "https://github.com/huggingface/trl/issues/8342", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/trl issue #7701 (closed 2026-10-13)", url: "https://github.com/huggingface/trl/issues/7701", accessed_at: "2026-12-22" }
+    limitations: ["User reports are not confirmations of root cause; #8342 is not fixed."]
+    applicability: "Incident evidence for ledger and collator failures."
+    curriculum_usage: { lessons: ["7.1", "7.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Incident-07.1"] }
+  - id: CLM-024
+    claim: "For sources of 600K, 300K and 100K samples and S = 1M draws: alpha = 1 gives p = (0.600, 0.300, 0.100) and epochs (1, 1, 1); alpha = 0.5 gives (0.473, 0.334, 0.193) and epochs (0.79, 1.11, 1.93); alpha = 0.3 gives (0.417, 0.339, 0.244) and (0.70, 1.13, 2.44); alpha = 0 gives 1/3 each and (0.56, 1.11, 3.33); a 300K cap gives (0.429, 0.429, 0.143) with each capped sample seen 1.43 times."
+    provenance: DERIVED
+    domain: data_mixture
+    concepts: [temperature_sampling, effective_epochs, per_source_cap]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["p_i proportional to n_i^alpha (CLM-006) or proportional after min(n_i, t).", "Sources sizes are synthetic."]
+    derivation: "w_i = n_i^alpha, p_i = w_i / sum w; e_i = p_i S / n_i. sqrt: 774.6, 547.7, 316.2 sum 1638.5. Cap: pool 300K+300K+100K = 700K; 1M/700K = 1.43."
+    limitations: ["Sample-level; supervised-token share needs CLM-025."]
+    applicability: "Predicting repetition before a run."
+    curriculum_usage: { lessons: ["7.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-025
+    claim: "Supervised-token share is p_i t_i / sum_j p_j t_j under per-token loss averaging: at p = (0.473, 0.334, 0.193) with mean supervised tokens (60, 20, 150) the shares are (0.443, 0.104, 0.452), so a source with 19% of samples carries 45% of supervised tokens; LLaVA-1.5's ShareGPT is 40/665 = 6.0% of samples; the token-weighted hallucination of targets h_mix = sum tau_i h_i falls from 0.1447 to 0.0869 when a tau = 0.30 source moves from 24.9% to 5.64% with the rest at 10%."
+    provenance: DERIVED
+    domain: data_mixture
+    concepts: [supervised_token_share, caption_hallucination]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["Per-token loss averaging ('token' reduction, CLM-004).", "Answer lengths and the 10% background rate are invented.", "Hallucination rates from CLM-015 are used as illustrative inputs."]
+    derivation: "m = (0.473*60, 0.334*20, 0.193*150) = (28.4, 6.7, 28.9), divided by 64.0. h_mix = 0.30*0.249 + 0.70*0.10 = 0.1447; 0.30*0.0564 + 0.07 = 0.0869."
+    limitations: ["Token share is not gradient share; h_mix is bookkeeping, not model hallucination."]
+    applicability: "Mixture ledgers and synthetic-data audits."
+    curriculum_usage: { lessons: ["7.1", "7.4"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-07"] }
+  - id: CLM-026
+    claim: "MM1's 5:5:1 is 45.5% / 45.5% / 9.1%; InternVL3's 1:3 of 200B is 50B / 150B; DCVLM-Baseline at 200B, read as token shares, is 20B captions, 10B documents, 30B text-only and 140B instruction, which from a 2B-token instruction pool would be 70 epochs."
+    provenance: DERIVED
+    domain: data_mixture
+    concepts: [caption_instruction_ratio, data_repetition]
+    confidence: medium
+    currentness_status: "REFERENCE"
+    assumptions: ["DCVLM percentages treated as token shares (unit open, CLM-032).", "The 2B-token instruction pool is invented."]
+    derivation: "5/11 = 0.455, 1/11 = 0.091; 200/4 = 50; 0.10/0.05/0.15/0.70 x 200; 140/2 = 70."
+    limitations: ["Illustrative budgets only."]
+    applicability: "Turning published ratios into budgets."
+    curriculum_usage: { lessons: ["7.3"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-027
+    claim: "With beta = 0.1 the DPO per-pair loss log(1 + exp(-beta d)) is 0.693, 0.313 and 1.313 for margins 0, +10 and -10, and the gradient weight sigma(-beta d) is 0.5, 0.27 and 0.73, so pairs already ranked correctly contribute less; a CoPO margin of 0.2 gives 0.683; AncPO with delta = 0 and chosen log-ratio -2 gives 0.798; LLaVA-RLHF's preferences cost about $0.30 per comparison."
+    provenance: DERIVED
+    domain: preference_tuning
+    concepts: [dpo, conditional_preference, anchored_preference, pair_difficulty]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["DPO and mDPO objectives of CLM-021; TRL default beta (CLM-020).", "Log-ratio values are synthetic; cost inputs from CLM-022."]
+    derivation: "-log sigma(x) = log1p(exp(-x)); d/dd = -beta sigma(-beta d). log1p(e^-1) = 0.313; log1p(e) = 1.313; log1p(e^-0.02) = 0.683; log1p(e^0.2) = 0.798; 3000/10000 = 0.30."
+    limitations: ["Per-pair arithmetic; says nothing about which pairs are noisy."]
+    applicability: "Reading DPO logs and pair-difficulty mixes."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-E"], assessments: ["Mastery-07"] }
+  - id: CLM-028
+    claim: "Paired regression on 500 items with b = 60, c = 25 gives Delta = -0.070, SE 0.0182 and 95% interval [-0.106, -0.034]; with no discordant item the exact bound is 0.74 points; from Molmo Table 13 the VLM loses 28.8 MATH, 13.0 GSM-8K, 11.0 HumanEval and 5.6 MMLU points, x0.1 replay recovers 16.0 MATH points and full replay loses a further 3.2; reaching a 15% text sample share from LLaVA-1.5's 40K of 665K needs 70.3K added samples, which at 200 versus 50 supervised tokens is a 41.4% token share."
+    provenance: DERIVED
+    domain: forgetting
+    concepts: [paired_regression, text_only_replay, supervised_token_share]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["Wald SE of a paired difference, valid for b + c >= 20; exact bound 1 - 0.025^(1/n).", "Molmo numbers from CLM-019; LLaVA-1.5 counts from CLM-001; answer lengths invented."]
+    derivation: "Delta = (25-60)/500; SE = sqrt(85 - 35^2/500)/500; 1 - 0.025^(1/500) = 0.0074. 11.5-40.3 = -28.8; 27.5-11.5 = 16.0; 11.5-8.3 = 3.2. x = (0.15*665 - 40)/0.85 = 70.3; 0.15*200/(0.15*200 + 0.85*50) = 0.414."
+    limitations: ["The 500-item example is synthetic."]
+    applicability: "Measuring forgetting and sizing replay."
+    curriculum_usage: { lessons: ["7.5", "7.6"], labs: ["LAB-D"], assessments: ["Mastery-07", "Incident-07.1"] }
+  - id: CLM-029
+    claim: "At a fixed token budget, alpha < 1 raises the metric tied to the smallest source and lowers the aggregate score at small scale, and the aggregate ranking of sampling rules can change between two scale points."
+    provenance: HYPOTHESIS
+    domain: data_mixture
+    concepts: [temperature_sampling, scale_aware_mixing]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Per-source metric of the smallest source improves under alpha = 0.5; aggregate falls at the small scale point; the ranking of proportional, alpha = 0.5 and capped differs between scale points."
+      measurement_target: "Per-source-linked metrics and aggregate score for three sampling rules at two model-size or token-budget points, token budget fixed per point, with epochs per source logged."
+      falsifying_observation: "Aggregate is equal or higher under alpha = 0.5 at the small point within uncertainty, or the ranking is identical at both points."
+    limitations: ["Two scale points cannot show a trend, only a reversal."]
+    applicability: "LAB B design."
+    curriculum_usage: { lessons: ["7.2"], labs: ["LAB-B"], assessments: ["Mastery-07"] }
+  - id: CLM-030
+    claim: "With total tokens fixed, per-skill text regression is smallest at an interior replay share, and the best share differs between math and knowledge items."
+    provenance: HYPOTHESIS
+    domain: forgetting
+    concepts: [text_only_replay, paired_regression]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Regression on math items is minimised at a different r than on knowledge items, and at least one skill has its minimum below the largest r tested."
+      measurement_target: "Per-skill paired Delta with intervals for r in {0, 5, 10, 25}% and two replay sources, tokens fixed, evaluation sets frozen and checked for overlap with replay data."
+      falsifying_observation: "Regression decreases monotonically in r for every skill, or all skills share the same best r within uncertainty."
+    limitations: ["Four points resolve a coarse curve only."]
+    applicability: "LAB D replay sweep."
+    curriculum_usage: { lessons: ["7.6"], labs: ["LAB-D"], assessments: ["Mastery-07"] }
+  - id: CLM-031
+    claim: "After standard DPO on a VLM preference set, held-out preference margins change little when images are shuffled across pairs; adding CoPO-style image pairs makes margins drop sharply under shuffling."
+    provenance: HYPOTHESIS
+    domain: preference_tuning
+    concepts: [unconditional_preference, conditional_preference]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Mean held-out margin under shuffled images stays above about 80% of the matched-image margin for DPO and falls well below it for DPO + CoPO."
+      measurement_target: "Held-out margins with matched and shuffled images, chosen log-ratio, response length and a hallucination metric for DPO, DPO + CoPO and DPO + CoPO + AncPO arms at fixed beta."
+      falsifying_observation: "DPO margins fall as much under shuffling as CoPO margins, or CoPO margins do not depend on the image."
+    limitations: ["The 80% threshold is a planning value, not a literature constant."]
+    applicability: "LAB E image-conditioning check."
+    curriculum_usage: { lessons: ["7.7"], labs: ["LAB-E"], assessments: ["Incident-07.1"] }
+  - id: CLM-032
+    claim: "Open items not confirmed from text extraction: (a) Cambrian-1 §5.2 exact per-category ratios of the instruction mix (figure columns scrambled); (b) Srivastava et al. Table 3 column mapping for Naive FT, LoRA, mSGM and Soft Targets; (c) whether DataComp-VLM's 10/5/15/70 mix percentages are token or sample shares (§4.2 speaks of 'allocation of training samples', elsewhere of token budgets); (d) whether mDPO's 'randomly cropping less than 20%' means the area kept or removed."
+    provenance: TODO_VERIFY
+    domain: open_items
+    concepts: [category_ratio, conditional_preference, caption_instruction_ratio]
+    confidence: low
+    evidence:
+      - { source_type: paper, tier: 1, title: "Cambrian-1: A Fully Open, Vision-Centric Exploration of Multimodal LLMs", url: "https://arxiv.org/abs/2406.16860", section: "§5.2 figure (not extracted)" }
+      - { source_type: paper, tier: 1, title: "Improving Multimodal Large Language Models Using Continual Learning", url: "https://arxiv.org/abs/2410.19925", section: "Table 3 (column mapping unchecked)" }
+      - { source_type: paper, tier: 1, title: "DataComp-VLM: Improved Open Datasets for Vision-Language Models", url: "https://arxiv.org/abs/2606.28551", section: "Fig. 1, §4.2, §5" }
+      - { source_type: paper, tier: 1, title: "mDPO: Conditional Preference Optimization for Multimodal Large Language Models", url: "https://arxiv.org/abs/2406.11839", section: "§3.1, Table 3" }
+    limitations: ["Resolve by visual inspection of the PDFs before quoting any of these numbers."]
+    applicability: "Do not cite these values until resolved."
+    curriculum_usage: { lessons: ["7.3", "7.7"], labs: [], assessments: [] }
