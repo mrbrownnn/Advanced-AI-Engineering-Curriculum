@@ -35,7 +35,7 @@ Scope boundaries:
 - Contrastive pretraining data curation (CLIP/SigLIP filtering) belongs to Vision-Language Module 03; DPO/RLHF systems engineering in general belongs to core [Module 27](../../advanced-ai-engineering/27-rl-post-training-systems/README.md).
 
 **Research cutoff:** 2026-12-22.
-- Papers were read from PDF text extraction on 2026-12-22 at the sections named in the registry. Table numbers taken from text extraction are labelled author-reported; four items whose column mapping or unit could not be confirmed are open (TODO_VERIFY, CLM-032).
+- Papers were read from PDF text extraction on 2026-12-22 at the sections named in the registry. Table numbers taken from text extraction are labelled author-reported. Four items left open on 2026-12-22 were resolved on 2026-12-23 from the arXiv HTML versions and, for mDPO, the released code (CLM-032): Cambrian-7M category shares; the Srivastava et al. Table 3 column mapping; DataComp-VLM mix percentages are sample shares, not token shares; mDPO's degraded image keeps 1–20% of the image area.
 - DA-DPO (arXiv 2601.00623) was read at abstract level only. Eagle 2 and LLaVA-OneVision were read in excerpts.
 - Source files were read at pinned commits of haotian-liu/LLaVA, LLaVA-VL/LLaVA-NeXT, OpenGVLab/InternVL, allenai/molmo and huggingface/trl on 2026-12-22. Nothing was executed.
 
@@ -277,7 +277,7 @@ Hypothesis for LAB B: at a fixed token budget, $\alpha < 1$ raises the metric ti
 - **Type ratio:** the share of each data type, independent of which datasets fill it.
 - **MM1 reference:** the base pretraining ablation mix was 45% captions, 45% interleaved and 10% text-only; Data Lesson 3 calls a caption/interleaved/text ratio of 5:5:1 "a good balance" (author-reported) (**O**, CLM-010).
 - **InternVL3 native pretraining:** language and multimodal data in one pretraining stage at "a 1:3 ratio of language to multimodal data", about 200B tokens (50B language, 150B multimodal), followed by SFT and then MPO (author-reported) (**O**, CLM-011).
-- **DCVLM-Baseline:** "10% image-caption pairs, 5% multimodal documents, 15% text-only, and 70% multimodal instruction-tuning data" (author-reported) (**O**, CLM-008). Whether these percentages are of tokens or of samples is open (TODO_VERIFY, CLM-032).
+- **DCVLM-Baseline:** "10% image-caption pairs, 5% multimodal documents, 15% text-only, and 70% multimodal instruction-tuning data" (author-reported) (**O**, CLM-008). These are **sample shares**. The limitations section says the paper "operationalized data mixing at the sample level, i.e. we fix the data type ratios based on the number of samples" (**O**, CLM-032). Because sample lengths differ by type, the token shares are very different (worked example below).
 - **Scale-aware mixing:** DataComp-VLM's finding that "mixture rankings established at small scale do not transfer reliably to larger scales" (**O**, CLM-008).
 - **Pretraining-time image data:** Keh et al. add image-caption data to LLM pretraining (90% text, 10% captions) at different checkpoints of a 1B-scale model (**O**, CLM-012).
 
@@ -292,28 +292,32 @@ Hypothesis for LAB B: at a fixed token budget, $\alpha < 1$ raises the metric ti
 **Quantitative Model / Derivation:**
 
 $$
-B_k = f_k\,B, \qquad f_{\text{text}} = \frac{a_{\text{text}}}{\sum_k a_k}, \qquad \text{rank}_{(N,D)}(\text{mix}) \neq \text{rank}_{(N',D')}(\text{mix}) \text{ in general}
+B_k = f_k\,B, \qquad f_k = \frac{a_k}{\sum_j a_j}, \qquad f_k^{\text{tok}} = \frac{s_k\,\bar L_k}{\sum_j s_j\,\bar L_j}, \qquad \text{rank}_{(N,D)}(\text{mix}) \neq \text{rank}_{(N',D')}(\text{mix}) \text{ in general}
 $$
 
 where:
-- $B$ is the total token budget of a stage and $f_k$ the share of type $k$, $B_k$ its budget;
+- $B$ is the total token budget of a stage and $f_k$ the token share of type $k$, $B_k$ its budget;
 - $a_k$ are ratio parts (5:5:1 or 1:3);
+- $s_k$ is a published **sample** share and $\bar L_k$ the mean tokens per sample of type $k$ (all tokens, including visual tokens, when $B$ counts all tokens); $f_k^{\text{tok}}$ converts sample shares to token shares;
 - $(N, D)$ is model size and token budget; the last statement is DataComp-VLM's empirical crossover, not a theorem.
 
 Step by step:
-1. Convert a published ratio into shares.
-2. Multiply by your budget to get tokens per type, then ask whether your sources can fill each type without exceeding ~4 epochs.
-3. Pick at least two scale points and run the candidate mixes at both before choosing.
+1. Find the unit of the published ratio (samples or tokens) in the paper's text, not from the figure.
+2. Convert it into token shares: directly for token ratios, through $\bar L_k$ for sample ratios.
+3. Multiply by your budget to get tokens per type, then ask whether your sources can fill each type without exceeding ~4 epochs.
+4. Pick at least two scale points and run the candidate mixes at both before choosing.
 
 **Break cases:**
 - Copying DCVLM's 70% instruction share into a small proxy run: at 1B × 6.25B that mix was the worst of the three (author-reported) (**O**, CLM-008).
 - Filling a 70% instruction share from a small instruction pool: DataComp-VLM's repetition test (described in the text as the benchmark's medium scale) gives Core Avg 51.7 unique, 50.2 at ~2x, 49.8 at ~4x and 48.6 at ~8x, against 50.9 balanced, 50.3 caption-heavy and 48.8 base mix, all unique (author-reported) (**O**, CLM-008).
-- Category ratios inside instruction data: Cambrian-1 reports "an excessive OCR ratio compromises general VQA and vision-centric performance"; its exact category percentages are open (TODO_VERIFY, CLM-032).
+- Category ratios inside instruction data: Cambrian-1 reports "an excessive OCR ratio compromises general VQA and vision-centric performance". Its released Cambrian-7M instruction mix is, by sample count (Fig. 9), General 33.3%, OCR 27.6%, Language 23.8%, Counting 8.5%, Math 3.2%, Science 2.9% and Code 0.8% (author-reported) (**O**, CLM-032). That is the shipped mix, not the 1.35M-sample pilot mix that ranked best in the ratio ablation (Fig. 11). Language here is text-only instruction data, so text is about a quarter of the samples.
 
 **Worked Example (budget arithmetic):**
 - MM1 5:5:1 → 45.5% captions, 45.5% interleaved, 9.1% text-only (**D**, CLM-026).
 - InternVL3 1:3 of 200B → 50B language, 150B multimodal (**D**, CLM-026).
-- DCVLM-Baseline at a 200B budget, if the shares are token shares: 20B captions, 10B documents, 30B text-only, 140B instruction. With 2B tokens of unique instruction data, 140B would be 70 epochs, far past the ~8x point where the paper saw degradation; this mix is not reproducible without a much larger instruction pool (**D**, CLM-026).
+- DCVLM-Baseline is a sample mix, so a token budget needs tokens per sample. DataComp-VLM App. E reports pool densities (InternVL-2.5 tokenizer, visual tokens included): captions are 74% of the 3.9B samples and 83% of the 6.0T tokens, so $0.83 \cdot 6.0\text{T} / (0.74 \cdot 3.9\text{B}) \approx 1{,}726$ tokens per sample; documents ~3K, text-only 440, instruction ~2.2K (author-reported) (**O**, CLM-032).
+- Assume the drawn samples have the pool-average length of their type. Then an average sample drawn from the 10/5/15/70 mix carries $0.10 \cdot 1726 + 0.05 \cdot 3000 + 0.15 \cdot 440 + 0.70 \cdot 2200 = 172.6 + 150 + 66 + 1540 = 1928.6$ tokens. Token shares are about 8.9% captions, 7.8% documents, 3.4% text-only and 79.9% instruction (**D**, CLM-026).
+- At a 200B-token budget that is about 18B, 16B, 7B and 160B tokens. The 15% text-only sample share is only about 3% of tokens. With an invented 2B-token unique instruction pool, 160B is about 80 epochs, far past the ~8x point where the paper saw degradation. So a pool this small cannot fill the mix (**D**, CLM-026).
 
 **Knowledge Check:** Why can Keh et al. and DataComp-VLM both be right about instruction data? What does a crossover between 1B × 6.25B and 2B × 25B imply for a team that only tunes mixtures on a small proxy?
 
@@ -397,15 +401,16 @@ This is a bookkeeping model, not a prediction of model hallucination; it tells y
 **Concepts & Definitions:**
 - **Catastrophic forgetting:** loss of a previously learned skill when training on a new distribution. In VLMs it appears as weaker text-only reasoning, coding or instruction following, and also as lost perception skills.
 - **Perception forgetting:** Zhai et al.'s EMT evaluates MLLMs as image classifiers and finds that the vision encoder's classification skill is lost; their §5.2–5.3 report that moderate fine-tuning helps non-target tasks while excessive fine-tuning causes forgetting and answers in the fine-tuning set's style "disregarding the questions" (**O**, CLM-016).
-- **NLG versus NLU forgetting:** Srivastava et al. report average forgetting of −0.15 on NLU and 5.31 on NLG (their Table 1 sign convention), with base LLMs forgetting more than instruction-tuned ones (author-reported) (**O**, CLM-017).
+- **NLG versus NLU forgetting:** Srivastava et al. report average forgetting of −0.15 on NLU and 5.31 on NLG (their Table 1 sign convention; negative means text accuracy rose) (author-reported) (**O**, CLM-017). Whether the base or the instruction-tuned LLM forgets more depends on the model family (see below).
 - **Task overfitting:** He Li et al. show that narrow fine-tuning on one task template makes the model answer that template regardless of the question: out-of-distribution text on in-distribution images falls from 53.35 to 42.95 even with regularization, and to 5.55 with a class-label distractor (author-reported) (**O**, CLM-018).
 - **Answer machine:** Cambrian-1's name for a model that scores well on short-answer benchmarks but replies curtly in chat, attributed to short-answer-heavy mixtures and mitigated with system prompts (**O**, CLM-007).
 - **Paired regression:** evaluate base and new model on the same $n$ items; $b$ items lost, $c$ gained; $\Delta = (c-b)/n$ (**D**, CLM-028).
 
 **Mechanism Explanation:**
 - Multimodal SFT moves the LLM toward image-conditioned, often short answers. Text prompts that need long reasoning become rarer in training and the corresponding behaviour decays.
-- The learning rate is the first lever. He Li et al. report, as Δ pp against zero-shot on two held-out forgetting metrics: full LLM fine-tuning at 1e-5 gives −16.56 and −33.64; LoRA at 1e-4 gives +0.46 and −2.97; full fine-tuning at 1e-6 gives +1.06 and −1.51, while projector-only training at 1e-6 costs 4.70 pp target accuracy (author-reported) (**O**, CLM-018). For reference, LLaVA-1.5's SFT script uses 2e-5 (**O**, CLM-002).
-- What is lost depends on the base. Srivastava et al.'s instruction-tuned LLaMA-2 and Pythia show minimal or negative forgetting where base models forget more (author-reported) (**O**, CLM-017).
+- The learning rate is the first lever. He Li et al. report, as Δ pp against zero-shot on two held-out forgetting metrics: full LLM fine-tuning at 1e-5 gives −16.56 and −33.64; LoRA at 1e-4 gives +0.46 and −2.97; full fine-tuning at 1e-6 gives +1.06 and −1.51, while projector-only training at 1e-6 reaches 4.70 pp less target accuracy than full fine-tuning at 1e-5 (Table 1 caption; this one is not measured against zero-shot) (author-reported) (**O**, CLM-018). For reference, LLaVA-1.5's SFT script uses 2e-5 (**O**, CLM-002).
+- What is lost depends on the base, and not in one direction. Srivastava et al.'s Table 2 supports "instruction tuning reduces forgetting" for Pythia-1.4B only: base 2.18 against instruction-tuned −1.16. For LLaMA-2 7B it is reversed: base −1.84 against instruction-tuned Vicuna-1.5 −0.36, so the base model forgets less. The paper's prose generalizes from Pythia; use the table (author-reported) (**O**, CLM-017). Measure your own base and instruct candidates before relying on either.
+- Regularization is a lever too. In Srivastava et al.'s Table 3 (Pythia-160M, base NL accuracy 32.61), text forgetting (NL Δ, lower is better) is 7.83 for naive fine-tuning, 1.69 for LoRA, 2.68 for mSGM and 2.83 for Soft Targets. Soft Targets has the best vision-language average (10.57, against 5.29 naive). The text says Soft Targets has "the least linguistic forgetting", but in the table LoRA has the least (author-reported) (**O**, CLM-032). The usual trade appears again: the method that forgets least is not the one that learns the new task best.
 - Forgetting is uneven across text skills. In Molmo's Table 13, Qwen2-7B scores MATH 40.3 and the Molmo-7B-D VLM 11.5, while MMLU goes from 70.2 to 64.6 (author-reported) (**O**, CLM-019). A single text average hides a 28.8-point drop on one skill.
 - Style forgetting is a separate failure: the model keeps knowledge but answers in the dominant source's format (EMT's "disregarding the questions", Cambrian's answer machine) (**O**, CLM-016, CLM-007).
 
@@ -456,7 +461,7 @@ Step by step:
 **Engineering Question:** How much text-only (or diverse) data should be mixed back in, which data, and how do you find the share without assuming the curve?
 
 **Concepts & Definitions:**
-- **Text-only replay:** keeping a share $r$ of text-only data in a multimodal stage. Published reference points: ~6% of samples in LLaVA-1.5 (ShareGPT), 9.1% in MM1's 5:5:1, 15% fixed in DCVLM, 25% language in InternVL3 pretraining (**O**, CLM-001, CLM-010, CLM-008, CLM-011).
+- **Text-only replay:** keeping a share $r$ of text-only data in a multimodal stage. Published reference points: ~6% of samples in LLaVA-1.5 (ShareGPT), 9.1% in MM1's 5:5:1, 15% of samples fixed in DCVLM, 25% language in InternVL3 pretraining (**O**, CLM-001, CLM-010, CLM-008, CLM-011).
 - **Replay source:** what is replayed matters as much as how much. Molmo's Table 13 tests adding the Tulu 3 text SFT set in full and down-sampled to 10% (author-reported) (**O**, CLM-019).
 - **Data-hybrid fine-tuning:** mixing diverse instruction data (not necessarily text-only or in-domain images) into a narrow fine-tune. He Li et al. report that raising LLaVA-665K to 50% of the fine-tuning set keeps ImageNet-VQA within about 1 pp of the pure condition while markedly improving the forgetting metric; at 70% there were no further gains (author-reported) (**O**, CLM-018).
 - **Pretraining-time mixing:** InternVL3 and Keh et al. put text and images in the same pretraining run rather than repairing text after the fact (**O**, CLM-011, CLM-012).
@@ -551,7 +556,7 @@ sequenceDiagram
     L->>P: "-log sigmoid(beta * margin), weight sigmoid(-beta * margin)"
 ```
 - Legend: TRL repeats each example's images for the chosen and rejected halves of the batch (**O**, CLM-020); nothing in this path checks that the margin depends on the image.
-- CoPO makes the image the only variable: same $y_w$, original image $m_w$ versus a degraded $m_l$. The loss is low only if the model assigns more likelihood to $y_w$ given the right image. mDPO's default $m_l$ is made by "randomly cropping less than 20% of the original image" (Table 3: crop 0–20% beats 20–50%, a random image and MoCo v2 augmentation); whether 20% is the area kept or removed is open (TODO_VERIFY, CLM-032).
+- CoPO makes the image the only variable: same $y_w$, original image $m_w$ versus a degraded $m_l$. The loss is low only if the model assigns more likelihood to $y_w$ given the right image. mDPO's default $m_l$ is made by "randomly cropping less than 20% of the original image" (Table 3: crop 0–20% beats 20–50%, a random image and MoCo v2 augmentation). The prose does not say whether 20% is kept or removed; the released code does. `crop_images` in `bunny/modeling_bunny_phi.py` calls `v2.RandomResizedCrop(size=image.size()[-2:], scale=(0.01, 0.2))`, so $m_l$ keeps a random 1–20% of the image area and is resized back to the input size (**O**, CLM-032). In that code the path sits behind a flag named `mask_visual_tokens` and the trainer calls the result "imageless", but the image is cropped, not removed. Policy and reference each call the forward pass separately, so each draws its own random crop: $\pi_\theta(y_w \mid m_l)$ and $\pi_{\text{ref}}(y_w \mid m_l)$ are not scored on the same $m_l$, although the paper's equation implies one $m_l$ (static reading) (**O**, CLM-032).
 - DPO can lower the chosen response's likelihood as long as the rejected one falls faster. AncPO's anchor penalizes a negative chosen reward (**O**, CLM-021).
 - Easy pairs (large margin) have small gradients and contribute little after early training, while hard or noisy pairs dominate later updates; the mix of pair difficulty is a data-mixture question for the preference stage (**D**, CLM-027). DA-DPO's overfitting argument is read at abstract level only (**O**, CLM-022).
 - Preference data inherits the mixture problem: a preference set built only from captioning prompts moves captioning behaviour and can still regress text skills; evaluate it with Lesson 7.5's per-skill paired $\Delta$.
@@ -622,9 +627,9 @@ Hypothesis for LAB E: after standard DPO on a VLM preference set, the policy's p
 - Instruction data share. DataComp-VLM: instruction-heavy mixes scale better and win at 2B × 25B and 4B × 25B, caption-heavy wins at 1B × 6.25B (**O**, CLM-008). Keh et al.: image instruction data in the image share of LLM pretraining harms downstream vision-language evaluations at 1B scale (**O**, CLM-012). Both are author-reported, differ in scale, stage and protocol; validate on your own scaling ladder.
 - Stage-1 alignment data as a budget line. Prismatic: single-stage training without projector pretraining maintains or improves performance and saves 20–25% cost; Cambrian-1: two-stage training helps and more adapter data helps further (**O**, CLM-013). The staging decision itself belongs to Vision-Language Module 06.
 - Sampling exponent: Molmo uses square-root with manual down-weighting (**O**, CLM-005); DataComp-VLM finds length-proportional near-optimal and flattening harmful at small scale (**O**, CLM-009).
-- Text share: MM1 ~9%, LLaVA-1.5 ~6%, DCVLM 15% (fixed, not swept), InternVL3 25% of pretraining tokens (**O**, CLM-010, CLM-001, CLM-008, CLM-011).
+- Text share: MM1 ~9%, LLaVA-1.5 ~6% of samples, DCVLM 15% of samples (fixed, not swept; about 3% of tokens at pool-average lengths, **D**, CLM-026), InternVL3 25% of pretraining tokens (**O**, CLM-010, CLM-001, CLM-008, CLM-011). Compare them only after converting to one unit.
 - Synthetic captions: MM1 small positive, DataComp-VLM null in its setting, ShareGPT4V and Recap-DataComp positive in theirs (**O**, CLM-010, CLM-009, CLM-014).
-- Forgetting levers by base model (instruction-tuned versus base LLM) (**O**, CLM-017).
+- Forgetting by base model: instruction tuning reduced forgetting for Pythia-1.4B and not for LLaMA-2 7B in the same study (**O**, CLM-017).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured baseline):
 - [DataComp-VLM: Improved Open Datasets for Vision-Language Models](https://arxiv.org/abs/2606.28551) — Matteo Farina et al. (2026, preprint, v3): scale-aware mixing, repetition tolerance, temperature and recaptioning appendices (**O**, CLM-008, CLM-009).
@@ -657,6 +662,7 @@ Hypothesis for LAB E: after standard DPO on a VLM preference set, the policy's p
 | OpenGVLab/InternVL @ same | `internvl_chat/internvl/train/trainer_dpo.py` | `loss_type` split and `{type}_loss_weight` (L254-270) | MPO-style weighted sum of preference losses (**O**, CLM-011) |
 | allenai/molmo @ `793fa387edfd6fd0f5b21eb8e0a7620a1f3799e1` | `olmo/data/__init__.py`; `olmo/config.py`; `olmo/data/iterable_dataset_mixture.py` | `build_train_dataloader` root-size mixture (L165-177); `RootSizeMixture`; `IterableDatasetMixture._get_next_sources` (L49-68) | sqrt(size) with per-dataset size override; `rng.choice(..., p=mixture_rates)` or stratified (**O**, CLM-005) |
 | huggingface/trl @ `0c20001ed88dc3d83b67143c3b5acd8766b1c2fb` | `trl/trainer/dpo_trainer.py`; `trl/trainer/dpo_config.py` | `DataCollatorForVisionPreference` (L219, L309); sigmoid loss (L1541); `beta`, `loss_type` defaults | images repeated for chosen/rejected; `beta` 0.1; `["sigmoid"]` (**O**, CLM-020) |
+| luka-group/mDPO @ `2221bb317a29dfe0f8d2c710cd8572e9d7ec101a` | `bunny/modeling_bunny_phi.py` | `crop_images` (L2358-2364) | `RandomResizedCrop(scale=(0.01, 0.2))`: the degraded image keeps 1–20% of the area, resized back; a fresh crop per forward call (**O**, CLM-032) |
 
 Scope statement: all traces are static readings at the listed commits, nothing was executed. Loader defaults change between releases; log realized source counts in every run instead of trusting a config file. LLaVA-NeXT's `train_dpo.py` (`LLaVADPOTrainer`, ~L1787) was located but not traced in detail.
 
@@ -712,7 +718,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** standard DPO margins on held-out pairs change little under image shuffling; CoPO pairs make margins image-dependent (**H**, CLM-031).
 - **Independent Variables:** objective (DPO, DPO + CoPO, DPO + CoPO + AncPO), $\beta$, pair source and difficulty mix, degraded-image construction.
 - **Dependent Variables:** held-out margin with matched and shuffled images, chosen log-ratio, hallucination metric, per-skill text $\Delta$, mean response length.
-- **Break & Falsify:** build pairs whose chosen response is always longer and show the policy learning length; truncate inputs below the visual-token count and record the collator error or silent mismatch.
+- **Break & Falsify:** build pairs whose chosen response is always longer and show the policy learning length; truncate inputs below the visual-token count and record the collator error or silent mismatch. For CoPO, compare one shared degraded image $m_l$ for policy and reference against independent crops per call (as in mDPO's released code, CLM-032), and report the variance of the CoPO term under each.
 - **Alignment:** Lesson 7.7.
 - **Effort Estimate:** 4h.
 
@@ -766,9 +772,16 @@ assert round(44.1 - 42.4, 1) == 1.7 and round(44.1 - 40.0, 1) == 4.1   # implied
 # Lesson 7.3: ratios and budgets
 assert [round(x / 11, 3) for x in (5, 5, 1)] == [0.455, 0.455, 0.091]
 assert (200 * 1 / 4, 200 * 3 / 4) == (50.0, 150.0)
-dcvlm = [round(f * 200) for f in (0.10, 0.05, 0.15, 0.70)]
-assert dcvlm == [20, 10, 30, 140] and sum(dcvlm) == 200
-assert 140 / 2 == 70
+cap_density = 0.83 * 6.0e12 / (0.74 * 3.9e9)                  # DCVLM pool: tokens per caption sample
+assert round(cap_density) == 1726
+dens = [cap_density, 3000, 440, 2200]                          # caption, document, text-only, instruction
+samp = [0.10, 0.05, 0.15, 0.70]                                # DCVLM-Baseline is a SAMPLE mix
+tok = [s * d for s, d in zip(samp, dens)]
+assert round(sum(tok), 1) == 1928.6                            # tokens per drawn sample
+tshare = [t / sum(tok) for t in tok]
+assert [round(100 * x, 1) for x in tshare] == [8.9, 7.8, 3.4, 79.9]
+assert [round(200 * x) for x in tshare] == [18, 16, 7, 160]
+assert round(200 * tshare[3] / 2) == 80                        # epochs of an invented 2B-token pool
 assert [round(60 * x / 11, 1) for x in (5, 5, 1)] == [27.3, 27.3, 5.5]
 assert round(51.7 - 50.2, 1) == 1.5 and round(50.2 - 49.8, 1) == 0.4 and round(49.8 - 48.6, 1) == 1.2
 
@@ -798,6 +811,13 @@ base = {"MMLU": 70.2, "GSM8K": 71.8, "MATH": 40.3, "HumanEval": 47.6}
 molmo = {"MMLU": 64.6, "GSM8K": 58.8, "MATH": 11.5, "HumanEval": 36.6}
 drops = {k: round(molmo[k] - base[k], 1) for k in base}
 assert drops == {"MMLU": -5.6, "GSM8K": -13.0, "MATH": -28.8, "HumanEval": -11.0}
+nl_acc = {"naive": 24.78, "lora": 30.92, "msgm": 29.93, "soft": 29.78}   # Srivastava Table 3, Pythia-160M
+nl_delta = {k: round(32.61 - v, 2) for k, v in nl_acc.items()}
+assert nl_delta == {"naive": 7.83, "lora": 1.69, "msgm": 2.68, "soft": 2.83}
+assert min(nl_delta, key=nl_delta.get) == "lora"                # not Soft Targets, despite the prose
+assert 2.18 > -1.16 and -1.84 < -0.36                           # Table 2: Pythia base forgets more; LLaMA-2 base less
+cambrian = [33.3, 27.6, 23.8, 8.5, 3.2, 2.9, 0.8]               # Cambrian-7M sample shares, rounded
+assert round(sum(cambrian), 1) == 100.1
 
 # Lesson 7.6: replay sizing and Molmo Table 13
 def add_text(r, n_total, n_txt):
@@ -883,7 +903,7 @@ Submit the ledger checked against realized loader counts, sampling and scale exp
 | Forgetting measurement and levers | 7.5 | 7.5 Guided Practice (a) interval, (b) per-skill table; LAB D | Mastery deliverable 5; Incident 07.1 steps 3–6 | LAB D per-skill paired $\Delta$ under LR/LoRA arms |
 | Replay and data-hybrid sizing | 7.6 | 7.6 Guided Practice (a) sizing, (b) sweep plan; LAB D | Mastery deliverable 5 | LAB D replay curves per skill with overlap check |
 | Preference tuning with image conditioning | 7.7 | 7.7 Guided Practice (a) losses, (b) TRL trace; LAB E | Mastery deliverable 6; Incident 07.1 step 3 (shuffled margins) | LAB E matched vs shuffled margins for DPO and CoPO arms |
-| Pinned source trace | 7.1, 7.2, 7.7; §05 Production Source Trace | LABs A, E source reading | Mastery deliverable 7 | Trace of LLaVA masks, LLaVA-NeXT/InternVL/Molmo mixture code and TRL DPO collator and loss at pinned commits |
+| Pinned source trace | 7.1, 7.2, 7.7; §05 Production Source Trace | LABs A, E source reading | Mastery deliverable 7 | Trace of LLaVA masks, LLaVA-NeXT/InternVL/Molmo mixture code TRL DPO collator and loss, and the mDPO degraded-image crop at pinned commits |
 
 ## 11 Exit Criteria & Module Wrap-Up
 

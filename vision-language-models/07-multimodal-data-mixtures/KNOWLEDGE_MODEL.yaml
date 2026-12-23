@@ -115,24 +115,24 @@ mechanisms:
     evidence_ids: ["CLM-003", "CLM-004", "CLM-005", "CLM-006", "CLM-007", "CLM-009"]
     derived_from: ["MECH-01"]
   - id: "MECH-03"
-    description: "Caption, interleaved, instruction and text-only type ratios interact with model size, token budget and training stage; rankings can flip with scale, and instruction data helps or hurts depending on where it enters."
-    evidence_ids: ["CLM-008", "CLM-010", "CLM-011", "CLM-012", "CLM-013"]
+    description: "Caption, interleaved, instruction and text-only type ratios interact with model size, token budget and training stage; rankings can flip with scale, and instruction data helps or hurts depending on where it enters. A published ratio has a unit: DataComp-VLM's and Cambrian-7M's are sample shares, which become very different token shares."
+    evidence_ids: ["CLM-008", "CLM-010", "CLM-011", "CLM-012", "CLM-013", "CLM-032"]
     derived_from: ["MECH-02"]
   - id: "MECH-04"
     description: "Synthetic and recaptioned targets transfer a generator's detail and errors; detail beyond the training resolution teaches unsupported content; benefits are conditional on what the synthetic data replaces."
     evidence_ids: ["CLM-001", "CLM-009", "CLM-010", "CLM-014", "CLM-015"]
     derived_from: ["MECH-01"]
   - id: "MECH-05"
-    description: "Multimodal tuning causes uneven forgetting of text and perception skills and style overfitting; learning rate and LoRA are the first levers, and the base LLM type changes the amount."
-    evidence_ids: ["CLM-007", "CLM-016", "CLM-017", "CLM-018", "CLM-019"]
+    description: "Multimodal tuning causes uneven forgetting of text and perception skills and style overfitting; learning rate and LoRA are the first levers (LoRA has the lowest NL forgetting in Srivastava Table 3, Soft Targets the best VL score), and the base LLM changes the amount, in a family-dependent direction (instruction tuning helps Pythia, not LLaMA-2)."
+    evidence_ids: ["CLM-007", "CLM-016", "CLM-017", "CLM-018", "CLM-019", "CLM-032"]
     derived_from: ["MECH-03"]
   - id: "MECH-06"
     description: "Text-only replay and diverse data-hybrid mixing keep prompts in distribution; the replay source matters and more replay is not monotonically better."
     evidence_ids: ["CLM-018", "CLM-019", "CLM-011", "CLM-012"]
     derived_from: ["MECH-05"]
   - id: "MECH-07"
-    description: "Preference tuning (DPO, RM + KL, MPO) moves likelihood ratios of chosen over rejected responses; when pairs differ in text-detectable ways the policy can ignore the image, which conditional (image-swapped) and anchored terms counter."
-    evidence_ids: ["CLM-020", "CLM-021", "CLM-022", "CLM-011"]
+    description: "Preference tuning (DPO, RM + KL, MPO) moves likelihood ratios of chosen over rejected responses; when pairs differ in text-detectable ways the policy can ignore the image, which conditional (image-degraded: mDPO keeps a random 1-20% crop) and anchored terms counter."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022", "CLM-011", "CLM-032"]
     derived_from: ["MECH-01"]
 
 mathematical_models:
@@ -145,8 +145,8 @@ mathematical_models:
     evidence_ids: ["CLM-006", "CLM-009", "CLM-024"]
     derived_from: ["MECH-02"]
   - id: "MATH-03"
-    description: "Type-ratio budgets B_k = f_k B from published ratios (5:5:1, 1:3, 10/5/15/70) and the repetition they imply for a given pool."
-    evidence_ids: ["CLM-026", "CLM-008"]
+    description: "Type-ratio budgets B_k = f_k B from published ratios (5:5:1, 1:3), sample-to-token conversion f_k = s_k L_k / sum s_j L_j for sample mixes (DCVLM 10/5/15/70 samples ~ 9/8/3/80% tokens), and the repetition they imply for a given pool."
+    evidence_ids: ["CLM-026", "CLM-008", "CLM-032"]
     derived_from: ["MECH-03"]
   - id: "MATH-04"
     description: "Paired regression Delta = (c - b)/n with Wald SE and the exact bound when no item changes; replay sizing x = (rN - n_txt)/(1 - r) and its token share."
@@ -167,8 +167,8 @@ implementation_mechanisms:
     evidence_ids: ["CLM-003", "CLM-004", "CLM-005"]
     derived_from: ["MECH-02"]
   - id: "IMPL-03"
-    description: "TRL DPO vision collator (images repeated for chosen and rejected), sigmoid loss, beta 0.1 default; InternVL DPO trainer summing weighted loss types."
-    evidence_ids: ["CLM-020", "CLM-011"]
+    description: "TRL DPO vision collator (images repeated for chosen and rejected), sigmoid loss, beta 0.1 default; InternVL DPO trainer summing weighted loss types; mDPO crop_images RandomResizedCrop(scale=(0.01, 0.2)), drawn independently for policy and reference."
+    evidence_ids: ["CLM-020", "CLM-011", "CLM-032"]
     derived_from: ["MECH-07"]
 
 failure_modes:
@@ -213,23 +213,7 @@ research_connections:
     evidence_ids: ["CLM-015", "CLM-018", "CLM-022"]
     derived_from: ["MECH-04", "MECH-05", "MECH-07"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Cambrian-1 exact instruction-mix category ratios."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-03"]
-  - id: "TODO-02"
-    description: "Srivastava et al. Table 3 column mapping for mitigation methods."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-05"]
-  - id: "TODO-03"
-    description: "DataComp-VLM mix percentages: token or sample shares."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MATH-03"]
-  - id: "TODO-04"
-    description: "mDPO crop: whether 'less than 20%' is the area kept or removed."
-    evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-07"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Write and verify a mixture ledger in samples and supervised tokens, and detect sources that contribute no gradient.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01", "PROD-01"] }
