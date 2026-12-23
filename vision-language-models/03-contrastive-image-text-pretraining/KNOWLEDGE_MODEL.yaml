@@ -138,8 +138,8 @@ mechanisms:
     evidence_ids: ["CLM-008", "CLM-023", "CLM-024"]
     derived_from: []
   - id: "MECH-07"
-    description: "Metadata balancing caps each concept at t expected pairs and keeps a pair if any matched entry is drawn; worldwide curation and online batch selection extend this to languages and to the training loop."
-    evidence_ids: ["CLM-021", "CLM-022", "CLM-025", "CLM-027"]
+    description: "Metadata balancing caps each concept at t expected pairs and keeps a pair if any matched entry is drawn, reconstructing the outline CLIP gives for its own data (500,000 queries, up to 20,000 pairs per query); worldwide curation and online batch selection extend this to languages and to the training loop."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-025", "CLM-027", "CLM-031"]
     derived_from: ["MECH-06"]
 
 mathematical_models:
@@ -174,8 +174,8 @@ implementation_mechanisms:
     evidence_ids: ["CLM-005", "CLM-006", "CLM-007"]
     derived_from: ["MECH-02", "MECH-03"]
   - id: "IMPL-03"
-    description: "open_clip SigLipLoss (fp32 reduction, sum / B, gather/bidir/a2a/permute, deprecated aliases, chunk_size), big_vision SigLIP trainer and configs, transformers SiglipModel with zero init."
-    evidence_ids: ["CLM-017", "CLM-018", "CLM-019"]
+    description: "open_clip SigLipLoss (fp32 reduction, sum / B, gather/bidir/a2a/permute, deprecated aliases, chunk_size), big_vision SigLIP trainer and configs, transformers SiglipModel with zero init, and transformers AutoTokenizer resolution for siglip2 checkpoints (GemmaTokenizer for fixed-resolution, Siglip2Tokenizer with Lowercase for NaFlex)."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-019", "CLM-033"]
     derived_from: ["MECH-05"]
   - id: "IMPL-04"
     description: "DataComp apply_filter laion2b branch and get_threshold; MetaCLIP balancing.py and balance_sampling.py."
@@ -200,8 +200,8 @@ failure_modes:
     evidence_ids: ["CLM-022", "CLM-024", "CLM-026", "CLM-027", "CLM-030"]
     derived_from: ["MATH-05", "MECH-07"]
   - id: "FAIL-05"
-    description: "Text contract errors: serving tokenizer does not reproduce training-time case and padding of the text tower."
-    evidence_ids: ["CLM-029"]
+    description: "Text contract errors: serving tokenizer does not reproduce the training-time contract (lowercase, length 64, max_length padding). At the pinned transformers commit AutoTokenizer does not lowercase fixed-resolution siglip2 checkpoints (only NaFlex), contrary to the library docs; a bare tokenizer call does not pad. The retrieval effect is a hypothesis."
+    evidence_ids: ["CLM-029", "CLM-033", "CLM-034"]
     derived_from: ["MECH-05"]
 
 production_connections:
@@ -222,13 +222,9 @@ research_connections:
 
 todo_verify:
   - id: "TODO-01"
-    description: "CLIP venue (ICML 2021) and OpenAI's own data-curation procedure."
-    evidence_ids: ["CLM-031"]
-    derived_from: ["MECH-06"]
-  - id: "TODO-02"
-    description: "SigLIP 2 scale/bias initialization, lowercasing for all siglip2 Hub checkpoints at the pinned transformers commit, and the max_length 64 text contract."
+    description: "SigLIP 2 learnable scale/bias initialization values (the paper says only 'original implementation'); no lesson uses them as constants."
     evidence_ids: ["CLM-032"]
-    derived_from: ["MECH-05", "FAIL-05"]
+    derived_from: ["MECH-05"]
 
 candidate_capabilities:
   - { capability: "Compute and interpret CLIP losses and the learned temperature, including its clamp.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "FAIL-02"] }

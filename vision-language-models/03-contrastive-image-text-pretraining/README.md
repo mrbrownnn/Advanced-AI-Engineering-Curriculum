@@ -33,9 +33,10 @@ Scope boundaries:
 
 **Research cutoff:** 2026-12-22.
 - Papers were read in the arXiv versions downloaded on 2026-12-22, with page references from those PDFs. Frontier papers are cited at the level the registry states (FALCON and CABS at abstract/Table 1 level).
-- Source files were read statically at pinned commits of openai/CLIP, mlfoundations/open_clip, google-research/big_vision, huggingface/transformers, facebookresearch/MetaCLIP and mlfoundations/datacomp on 2026-12-22. Nothing was executed against a library.
+- Source files were read statically at pinned commits of openai/CLIP, mlfoundations/open_clip, google-research/big_vision, huggingface/transformers, facebookresearch/MetaCLIP and mlfoundations/datacomp on 2026-12-22. One library behaviour was executed rather than read: SigLIP 2 tokenizer loading at the pinned transformers commit (tokenizer files only, no model weights, in a verification pass on 2026-12-23 that also checked the CLIP venue; Lesson 3.5, CLM-033).
 - The open_clip trace replaces the one in the 2026-11-28 revision. Since open_clip PR #1318 (merged 2026-12-18), `ClipLoss` ignores `local_loss` and `gather_with_grad`, and `SigLipLoss` distributed modes are `gather`, `bidir`, `a2a` and `permute` (**O**, CLM-005, CLM-017).
-- Open verification items: CLIP's publication venue and OpenAI's own data-curation method (TODO_VERIFY, CLM-031); SigLIP 2's learnable scale/bias initialization, whether all `siglip2` Hub checkpoints get lowercasing at the pinned transformers commit, and the "max_length 64" text contract, which comes only from an issue comment (TODO_VERIFY, CLM-032).
+- Open verification item: SigLIP 2's learnable scale/bias initialization values; the paper says only "original implementation" (TODO_VERIFY, CLM-032). No lesson uses them as constants.
+- Docs-versus-code finding: transformers' SigLIP 2 docs say lowercasing is applied automatically, but at the pinned commit `AutoTokenizer` lowercases only the NaFlex checkpoints, not the fixed-resolution ones (**O**, CLM-033). Lesson 3.5 and LAB C teach this as a failure mode and a load-time check.
 
 **Module Orientation**
 
@@ -270,7 +271,7 @@ Step by step:
 **Concepts & Definitions:**
 - **Sharded similarity:** CLIP uses "a very large minibatch size of 32,768", with the similarity computation "sharded with individual GPUs computing only the subset of the pairwise similarities necessary for their local batch embeddings" (**O**, CLM-003).
 - **Local queries, gathered candidates:** at the pinned open_clip commit, `ClipLoss.get_logits` scores local image features against all-gathered text features (and local text against gathered images); `get_ground_truth` offsets labels by `num_logits * rank`; the loss is `(cross_entropy(logits_per_image) + cross_entropy(logits_per_text)) / 2` (**O**, CLM-005).
-- **Legacy flags ignored:** the docstring says "The legacy local_loss and gather_with_grad arguments are accepted but ignored"; passing `False` with `world_size > 1` raises a `FutureWarning` (**O**, CLM-005).
+- **Legacy flags ignored:** the docstring says "The legacy local_loss and gather_with_grad arguments are accepted but ignored"; passing `False` with `world_size > 1` emits a `FutureWarning` (a warning, not an exception) (**O**, CLM-005).
 - **Gradient caching (`--accum-freq`):** open_clip first computes features for $k$ micro-batches under `no_grad`, then re-runs each micro-batch with gradients and "use[s] the cached features from the other batches as negatives", stepping the optimizer once (**O**, CLM-007).
 - **Batch saturation:** SigLIP reports that "performance for both sigmoid and softmax saturate at around 32 k batch size" (**O**, CLM-013).
 - **Locked-image tuning (LiT):** keep a pretrained image tower frozen and train only the text tower; the LiT paper reports this works best among its variants, with 85.2% ImageNet zero-shot for ViT-g/14 (author-reported) (**O**, CLM-009).
@@ -416,6 +417,7 @@ Step by step:
 - **open_clip `SigLipLoss` at the pin:** logits are cast to fp32 before reduction ("an fp16/bfloat16 reduction can overflow"); loss is `-F.logsigmoid(labels * logits).sum() / image_features.shape[0]`; `dist_impl` is `gather` (default), `bidir`, `a2a` or `permute` (PyTorch 2.16+), with `reduce`→`gather` and `shift`→`bidir` as deprecated aliases; `chunk_size` gives "Pairwise activation memory: O(chunk_size * N) instead of O(B * N)" (**O**, CLM-017).
 - **big_vision:** `siglip.py`'s loss multiplies logits by `t` and adds `b`, builds labels `-ones + 2*eye`, sums per row and takes the mean; `TwoTowerModel` class defaults are `temperature_init = 1.0`, `bias_init = None`, so paper values come from configs (**O**, CLM-018).
 - **transformers `SiglipModel`:** `logits_per_text * logit_scale.exp() + logit_bias`, loss `nll.mean()` of per-row sums; `_init_weights` zeros both `logit_scale` and `logit_bias`, so a from-config model starts at $t = 1$, $b = 0$ (**O**, CLM-019).
+- **SigLIP 2 text contract:** the paper sets "the text length to 64" and uses the multilingual Gemma tokenizer after "transforming the text to lower case"; big_vision's SigLIP 2 demo applies `lower()` and `tok(length=64, ...)` (**O**, CLM-034).
 - **SigLIP 2:** batch 32k, 40B examples, the sigmoid loss plus a LocCa-style captioning decoder with equal weight, self-distillation and masked prediction in the last 20% of training, and ACID online data curation that forms the 32k batch from a 64k super-batch; sizes B 86M, L 303M, So400m 400M, g 1B (author-reported) (**O**, CLM-021).
 
 **Mechanism Explanation:**
@@ -424,8 +426,15 @@ Step by step:
 - Reductions are where SigLIP bugs hide. All three reference codes divide the sum over pairs by the number of images (**O**, CLM-017, CLM-018, CLM-019). A user report in big_vision issue #115 computes `-torch.mean(F.logsigmoid(labels*logits)) / n`, which is the sum divided by $n^3$: $n^2$ times smaller than the reference loss, with gradients scaled the same way (**D**, CLM-016).
 - big_vision's open issue #130 notes that its `siglip.py` has no chunked loss; the chunked algorithm of the paper is not what that file runs (**O**, CLM-018).
 - Framework defaults differ from the paper. A transformers model built from a config (not from a checkpoint) starts at $(t, b) = (1, 0)$, the configuration that scored 53.7 in Table 4 (**O**, CLM-019, CLM-015). open_clip's `--siglip` flag sets $\ln 10$ and $-10$ (**O**, CLM-006).
-- SigLIP 2 changes the default recipe but keeps the sigmoid loss. Its scale and bias initialization are described only as the "original implementation", so the exact values are not restated in the paper (TODO_VERIFY, CLM-032).
-- Text contract: the SigLIP 2 text tower is sensitive to text preprocessing. transformers issues report that missing lowercasing and padding changed embeddings sharply, and a `Siglip2Tokenizer` was added to enforce training-time defaults. Whether every `siglip2` Hub checkpoint gets lowercasing at the pinned commit, and whether `max_length 64` is the intended contract, are unverified (TODO_VERIFY, CLM-032). The engineering consequence is a hypothesis to measure: mismatched case or padding degrades retrieval for mixed-case queries (**H**, CLM-029).
+- SigLIP 2 changes the default recipe but keeps the sigmoid loss. Its scale and bias initialization are described only as the "original implementation", so the exact values are not restated in the paper (TODO_VERIFY, CLM-032). Read the trained `logit_scale` and `logit_bias` from the checkpoint instead of assuming $\ln 10$ and $-10$.
+- Text contract: the text tower was trained on lowercased text padded to 64 tokens (**O**, CLM-034). The serving path must reproduce both, and a framework can silently fail to.
+- Docs versus code at the pinned transformers commit (**O**, CLM-033):
+  - fixed-resolution checkpoints (for example `google/siglip2-base-patch16-224`, `google/siglip2-so400m-patch14-384`) have `model_type: "siglip"`. Only `"siglip2"` is in `MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS`, so `AutoTokenizer` keeps the Hub's `GemmaTokenizer`. That class ignores the `do_lower_case: true` in `tokenizer_config.json`, and `tokenizer.json`'s normalizer only replaces spaces with `▁`;
+  - NaFlex checkpoints (`model_type: "siglip2"`) are rerouted to `Siglip2Tokenizer`, which adds a `Lowercase` normalizer;
+  - executed: "A Photo of a CAT" and "a photo of a cat" give different ids for the two fixed-resolution checkpoints and equal ids for the two NaFlex checkpoints; passing `do_lower_case=True` changes nothing;
+  - transformers' SigLIP 2 docs say lowercasing is applied automatically for `so400m-patch14-384`. The code does not do this. The docs describe intent; only a load-time assertion shows what your pinned stack does.
+- Padding is a second, separate trap: a bare tokenizer call does not pad ("a cat" gives 3 ids). Pass `padding="max_length", max_length=64`, as the docs show; `Siglip2Processor` (NaFlex) defaults to it (**O**, CLM-034).
+- The retrieval consequence is a hypothesis to measure: mismatched case or padding degrades retrieval for mixed-case queries (**H**, CLM-029).
 
 **Quantitative Model / Derivation:**
 
@@ -446,7 +455,8 @@ Step by step:
 - Reducing in bf16: at large batches the sum over pairs can overflow even though each pair is finite; open_clip upcasts for this reason (**O**, CLM-017).
 - Passing `dist_impl='shift'` from an old script: it now runs `bidir` with a `FutureWarning`; `reduce` now runs `gather` (**O**, CLM-017).
 - Initializing a SigLIP model from config in transformers and training without setting $t'$ and $b$.
-- Serving SigLIP 2 text embeddings with a tokenizer path that does not reproduce training-time case and padding.
+- Serving a fixed-resolution SigLIP 2 checkpoint through `AutoTokenizer` and trusting the docs' "lowercased automatically": "Nike" and "nike" are different token sequences to a tower that only ever saw lowercase (**O**, CLM-033).
+- Tokenizing without `padding="max_length", max_length=64`: sequence length differs from training (**O**, CLM-034).
 
 **Worked Example:**
 - Reduction bug at $n = 64$, initialization $s \equiv 0$, $t = 10$, $b = -10$: reference loss per image $10 + 63 \times 0.0000454 = 10.0029$; buggy loss $10.0029 / 64^2 = 0.00244$. The run reports a loss near 0.002 at step 0 (**D**, CLM-016).
@@ -455,13 +465,14 @@ Step by step:
 
 **Knowledge Check:** Why does the sigmoid loss allow a ring exchange where the softmax loss needs a global normalizer per row? A colleague reports SigLIP loss 0.002 at step 0 with batch 64; what do you check first?
 
-**Guided Practice:** (a) Compute the buggy step-0 loss at $n = 256$ and the same initialization. (b) Build a transformers `SiglipModel` from its config and from a pretrained checkpoint; print `logit_scale.exp()` and `logit_bias` for both, and record the transformers commit.
+**Guided Practice:** (a) Compute the buggy step-0 loss at $n = 256$ and the same initialization. (b) Build a transformers `SiglipModel` from its config and from a pretrained checkpoint; print `logit_scale.exp()` and `logit_bias` for both, and record the transformers commit. (c) Load `AutoTokenizer` for `google/siglip2-base-patch16-224` and `google/siglip2-base-patch16-naflex`; print the tokenizer class and compare `input_ids` for "A Photo of a CAT" and "a photo of a cat", then for "a cat" with and without `padding="max_length", max_length=64`.
 
 **Feedback Contract:**
 - *Expected Evidence*:
   - (a) Reference $10 + 255 \times 0.0000454 = 10.0116$; buggy $10.0116 / 65{,}536 = 0.000153$.
   - (b) From config: $t = 1$, $b = 0$; from checkpoint: the trained values, which must be reported rather than assumed.
-- *Common Failure*: Treating a very small step-0 loss as fast convergence.
+  - (c) At transformers `0012fdd5`: `GemmaTokenizer` with different ids for the fixed-resolution checkpoint, `Siglip2Tokenizer` with equal ids for NaFlex; 3 ids unpadded and 64 padded. At another commit, record what you observe: a different result is a change in the library, not an error in the exercise.
+- *Common Failure*: Treating a very small step-0 loss as fast convergence; trusting library docs for a preprocessing contract instead of asserting it on token ids.
 - *Diagnostic Hint*: Assert the step-0 loss against Lesson 3.4's prediction before training any real step.
 - *Concept to Revisit*: Reduction; framework initialization defaults.
 
@@ -479,7 +490,7 @@ Step by step:
 - **DataComp benchmark:** fixed training recipe, the dataset is the variable. At xlarge (12.8B pool), ImageNet accuracy: no filtering 0.723; LAION-2B filter 0.755; CLIP L/14 top 30% 0.764; image-based ∩ CLIP score 0.792, keeping 12.8B, 1.3B, 3.8B and 1.4B pairs (author-reported) (**O**, CLM-023).
 - **Data filtering networks (DFN):** a filter model's own downstream accuracy does not predict how good a dataset it selects; DFN-5B trains a ViT-H to 84.4% ImageNet (author-reported) (**O**, CLM-024).
 - **Semantic deduplication (SemDeDup):** cluster embeddings and remove near-duplicates; the authors remove 50% of LAION-440M with minimal performance loss (author-reported) (**O**, CLM-024).
-- **OpenAI's curation:** the method behind CLIP's 400M pairs is not reproduced here; MetaCLIP calls it "a mystery". Details are TODO_VERIFY (CLM-031).
+- **OpenAI's curation:** CLIP §2.2 describes only an outline: 400M pairs from public internet sources whose text includes one of 500,000 queries, approximately class-balanced "by including up to 20,000 (image, text) pairs per query" (**O**, CLM-031). The query list, sources, matching and filters are not published; MetaCLIP says the specifics "have remained a mystery" and reconstructs them (Lesson 3.7).
 
 **Mechanism Explanation:**
 - A contrastive loss treats every pair as a true match. A mismatched pair is a wrong positive and also a batch of wrong negatives for everyone else.
@@ -535,14 +546,14 @@ Step by step:
 **Engineering Question:** How do you keep the long tail of concepts and languages in a curated pool, and how do you curate the batch itself during training?
 
 **Concepts & Definitions:**
-- **MetaCLIP balancing:** match captions against a metadata list of entries (concepts), count matches per entry, and keep a pair matched to entry $e$ with probability $t / \max(\text{count}_e, t)$; the paper uses $t = 20$k for its 400M and 1B sets and $t = 170$k for 2.5B (**O**, CLM-025).
+- **MetaCLIP balancing:** match captions against a metadata list of entries (concepts), count matches per entry, and keep a pair matched to entry $e$ with probability $t / \max(\text{count}_e, t)$; the paper uses $t = 20$k for its 400M and 1B sets and $t = 170$k for 2.5B (**O**, CLM-025). The 400M value equals CLIP's stated cap of "up to 20,000 (image, text) pairs per query" (**O**, CLM-031).
 - **MetaCLIP code:** `balancing.py` sets `entry_count[entry_count < t] = t; entry_prob = t / entry_count`, and a pair is kept if any of its matched entries is drawn; `balance_sampling.py` implements the same rule over an inverted index (**O**, CLM-025).
 - **Meta CLIP 2:** worldwide curation with per-language metadata; English is 44% of pairs, so the global batch is scaled 2.3x to keep English seen pairs comparable; the "curse of multilinguality" is broken at ViT-H/14 with scaled seen pairs and persists at ViT-L/14 (author-reported) (**O**, CLM-022).
 - **Online curation:** SigLIP 2's ACID selects the training batch from a larger super-batch during training (**O**, CLM-021); CABS builds batches by concept online (DM/FM variants), and FALCON learns batch construction that controls false negatives, reporting that hard-negative mining without false-negative control degrades results (author-reported) (**O**, CLM-027).
 
 **Mechanism Explanation:**
 - Web text is head-heavy: a few entries (common words) match millions of captions while most entries match a few. Uniform sampling spends most of the budget on the head.
-- The cap $t$ flattens the head: an entry with count above $t$ contributes about $t$ pairs in expectation; tail entries keep everything. This is a reconstruction of good curation, not OpenAI's own method (TODO_VERIFY, CLM-031).
+- The cap $t$ flattens the head: an entry with count above $t$ contributes about $t$ pairs in expectation; tail entries keep everything. CLIP's paper gives only this outline (500,000 queries, up to 20,000 pairs per query); MetaCLIP's $t$ and its matching code are a reconstruction, not OpenAI's pipeline (**O**, CLM-031, CLM-025).
 - A pair that matches several entries is kept if any draw succeeds, so its keep probability is $1 - \prod_e (1 - p_e)$, higher than any single $p_e$.
 - The demo `balancing.py` iterates over each record's texts and appends the record once per text that passes, so a record with several texts can appear more than once; the pipeline implementation works on unique pair offsets (**O**, CLM-025).
 - Multilingual data competes with English for the same capacity and seen-pair budget. Meta CLIP 2 scales the batch so the English share of the budget does not shrink, and still finds that model size decides whether the English regression disappears (**O**, CLM-022).
@@ -598,7 +609,7 @@ Step by step:
 
 **REFERENCE / BASELINE**
 - [Representation Learning with Contrastive Predictive Coding](https://arxiv.org/abs/1807.03748) — van den Oord, Li, Vinyals (2018). Reading pointer: §2.3, Eq. 4 and the bound $I \ge \log N - \mathcal{L}_N$ (p.3–4) (**O**, CLM-001).
-- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al. (2021); venue TODO_VERIFY (CLM-031). Reading pointers: Figure 3 pseudocode (p.5); §2.5 Training (temperature, clipping, batch, sharding); Tables 18–20 (p.48) hyperparameters (**O**, CLM-002, CLM-003).
+- [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) — Radford et al., ICML 2021, PMLR 139:8748–8763 (**O**, CLM-031). Reading pointers: §2.2 dataset outline (p.3–4); Figure 3 pseudocode (p.5); §2.5 Training (temperature, clipping, batch, sharding); Tables 18–20 (p.48) hyperparameters (**O**, CLM-002, CLM-003).
 - [Scaling Up Visual and Vision-Language Representation Learning With Noisy Text Supervision](https://arxiv.org/abs/2102.05918) — Jia et al., ICML 2021. Reading pointers: p.3 data, p.4 temperature and label smoothing, Table 8 (**O**, CLM-008).
 - [Sigmoid Loss for Language Image Pre-Training](https://arxiv.org/abs/2303.15343) — Zhai et al., ICCV 2023. Reading pointers: §3.2, Algorithm 1, §3.3, Figure 3, Table 2, Table 4 (**O**, CLM-014, CLM-015, CLM-013).
 
@@ -641,10 +652,11 @@ Step by step:
 | open_clip @ same | `src/open_clip_train/train.py`; `src/open_clip_train/params.py` | `_train_step_eager` (L182–262); `--accum-freq` | `no_grad` feature cache, replay with cached negatives; rejected for models without cached accumulation (**O**, CLM-007) |
 | google-research/big_vision @ `7f662cea36eedf97ec34719202edfe3f1953de5b` | `big_vision/trainers/proj/image_text/siglip.py`; `big_vision/models/proj/image_text/two_towers.py`; `big_vision/configs/proj/image_text/siglip_lit_coco.py` | `update_fn.loss_fn` (~L287–308); `TwoTowerModel`; config | `-ones + 2*eye`; per-row sum then mean; class defaults 1.0/None; config 10.0/−2.71 (**O**, CLM-018) |
 | transformers @ same | `src/transformers/models/siglip/modeling_siglip.py` | `SiglipModel.forward`; `_init_weights` (L415–416) | `exp(scale)` and bias; `nll.mean()`; zeros init for both (**O**, CLM-019) |
+| transformers @ same | `src/transformers/models/auto/tokenization_auto.py`; `src/transformers/models/siglip2/tokenization_siglip2.py` | `TOKENIZER_MAPPING_NAMES` (L344–345); `MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS` (~L402–445); `AutoTokenizer.from_pretrained` (~L875–910); `Siglip2Tokenizer` | `"siglip2"` (NaFlex) rerouted to `Siglip2Tokenizer` with `Lowercase`; `"siglip"` (fixed-resolution) keeps Hub `GemmaTokenizer`, no lowercasing; executed (**O**, CLM-033) |
 | facebookresearch/MetaCLIP @ `f47f7841f6a91cc5676729a3d125519393d87d1e` | `metaclip/metaclip1/balancing.py`; `metaclip/metaclip1/indexing/balance_sampling.py` | `main`, `balance_sampling` | `t / max(count, t)`; any-entry keep; demo appends per text (**O**, CLM-025) |
 | mlfoundations/datacomp @ `4a8df1992566ef8334773f7152e1855b1f716162` | `baselines/apply_filter.py` | `laion2b` branch; `get_threshold` | B/32 score $\ge 0.28$ + English; fraction → threshold at sorted index (**O**, CLM-023) |
 
-Scope statement: all traces are static readings at the listed commits on 2026-12-22. open_clip's loss file was rewritten five days before the cutoff; re-pin and re-read before relying on a mode name. Line numbers are from the pinned files and move between commits.
+Scope statement: all traces are static readings at the listed commits on 2026-12-22, except the SigLIP 2 tokenizer row, whose behaviour was also executed (tokenizer files only). open_clip's loss file was rewritten five days before the cutoff; re-pin and re-read before relying on a mode name. Line numbers are from the pinned files and move between commits.
 
 ### LAYER 2: ENGINEERING PRACTICE LAYER
 
@@ -677,8 +689,8 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Objective:** implement the sigmoid loss, assert the step-0 loss from $N$, $t$ and $b$, and audit three codebases' initialization and reduction at their pinned commits.
 - **Pre-Registered Hypothesis:** the step-0 loss equals $-\log\sigma(b) + (N-1)(-\log\sigma(-b))$ at $s \approx 0$ (**D**, CLM-016); a from-config transformers model starts at $(1, 0)$ (**O**, CLM-019); on a small LiT run, $b = 0$ initialization trains slower than $b = -\ln(N-1)$; mixed-case text queries to a SigLIP 2 checkpoint lose retrieval quality when case and padding are not reproduced (**H**, CLM-029).
 - **Independent Variables:** $b$ init $\in \{0, -\ln(N-1), -10\}$, $t'$ init $\in \{0, \ln 10\}$, reduction (reference, mean over pairs, mean/n), text preprocessing path (lowercase on/off, padding mode).
-- **Dependent Variables:** step-0 loss, loss curve, learned $t$ and $b$, Recall@1 on held-out pairs, cosine between text embeddings of "Dog" and "dog" under each path.
-- **Break & Falsify:** reduce in bf16 at a large synthetic batch; use the buggy `mean / n`; build `SiglipModel` from config and train.
+- **Dependent Variables:** step-0 loss, loss curve, learned $t$ and $b$, Recall@1 on held-out pairs, cosine between text embeddings of "Dog" and "dog" under each path, and a load-time contract check: tokenizer class and whether `input_ids("Dog") == input_ids("dog")` for a fixed-resolution and a NaFlex SigLIP 2 checkpoint (predicted at the pinned commit: unequal and equal, **O**, CLM-033).
+- **Break & Falsify:** reduce in bf16 at a large synthetic batch; use the buggy `mean / n`; build `SiglipModel` from config and train; serve a fixed-resolution SigLIP 2 checkpoint through `AutoTokenizer` relying on the docs' automatic lowercasing, then add explicit `lower()` and confirm the contract check passes. If the case-variant cosine and Recall@1 do not move between the two paths, CLM-029 is falsified for that checkpoint.
 - **Alignment:** Lessons 3.4 and 3.5.
 - **Effort Estimate:** 3h.
 
@@ -832,9 +844,9 @@ A team moves its product-search encoder from an open_clip CLIP run to an in-hous
 **Diagnostic Protocol (Task):**
 1. **Form Competing Hypotheses:** wrong loss reduction (mean over pairs or `mean / n`); from-config initialization at $(t, b) = (1, 0)$; bf16 reduction overflow; batch beyond saturation for the multilingual slice; filter removed non-English pairs; dedup or balancing step skipped in the refresh; serving tokenizer not reproducing training-time case and padding; legacy distributed flags now ignored or aliased; plain data or traffic shift.
 2. **Identify Missing Evidence:** loss code and reduction; initial `logit_scale.exp()` and `logit_bias`; dtype of the reduction; global batch, seen pairs and steps for both runs; kept count per language before and after the new filter; transformers and open_clip commits; serving tokenizer class, lowercasing and padding settings; text-embedding cosine for case variants.
-3. **Design Discriminating Measurements:** compute the predicted step-0 loss for the configured $N$, $t$, $b$ and compare with 0.002 (a ratio near $n^2$ identifies the `mean / n` bug); print initial $(t, b)$ from the model object; re-run 1k steps with the reference reduction and $(\ln 10, -10)$; compare per-language kept fractions under old and new filter; train the 32k and 64k configurations to the same seen pairs on a small scale; embed "Nike" and "nike" through the serving path and the training path and compare cosines.
+3. **Design Discriminating Measurements:** compute the predicted step-0 loss for the configured $N$, $t$, $b$ and compare with 0.002 (a ratio near $n^2$ identifies the `mean / n` bug); print initial $(t, b)$ from the model object; re-run 1k steps with the reference reduction and $(\ln 10, -10)$; compare per-language kept fractions under old and new filter; train the 32k and 64k configurations to the same seen pairs on a small scale; check whether the serving checkpoint is fixed-resolution (`model_type: "siglip"`, `GemmaTokenizer`, no lowercasing at the pinned commit) or NaFlex, compare `input_ids` for "Nike" and "nike", then embed both through the serving path and the training path and compare cosines.
 4. **Rank Explanations:** order by the first measurement that diverges from prediction; do not attribute the Chinese regression to the batch size before excluding the filter's language effect, and do not attribute the capitalization collapse to the model before checking the tokenizer path.
-5. **Intervene:** fix the reduction and initialization; set the batch from a seen-pair-matched curve; rebalance or relax the filter for non-English pairs; pin a tokenizer that enforces the checkpoint's training-time text preprocessing and assert it at load; replace legacy flags with explicit current `dist_impl` values.
+5. **Intervene:** fix the reduction and initialization; set the batch from a seen-pair-matched curve; rebalance or relax the filter for non-English pairs; lowercase in application code and pad to 64 for the text tower, and assert case-variant token equality at load rather than trusting library docs; replace legacy flags with explicit current `dist_impl` values.
 6. **Remeasure:** step-0 loss against prediction, learned $(t, b)$ trajectory, per-language retrieval with uncertainty, kept-count report per language and concept, case-variant cosine on a fixed query list, and the warning-free distributed launch.
 
 ### LAYER 3: MASTERY / ASSESSMENT LAYER

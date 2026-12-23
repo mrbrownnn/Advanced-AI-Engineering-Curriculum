@@ -1,7 +1,7 @@
 module: "03-contrastive-image-text-pretraining"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of contrastive image-text pretraining, split from vision-language-models/02-contrastive-learning. Papers were read in the arXiv versions downloaded 2026-12-22 (page refs are PDF pages); frontier papers FALCON and CABS at abstract/Table 1 level. Source files were read statically at pinned commits on 2026-12-22; the open_clip trace was re-pinned after PR #1318 (merged 2026-12-18) rewrote loss.py. The old claim that gradient accumulation cannot reproduce a large contrastive batch was narrowed to naive accumulation. Data-curation content was added. Worked numbers are checked by the README python block."
+change_reason: "First core-format revision of contrastive image-text pretraining, split from vision-language-models/02-contrastive-learning. Papers were read in the arXiv versions downloaded 2026-12-22 (page refs are PDF pages); frontier papers FALCON and CABS at abstract/Table 1 level. Source files were read statically at pinned commits on 2026-12-22; the open_clip trace was re-pinned after PR #1318 (merged 2026-12-18) rewrote loss.py. The old claim that gradient accumulation cannot reproduce a large contrastive batch was narrowed to naive accumulation. Data-curation content was added. Worked numbers are checked by the README python block. Verification pass 2026-12-23: CLIP venue and Section 2.2 curation outline resolved (CLM-031); the SigLIP 2 text contract was split into the still-unverified scale/bias init (CLM-032), the executed tokenizer finding that fixed-resolution siglip2 checkpoints are not lowercased by AutoTokenizer, contrary to the transformers docs (CLM-033), and the paper-stated length-64 lowercase contract (CLM-034)."
 out_of_scope_candidates:
   - "Zero-shot classification, prompt ensembles, retrieval metrics, compositionality, modality gap, ColPali: Vision-Language Module 04."
   - "ViT, patchify and preprocessing: Vision-Language Module 01; NaFlex and native resolution: Vision-Language Module 02."
@@ -27,7 +27,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     evidence: [{ source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "p.2 (400M pairs); Figure 3 pseudocode (p.5)", accessed_at: "2026-12-22" }]
-    limitations: ["Venue not in arXiv metadata; see CLM-031."]
+    limitations: ["Published at ICML 2021, PMLR 139 (CLM-031)."]
     applicability: "Implementing or checking a CLIP-style loss."
     curriculum_usage: { lessons: ["3.1"], labs: ["LAB-A"], assessments: ["Mastery-03"] }
   - id: CLM-003
@@ -73,7 +73,7 @@ claims:
     applicability: "Parity checks between reference implementations."
     curriculum_usage: { lessons: ["3.1", "3.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
   - id: CLM-005
-    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f (after PR #1318), ClipLoss's docstring states 'The legacy local_loss and gather_with_grad arguments are accepted but ignored' and that with equal per-rank batch sizes averaging the local losses and gradients gives the global-batch result; passing local_loss=False or gather_with_grad=False with world_size > 1 raises a FutureWarning. get_logits scores local features against all-gathered features of the other modality, get_ground_truth offsets labels by num_logits * rank, and _contrastive_loss returns (cross_entropy(logits_per_image) + cross_entropy(logits_per_text)) / 2."
+    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f (after PR #1318), ClipLoss's docstring states 'The legacy local_loss and gather_with_grad arguments are accepted but ignored' and that with equal per-rank batch sizes averaging the local losses and gradients gives the global-batch result; passing local_loss=False or gather_with_grad=False with world_size > 1 emits a FutureWarning (warnings.warn; no exception is raised). get_logits scores local features against all-gathered features of the other modality, get_ground_truth offsets labels by num_logits * rank, and _contrastive_loss returns (cross_entropy(logits_per_image) + cross_entropy(logits_per_text)) / 2."
     provenance: VERIFIED_FACT
     domain: distributed_loss
     concepts: [local_queries_gathered_candidates, rank_label_offset, clip_symmetric_loss]
@@ -449,8 +449,8 @@ claims:
       prediction: "Recall@1 for capitalized queries drops and pairwise cosine among capitalized one-word queries rises when lowercasing or padding differs from the checkpoint's training contract."
       measurement_target: "Recall@1 by query casing and cosine among a fixed list of capitalized one-word queries, for tokenizer paths with lowercasing on/off and padding modes, at a pinned transformers commit."
       falsifying_observation: "No measurable change in Recall@1 or case-variant cosine across tokenizer paths."
-    limitations: ["Motivated by transformers issue reports #43054 and #49139, which are not tier 1-2 evidence."]
-    applicability: "Deploying SigLIP 2 text embeddings."
+    limitations: ["The failure path is real at the tokenizer level: fixed-resolution google/siglip2-* checkpoints are not lowercased by AutoTokenizer at the pinned transformers commit (CLM-033), and a bare tokenizer call does not pad to 64 (CLM-034). The retrieval-quality effect is still unmeasured; the motivating transformers issue reports #43054 and #49139 are not tier 1-2 evidence."]
+    applicability: "Deploying SigLIP 2 text embeddings, especially fixed-resolution checkpoints loaded through AutoTokenizer or AutoProcessor."
     curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
   - id: CLM-030
     claim: "At a fixed pair budget and training recipe, retrieval quality is non-monotone in the CLIP-score threshold, the best threshold removes a disproportionate share of non-English or rare-concept pairs, and metadata balancing raises tail-concept retrieval relative to uniform sampling and score filtering at some cost on head concepts."
@@ -467,22 +467,92 @@ claims:
     applicability: "Designing a curation pipeline before scaling it."
     curriculum_usage: { lessons: ["3.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-03"] }
   - id: CLM-031
-    claim: "CLIP was published at ICML 2021, and OpenAI's own procedure for building its 400M-pair dataset is as described in the CLIP paper."
-    provenance: TODO_VERIFY
+    claim: "CLIP was published at ICML 2021 (PMLR 139:8748-8763). CLIP Section 2.2 describes its 400M-pair dataset (WIT) only in outline: pairs 'collected from a variety of publicly available sources on the Internet', a search for pairs whose text includes one of 500,000 queries, and approximate class balance 'by including up to 20,000 (image, text) pairs per query'. The base query list is all words occurring at least 100 times in English Wikipedia, augmented with high-PMI bi-grams, names of Wikipedia articles above a search volume, and WordNet synsets not already included (footnote 1)."
+    provenance: VERIFIED_FACT
     domain: reference_metadata
-    concepts: [clip_symmetric_loss, noisy_web_pairs]
-    confidence: low
-    currentness_status: "TODO_VERIFY"
-    limitations: ["Venue not in arXiv metadata and not checked against PMLR; MetaCLIP calls the curation 'a mystery', and its details were not verified for this revision."]
-    applicability: "Citation metadata and curation history only; no lesson depends on it."
+    concepts: [noisy_web_pairs, metadata_balancing]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision (ICML 2021 proceedings page)", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://proceedings.mlr.press/v139/radford21a.html", section: "Proceedings of the 38th International Conference on Machine Learning, PMLR 139:8748-8763", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "Section 2.2 Creating a Sufficiently Large Dataset and footnote 1 (p.3-4)", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Demystifying CLIP Data", authors: "Hu Xu, Saining Xie, Xiaoqing Ellen Tan, et al.", year: "2023", url: "https://arxiv.org/abs/2309.16671", section: "Abstract and Section 1 (CLIP 'provides very limited information'; specifics 'have remained a mystery')", accessed_at: "2026-12-22" }
+    limitations: ["Section 2.2 does not publish the query list, the sources, the text-matching procedure, thresholds or any further filters, so WIT cannot be rebuilt from the paper; MetaCLIP's per-entry cap t is a reconstruction of this outline, not OpenAI's code."]
+    applicability: "Citation metadata and curation history; motivates why Lesson 3.7 teaches MetaCLIP's reconstruction rather than OpenAI's pipeline."
     curriculum_usage: { lessons: ["3.6", "3.7"], labs: [], assessments: [] }
   - id: CLM-032
-    claim: "SigLIP 2's learnable scale and bias use the original SigLIP initialization values; at transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea all google/siglip2-* Hub checkpoints receive lowercasing; and the intended SigLIP 2 text contract is padding='max_length' with max_length 64."
+    claim: "SigLIP 2's learnable scale and bias use the original SigLIP initialization values (t' = log 10, b = -10)."
     provenance: TODO_VERIFY
-    domain: text_contract
-    concepts: [siglip_init, text_preprocessing_contract]
+    domain: siglip_init
+    concepts: [siglip_init, siglip2_recipe]
     confidence: low
     currentness_status: "TODO_VERIFY"
-    limitations: ["The paper says only 'original implementation'; only siglip2 is in MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS and nothing was executed; max_length 64 comes from an issue comment (#43054) and must be checked against model cards."]
-    applicability: "Do not teach these as constants until verified."
+    limitations: ["SigLIP 2 Section 2.2 says only 'We use the original implementation and refer to [71] for details'; SigLIP's own values (CLM-014) are not restated, and big_vision 7f662cea36eedf97ec34719202edfe3f1953de5b has no SigLIP 2 training config to read them from."]
+    applicability: "Do not teach log 10 / -10 as SigLIP 2 constants; read the trained values from a checkpoint instead."
     curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-033
+    claim: "At transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, AutoTokenizer does not lowercase text for the fixed-resolution google/siglip2-* checkpoints: their config.json has model_type 'siglip', which is not in MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS, so the Hub's tokenizer_class GemmaTokenizer is kept; GemmaTokenizer ignores the do_lower_case: true in tokenizer_config.json, and tokenizer.json's normalizer is only Replace(' ', '▁'). Only the NaFlex checkpoints (model_type 'siglip2') are rerouted to Siglip2Tokenizer, which adds a Lowercase normalizer. Executed at that commit: google/siglip2-base-patch16-224 and google/siglip2-so400m-patch14-384 load GemmaTokenizer and give different ids for 'A Photo of a CAT' and 'a photo of a cat' (a do_lower_case=True kwarg has no effect); google/siglip2-base-patch16-naflex and google/siglip2-so400m-patch16-naflex load Siglip2Tokenizer and give equal ids. transformers' own SigLIP 2 docs say lowercasing is applied automatically for so400m-patch14-384, which the execution contradicts."
+    provenance: VERIFIED_FACT
+    domain: text_contract
+    concepts: [text_preprocessing_contract, framework_init_default]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (pinned commit; Hub files can change)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers AutoTokenizer resolution for SigLIP 2"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/auto/tokenization_auto.py"
+        symbol: "TOKENIZER_MAPPING_NAMES (L344-345); MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS (~L402-445); AutoTokenizer.from_pretrained (~L875-910)"
+        entry_point: "AutoTokenizer.from_pretrained('google/siglip2-base-patch16-224')"
+        execution_path: "from_pretrained -> config.model_type 'siglip' (not in MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS) -> Hub tokenizer_class GemmaTokenizer; 'siglip2' (NaFlex) -> Siglip2Tokenizer. Executed with tokenizers 0.23.3 on tokenizer files only, no model weights."
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/auto/tokenization_auto.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Siglip2Tokenizer"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/siglip2/tokenization_siglip2.py"
+        symbol: "Siglip2Tokenizer (adds normalizers.Lowercase)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/siglip2/tokenization_siglip2.py"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "google/siglip2-base-patch16-224 model card, config.json, tokenizer_config.json, tokenizer.json", url: "https://huggingface.co/google/siglip2-base-patch16-224", version: "Hub main rev 75de2d55 (NaFlex comparison: google/siglip2-base-patch16-naflex rev b53b807d)", accessed_at: "2026-12-23" }
+    limitations: ["Model_type and tokenizer_class were checked for all 17 non-JAX google/siglip2 repos (15 'siglip', 2 NaFlex 'siglip2'); token ids were executed for four. AutoProcessor was not executed; its tokenizer resolves through AutoTokenizer and siglip/processing_siglip.py has no lowercasing. Loading Siglip2Tokenizer explicitly for a fixed-resolution checkpoint, as the transformers docs show, was not executed. Hub files and the auto mapping can change after the pin."]
+    applicability: "Serving or fine-tuning fixed-resolution SigLIP 2 checkpoints through transformers: lowercase in application code and assert it at load."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
+  - id: CLM-034
+    claim: "SigLIP 2 sets the text length to 64 and uses the multilingual Gemma tokenizer, transforming text to lower case before tokenization (paper Section 2.1); big_vision's SigLIP 2 demo lowercases with lower() and tokenizes with length=64. A bare transformers tokenizer call does not pad: padding='max_length', max_length=64 must be passed, as the transformers SigLIP 2 docs show; Siglip2Processor (NaFlex) defaults to it."
+    provenance: VERIFIED_FACT
+    domain: text_contract
+    concepts: [text_preprocessing_contract, siglip2_recipe]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features", authors: "Michael Tschannen, Alexey Gritsenko, Xiao Wang, et al.", year: "2025", url: "https://arxiv.org/abs/2502.14786", section: "Section 2.1 (p.3): 'We set the text length to 64 and use the multilingual Gemma tokenizer ... transforming the text to lower case'", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "big_vision SigLIP 2 demo"
+        repository: "https://github.com/google-research/big_vision"
+        commit: "7f662cea36eedf97ec34719202edfe3f1953de5b"
+        verification_date: "2026-12-22"
+        file: "big_vision/configs/proj/image_text/SigLIP2_demo.ipynb"
+        symbol: "text preprocessing cell: lower(); tok(length=64, bos='no', eos='sticky')"
+        url: "https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/configs/proj/image_text/SigLIP2_demo.ipynb"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Siglip2Processor and SigLIP 2 docs"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/siglip2/processing_siglip2.py; docs/source/en/model_doc/siglip2.md"
+        symbol: "Siglip2Processor text defaults (padding='max_length', max_length=64); docs usage examples"
+        url: "https://github.com/huggingface/transformers/tree/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/siglip2"
+        accessed_at: "2026-12-23"
+    limitations: ["Executed only at the tokenizer level ('a cat' gives 3 ids without padding); the retrieval effect of a wrong length or padding is CLM-029's hypothesis."]
+    applicability: "Writing the text-preprocessing contract for a SigLIP 2 text tower."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
