@@ -1,0 +1,226 @@
+module: "08-visual-grounding"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "coordinate_contract"
+  - "coordinate_order"
+  - "normalization_range"
+  - "coordinate_frame"
+  - "quantization_bins"
+  - "location_tokens"
+  - "numeric_text_coordinates"
+  - "endpoint_rounding"
+  - "truncation_quantization"
+  - "bin_center_decoding"
+  - "inverse_transform"
+  - "letterbox_padding"
+  - "square_resize"
+  - "smart_resize_frame"
+  - "point_grounding"
+  - "referring_expression_comprehension"
+  - "rec_hit_rule"
+  - "refcoco_splits"
+  - "label_noise"
+  - "rejection_no_target"
+  - "iou"
+  - "giou"
+  - "thin_box_fragility"
+  - "coco_ap"
+  - "greedy_matching"
+  - "detection_confidence"
+  - "precision_recall_f1"
+  - "output_parser_contract"
+  - "per_coordinate_decoding"
+  - "grounding_tokens"
+
+prerequisite_concepts:
+  - "image_preprocessing_contract"
+  - "patch_tokens"
+  - "tokenization"
+  - "autoregressive_decoding"
+  - "precision_recall"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "coordinate_contract"
+  - "coordinate_frame"
+  - "location_tokens"
+  - "endpoint_rounding"
+  - "truncation_quantization"
+  - "bin_center_decoding"
+  - "inverse_transform"
+  - "smart_resize_frame"
+  - "point_grounding"
+  - "referring_expression_comprehension"
+  - "rec_hit_rule"
+  - "refcoco_splits"
+  - "label_noise"
+  - "rejection_no_target"
+  - "giou"
+  - "thin_box_fragility"
+  - "coco_ap"
+  - "detection_confidence"
+  - "output_parser_contract"
+  - "per_coordinate_decoding"
+  - "grounding_tokens"
+
+concept_dependencies:
+  - { concept: "coordinate_contract", depends_on: ["coordinate_order", "normalization_range", "coordinate_frame", "quantization_bins"] }
+  - { concept: "location_tokens", depends_on: ["tokenization", "quantization_bins"] }
+  - { concept: "numeric_text_coordinates", depends_on: ["tokenization", "normalization_range"] }
+  - { concept: "endpoint_rounding", depends_on: ["quantization_bins"] }
+  - { concept: "truncation_quantization", depends_on: ["quantization_bins"] }
+  - { concept: "bin_center_decoding", depends_on: ["quantization_bins"] }
+  - { concept: "coordinate_frame", depends_on: ["image_preprocessing_contract"] }
+  - { concept: "inverse_transform", depends_on: ["coordinate_frame", "letterbox_padding", "square_resize", "smart_resize_frame"] }
+  - { concept: "smart_resize_frame", depends_on: ["image_preprocessing_contract", "patch_tokens"] }
+  - { concept: "point_grounding", depends_on: ["coordinate_contract"] }
+  - { concept: "referring_expression_comprehension", depends_on: ["coordinate_contract", "iou"] }
+  - { concept: "rec_hit_rule", depends_on: ["iou"] }
+  - { concept: "label_noise", depends_on: ["refcoco_splits"] }
+  - { concept: "rejection_no_target", depends_on: ["referring_expression_comprehension"] }
+  - { concept: "giou", depends_on: ["iou"] }
+  - { concept: "thin_box_fragility", depends_on: ["iou", "rec_hit_rule"] }
+  - { concept: "coco_ap", depends_on: ["iou", "greedy_matching", "detection_confidence", "precision_recall"] }
+  - { concept: "precision_recall_f1", depends_on: ["precision_recall", "greedy_matching"] }
+  - { concept: "output_parser_contract", depends_on: ["coordinate_contract"] }
+  - { concept: "per_coordinate_decoding", depends_on: ["autoregressive_decoding", "location_tokens", "numeric_text_coordinates"] }
+  - { concept: "grounding_tokens", depends_on: ["patch_tokens", "per_coordinate_decoding"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A grounding VLM emits a box or point as tokens under a coordinate contract: order (x-first or y-first), range (0-1, 0-100, 0-1000, 0-1023, pixels), frame (original, resized, padded) and token form (special location tokens or numerals)."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-007", "CLM-008", "CLM-009", "CLM-011", "CLM-012"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Each format pairs an encoder rule with a decoder rule (endpoint rounding, truncation, bin centre); the pair, not the bin count alone, sets error and bias."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-006", "CLM-012"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Model coordinates live in the frame the processor produced; mapping back to the page requires undoing padding and per-axis scale, which differ between letterboxing, square squashing and smart_resize."
+    evidence_ids: ["CLM-005", "CLM-008", "CLM-010"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Referring expression comprehension scores one predicted box per expression as a hit if its IoU with the labelled box passes a threshold; datasets differ in distractors, and labels themselves contain errors."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-018", "CLM-019"]
+    derived_from: []
+  - id: "MECH-05"
+    description: "Detection-style evaluation sorts detections by score, matches greedily per IoU threshold and integrates interpolated precision over recall; without scores, AP is replaced by precision/recall/F1."
+    evidence_ids: ["CLM-012", "CLM-022", "CLM-024", "CLM-027"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Coordinate text is decoded token by token, each coordinate fixed at its own step from visual position information; long numeral sequences, many objects and missing confidence make text boxes fragile, motivating grounding tokens and regression heads."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-01"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Encode/decode error by rule: endpoint rounding 1/(2(B-1)), truncation [0, 1/(B-1)) with mean bias -1/(2(B-1)), bin centre 1/(2B); 3.003 / 1.466 / 1.465 px on a 3000 px axis."
+    evidence_ids: ["CLM-013", "CLM-001"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-02"
+    description: "Inverse transforms: letterbox (x - p_x)/s, square squash u*W, smart_resize per-axis W/W' and H/H', and normalized 0-1000 x/1000*W."
+    evidence_ids: ["CLM-014", "CLM-015"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-03"
+    description: "IoU, GIoU, the shift formula (h - delta)/(h + delta) with the h/3 break point, and threshold counts across 0.50:0.05:0.95."
+    evidence_ids: ["CLM-020", "CLM-021"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-04"
+    description: "COCO AP as the mean over 10 IoU thresholds of 101-point interpolated precision; F1 = 2PR/(P+R); dependence of AP on ordering and of reported accuracy on invalid-output rate."
+    evidence_ids: ["CLM-022", "CLM-023"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "PaliGemma: transformers EXTRA_TOKENS <loc0000>-<loc1023>; big_vision encodes round(v*1023) y-first and decodes /1023 with a validity check."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-02"
+    description: "Qwen: smart_resize frame (factor 28, sqrt rescale over max_pixels, ties-to-even round) and the Qwen3-VL cookbook's /1000*width conversion with bbox_2d keys."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MECH-03"]
+  - id: "IMPL-03"
+    description: "Rex-Omni: int(x*999) encoder and /999 parser for coordinate tokens 0-999."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-04"
+    description: "lmms-eval RefCOCO: >= threshold, 0-1 GT from xywh, bracketed-float parser with a [0,0,0,0] fallback, no degenerate-box check."
+    evidence_ids: ["CLM-017"]
+    derived_from: ["MECH-04"]
+  - id: "IMPL-05"
+    description: "pycocotools: thresholds, recall points, maxDets, area ranges, mergesort score ordering, greedy matching and crowd IoU in bbIou."
+    evidence_ids: ["CLM-022"]
+    derived_from: ["MECH-05"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Coordinates read in the wrong frame (original vs resized vs padded) or with one scale for both axes: boxes shrink toward the top-left or drift, with no exception."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-028"]
+    derived_from: ["MATH-02", "IMPL-02"]
+  - id: "FAIL-02"
+    description: "A family or checkpoint upgrade changes order, range or frame (Qwen2-VL 0-1000, Qwen2.5-VL pixels, Qwen3-VL 0-1000; Molmo 0-100 to Molmo2 0-1000) while parsers and training labels stay the same."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "FAIL-03"
+    description: "A runtime port reimplements preprocessing with different rounding or patch handling and produces stepwise coordinate distortion."
+    evidence_ids: ["CLM-028", "CLM-010"]
+    derived_from: ["IMPL-02"]
+  - id: "FAIL-04"
+    description: "Harness/parser mismatch: unparsed or rescaled outputs become [0,0,0,0] or 0-1000 values against 0-1 labels and are scored as model misses."
+    evidence_ids: ["CLM-017", "CLM-023", "CLM-031"]
+    derived_from: ["IMPL-04"]
+  - id: "FAIL-05"
+    description: "Thin boxes fail IoU thresholds at small pixel errors; strict > vs >= and threshold choice move scores."
+    evidence_ids: ["CLM-021", "CLM-029"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-06"
+    description: "Saturated, noisy or shortcut-solvable REC benchmarks and absent-target cases: models still emit a box, and scores overstate grounding."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-027"]
+    derived_from: ["MECH-04"]
+  - id: "FAIL-07"
+    description: "AP computed on score-free boxes reflects emission order; low recall and cascading errors in multi-object text detection."
+    evidence_ids: ["CLM-023", "CLM-024", "CLM-030"]
+    derived_from: ["MATH-04", "MECH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "A written, pinned coordinate contract per checkpoint with a round-trip test on non-square inputs and per-request logging of frame parameters."
+    evidence_ids: ["CLM-008", "CLM-010", "CLM-015", "CLM-028"]
+    derived_from: ["FAIL-01", "FAIL-02", "FAIL-03"]
+  - id: "PROD-02"
+    description: "Grounding release reports: invalid-output rate, accuracy by box-size slice, F1 across IoU thresholds or AP with a declared score source, and a rejection slice."
+    evidence_ids: ["CLM-012", "CLM-019", "CLM-023", "CLM-027", "CLM-031"]
+    derived_from: ["FAIL-04", "FAIL-05", "FAIL-06", "FAIL-07"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Alternatives to coordinate text: grounding tokens that select visual tokens (MolmoPoint), regression heads (Jag), IoU-aware distillation (IoU-PD)."
+    evidence_ids: ["CLM-026"]
+    derived_from: ["MECH-06"]
+  - id: "RESEARCH-02"
+    description: "Grounding confidence and evaluation: per-coordinate retrieval analysis, attention-based confidence, harder REC benchmarks with rejection."
+    evidence_ids: ["CLM-025", "CLM-027", "CLM-019"]
+    derived_from: ["MECH-05", "MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Released Kosmos-2 location-bin count P."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-01"]
+  - id: "TODO-02"
+    description: "COCO venue (ECCV 2014) and the original ReferItGame bibliographic record."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-04"]
+  - id: "TODO-03"
+    description: "Root cause and fix commit of llama.cpp issue #13694."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["FAIL-03"]
+
+candidate_capabilities:
+  - { capability: "State any model's coordinate contract and bound its quantization error from its encoder and decoder code.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "IMPL-01", "IMPL-03", "FAIL-02"] }
+  - { capability: "Implement and test exact inverse transforms for letterbox, square and smart_resize frames.", mapped_mechanisms: ["MECH-03", "MATH-02", "IMPL-02", "FAIL-01", "FAIL-03", "PROD-01"] }
+  - { capability: "Audit a REC harness: hit rule, parser, label noise and rejection.", mapped_mechanisms: ["MECH-04", "IMPL-04", "FAIL-04", "FAIL-06"] }
+  - { capability: "Predict IoU fragility from box shape and report accuracy by slice.", mapped_mechanisms: ["MATH-03", "FAIL-05"] }
+  - { capability: "Choose and compute AP or P/R/F1 for VLM detections with a declared score source.", mapped_mechanisms: ["MECH-05", "MATH-04", "IMPL-05", "FAIL-07", "PROD-02", "RESEARCH-02"] }
+  - { capability: "Explain why coordinate text is fragile and evaluate alternatives.", mapped_mechanisms: ["MECH-06", "RESEARCH-01"] }
