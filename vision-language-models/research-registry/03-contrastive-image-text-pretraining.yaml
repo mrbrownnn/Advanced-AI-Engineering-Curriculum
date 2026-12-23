@@ -1,0 +1,488 @@
+module: "03-contrastive-image-text-pretraining"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of contrastive image-text pretraining, split from vision-language-models/02-contrastive-learning. Papers were read in the arXiv versions downloaded 2026-12-22 (page refs are PDF pages); frontier papers FALCON and CABS at abstract/Table 1 level. Source files were read statically at pinned commits on 2026-12-22; the open_clip trace was re-pinned after PR #1318 (merged 2026-12-18) rewrote loss.py. The old claim that gradient accumulation cannot reproduce a large contrastive batch was narrowed to naive accumulation. Data-curation content was added. Worked numbers are checked by the README python block."
+out_of_scope_candidates:
+  - "Zero-shot classification, prompt ensembles, retrieval metrics, compositionality, modality gap, ColPali: Vision-Language Module 04."
+  - "ViT, patchify and preprocessing: Vision-Language Module 01; NaFlex and native resolution: Vision-Language Module 02."
+  - "Perception Encoder intermediate-layer features and contrastive encoders as VLM vision towers: Vision-Language Modules 04/05."
+  - "No Hard Negatives Required (arXiv 2603.25722): read at abstract level only; compositionality content belongs to Module 04."
+claims:
+  - id: CLM-001
+    claim: "van den Oord et al. define InfoNCE as a categorical cross-entropy that identifies the positive sample among N candidates and show I(x, c) >= log(N) - L_N, a bound that 'becomes tighter as N becomes larger'."
+    provenance: VERIFIED_FACT
+    domain: contrastive_objective
+    concepts: [infonce, infonce_bound]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Representation Learning with Contrastive Predictive Coding", authors: "Aaron van den Oord, Yazhe Li, Oriol Vinyals", year: "2018", url: "https://arxiv.org/abs/1807.03748", section: "Section 2.3, Eq. 4 (p.3-4)", accessed_at: "2026-12-22" }]
+    limitations: ["The bound limits what the loss can certify about mutual information; it is not a bound on downstream quality."]
+    applicability: "Interpreting contrastive loss values across batch sizes."
+    curriculum_usage: { lessons: ["3.1"], labs: ["LAB-A"], assessments: ["Mastery-03"] }
+  - id: CLM-002
+    claim: "CLIP trains on 400 million (image, text) pairs with a symmetric loss: Figure 3 pseudocode computes scaled cosine logits of L2-normalized embeddings and averages the image-direction and text-direction cross-entropies, (loss_i + loss_t)/2."
+    provenance: VERIFIED_FACT
+    domain: contrastive_objective
+    concepts: [clip_symmetric_loss, l2_normalization]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "p.2 (400M pairs); Figure 3 pseudocode (p.5)", accessed_at: "2026-12-22" }]
+    limitations: ["Venue not in arXiv metadata; see CLM-031."]
+    applicability: "Implementing or checking a CLIP-style loss."
+    curriculum_usage: { lessons: ["3.1"], labs: ["LAB-A"], assessments: ["Mastery-03"] }
+  - id: CLM-003
+    claim: "CLIP's temperature is 'initialized to the equivalent of 0.07' and 'clipped to prevent scaling the logits by more than 100 which we found necessary to prevent training instability'; training uses 'a very large minibatch size of 32,768', and the similarity calculation is 'sharded with individual GPUs computing only the subset of the pairwise similarities necessary for their local batch embeddings'."
+    provenance: VERIFIED_FACT
+    domain: temperature
+    concepts: [learned_temperature, temperature_clamp, sharded_similarity, global_batch]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "Section 2.5 Training (p.5); Tables 18-20 (p.48)", accessed_at: "2026-12-22" }]
+    limitations: ["Hyperparameters are for the paper's models and data."]
+    applicability: "Temperature initialization, clamping and distributed batch design."
+    curriculum_usage: { lessons: ["3.2", "3.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-03"] }
+  - id: CLM-004
+    claim: "At openai/CLIP d05afc436d78f1c48dc0dbf8e5980a9d471f35f6, CLIP.__init__ sets logit_scale = nn.Parameter(torch.ones([]) * np.log(1 / 0.07)) and CLIP.forward L2-normalizes image and text features and multiplies their product by logit_scale.exp(); the repository has no training loop and so no clamp. At transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, CLIPConfig sets logit_scale_init_value = 2.6592 and image_text_contrastive_loss returns (caption_loss + image_loss) / 2.0."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [learned_temperature, l2_normalization, clip_symmetric_loss]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP model"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "clip/model.py"
+        symbol: "CLIP.__init__ (L295); CLIP.forward (L363)"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/model.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "transformers CLIP model and config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/clip/modeling_clip.py; src/transformers/models/clip/configuration_clip.py"
+        symbol: "image_text_contrastive_loss (L51); CLIPConfig.logit_scale_init_value"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/clip/modeling_clip.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Parity checks between reference implementations."
+    curriculum_usage: { lessons: ["3.1", "3.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-005
+    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f (after PR #1318), ClipLoss's docstring states 'The legacy local_loss and gather_with_grad arguments are accepted but ignored' and that with equal per-rank batch sizes averaging the local losses and gradients gives the global-batch result; passing local_loss=False or gather_with_grad=False with world_size > 1 raises a FutureWarning. get_logits scores local features against all-gathered features of the other modality, get_ground_truth offsets labels by num_logits * rank, and _contrastive_loss returns (cross_entropy(logits_per_image) + cross_entropy(logits_per_text)) / 2."
+    provenance: VERIFIED_FACT
+    domain: distributed_loss
+    concepts: [local_queries_gathered_candidates, rank_label_offset, clip_symmetric_loss]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (rewritten 2026-12-18)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip ClipLoss"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip/loss.py"
+        symbol: "ClipLoss (L60); get_ground_truth (L96); get_logits (L109); _contrastive_loss (L125)"
+        entry_point: "ClipLoss(rank, world_size)(image_features, text_features, logit_scale)"
+        execution_path: "forward -> get_logits (gather_features with grad) -> get_ground_truth (rank offset) -> _contrastive_loss"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip/loss.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the file was rewritten days before the cutoff and may change again."]
+    applicability: "Implementing or debugging distributed CLIP loss."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace", "Incident-03.1"] }
+  - id: CLM-006
+    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f, model defaults are init_logit_scale = np.log(1 / 0.07) and init_logit_bias = None (src/open_clip/model.py L421-422); --siglip sets init_logit_scale = np.log(10) and init_logit_bias = -10 (src/open_clip_train/main.py L243-245); clamp_logit_scale(max_val=math.log(100)) clamps logit_scale to [0, max_val] and is called after optimizer.step() (train.py L178-179, comment 'we clamp to 4.6052 = ln(100)')."
+    provenance: VERIFIED_FACT
+    domain: temperature
+    concepts: [temperature_clamp, learned_temperature, siglip_init]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip logit scale init and clamp"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip/task/image_text_task.py; src/open_clip_train/train.py; src/open_clip_train/main.py; src/open_clip/model.py"
+        symbol: "clamp_logit_scale (L99); clamp call (train.py L178-179); --siglip init (main.py L243-245); defaults (model.py L421-422)"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip/task/image_text_task.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Temperature and SigLIP scale/bias initialization in open_clip."
+    curriculum_usage: { lessons: ["3.2", "3.5"], labs: ["LAB-A", "LAB-C"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-007
+    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f, --accum-freq > 1 makes _train_step_eager cache model features for each micro-batch under torch.no_grad, then re-run each micro-batch with gradients and 'use the cached features from the other batches as negatives', calling backward per micro-batch and stepping the optimizer once; params.py rejects --accum-freq > 1 for model families without cached-gradient accumulation support."
+    provenance: VERIFIED_FACT
+    domain: distributed_loss
+    concepts: [gradient_caching, gradient_accumulation]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip cached-feature gradient accumulation"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip_train/train.py; src/open_clip_train/params.py"
+        symbol: "_train_step_eager (L182-262); --accum-freq; supports_cached_grad_accum check"
+        execution_path: "no_grad forward per micro-batch -> cache features -> for each j: grad forward, concat cached features with live j, window loss, backward -> optimizer.step"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip_train/train.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The source does not claim exact equivalence to a single large batch; see CLM-012 and CLM-028."]
+    applicability: "Building a large contrastive batch with limited memory."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-008
+    claim: "ALIGN trains on 1.8B noisy image alt-text pairs with only frequency-based filtering, uses a learnable temperature initialized to 1.0 shared by both directions and label smoothing 0.1, and reports in Table 8 that fewer in-batch negatives hurt (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [noisy_web_pairs, learned_temperature, label_smoothing]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Scaling Up Visual and Vision-Language Representation Learning With Noisy Text Supervision", authors: "Chao Jia, Yinfei Yang, Ye Xia, et al.", year: "2021", url: "https://arxiv.org/abs/2102.05918", section: "p.3 (data), p.4 (temperature, label smoothing), Table 8 (p.7); ICML 2021", accessed_at: "2026-12-22" }]
+    limitations: ["Results are for ALIGN's data and EfficientNet/BERT towers."]
+    applicability: "Choosing temperature and noise tolerance."
+    curriculum_usage: { lessons: ["3.2", "3.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-03"] }
+  - id: CLM-009
+    claim: "LiT finds that a locked pretrained image tower with a trained text tower works best among its variants, reporting 85.2% ImageNet zero-shot for ViT-g/14 (author-reported, CVPR 2022)."
+    provenance: VERIFIED_FACT
+    domain: training_route
+    concepts: [locked_image_tuning]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "LiT: Zero-Shot Transfer with Locked-image text Tuning", authors: "Xiaohua Zhai, Xiao Wang, Basil Mustafa, et al.", year: "2021", url: "https://arxiv.org/abs/2111.07991", section: "Abstract; Table 1 (p.4)", accessed_at: "2026-12-22" }]
+    limitations: ["Quality depends on the pretrained image tower's data."]
+    applicability: "Low-cost contrastive training when full pretraining is unaffordable."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-D"], assessments: ["Mastery-03"] }
+  - id: CLM-010
+    claim: "SogCLR shows the in-batch contrastive loss is a biased estimate of the global contrastive objective and proposes a per-sample normalizer estimator with which small batches do not harm performance (ICML 2022); NeuCLIP argues such per-sample estimators have error that scales with dataset size over batch size and trains a network to predict log-normalizers (ICLR 2026)."
+    provenance: VERIFIED_FACT
+    domain: contrastive_objective
+    concepts: [in_batch_estimator_bias]
+    confidence: medium
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Provable Stochastic Optimization for Global Contrastive Learning: Small Batch Does Not Harm Performance", authors: "Zhuoning Yuan, Yuexin Wu, Zi-Hao Qiu, et al.", year: "2022", url: "https://arxiv.org/abs/2202.12387", section: "Abstract, Section 1 (p.1-2)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "NeuCLIP: Efficient Large-Scale CLIP Training with Neural Normalizer Optimization", authors: "Xiyuan Wei, et al.", year: "2025", url: "https://arxiv.org/abs/2511.08417", section: "Section 1 (p.1-2)", accessed_at: "2026-12-22" }
+    limitations: ["Read at introduction level; reported gains are author-reported."]
+    applicability: "Explaining why batch size matters and how estimators can replace it."
+    curriculum_usage: { lessons: ["3.1"], labs: [], assessments: ["Mastery-03"] }
+  - id: CLM-011
+    claim: "On the 3 x 3 cosine matrix [[.8,.2,.1],[.3,.7,.2],[.1,.4,.6]], the CLIP loss is 0.0414 at lambda=10 (i2t 0.0537, t2i 0.0291), 0.0134 at lambda=1/0.07, 0.8073 at lambda=1 and ln 3 = 1.0986 at a uniform start; the row-loss derivative in lambda, -(s_ii - E_p[s]), is negative whenever the positive is the row maximum (rows give -0.0021, -0.0104, -0.0266 at lambda=10), so a correctly ranked batch always pushes the learned scale upward and only a clamp stops it; the clamp logit_scale in [0, ln 100] means lambda in [1, 100] and tau in [0.01, 1]; ln(1/0.07) = 2.65926 versus transformers' stored 2.6592."
+    provenance: DERIVED
+    domain: temperature
+    concepts: [clip_symmetric_loss, learned_temperature, temperature_clamp]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["L2-normalized embeddings and the symmetric loss of CLM-002.", "The synthetic cosine matrix is chosen for teaching, not measured."]
+    derivation: "l_i = -lambda s_ii + log sum_j exp(lambda s_ij); d l_i / d lambda = -s_ii + sum_j p_ij s_ij. If s_ii > s_ij for j != i, the softmax mean is below s_ii for finite lambda, so the derivative is negative. Numerical values from the README python block; exp(0)=1 and exp(ln 100)=100 give the clamp range."
+    limitations: ["Label smoothing or hard batches change the sign argument."]
+    applicability: "Predicting temperature behaviour and checking loss implementations."
+    curriculum_usage: { lessons: ["3.1", "3.2"], labs: ["LAB-A"], assessments: ["Mastery-03"] }
+  - id: CLM-012
+    claim: "For N=32,768 on P=256 devices, fp32 logits and d=512 bf16 embeddings: full logit matrix 4,294,967,296 B, local slice 16,777,216 B per direction, gathered embeddings 33,554,432 B per modality; rank r's labels are n r + i (384..511 for r=3, n=128); without the gather each rank sees 127 negatives (bound ln 128 = 4.85 vs ln 32,768 = 10.40 nats); naive accumulation of 4 x 8,192 gives 8,191 negatives per positive, whereas the feature cache gives 32,767 and, by the chain rule, sums to the window gradient if cached and replayed features are identical, at a cost of 2k forwards and k backwards."
+    provenance: DERIVED
+    domain: distributed_loss
+    concepts: [global_batch, local_queries_gathered_candidates, rank_label_offset, gradient_accumulation, gradient_caching, infonce_bound]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Local queries against all gathered candidates as in CLM-005.", "Feature cache as in CLM-007.", "Deterministic forward: same augmentation, dropout off or seeded, no batch-statistics layers."]
+    derivation: "M_full = N^2 * 4; n = N/P = 128; M_local = n*N*4; C = N*d*2. Labels are global column indices. Naive accumulation scores within a micro-batch of n, so n-1 negatives; cache scores against all k*n. Gradient of L(f_1..f_k) w.r.t. parameters = sum_j (dL/df_j)^T df_j/dphi; replay j computes term j because other f are constants. Cost: k cached forwards + k replay forwards + k backwards."
+    limitations: ["Ignores optimizer state, activation memory of the towers, and communication overlap."]
+    applicability: "Sizing distributed contrastive batches and choosing an accumulation scheme."
+    curriculum_usage: { lessons: ["3.1", "3.3"], labs: ["LAB-B"], assessments: ["Mastery-03", "Incident-03.1"] }
+  - id: CLM-013
+    claim: "SigLIP reports that 'performance for both sigmoid and softmax saturate at around 32 k batch size' and that for mSigLIP 'scaling beyond that hurts performance'; its multilingual Table 2 at batch 16k/32k/64k/128k/240k gives ImageNet zero-shot 71.6/73.2/73.2/73.2/73.1 and Chinese retrieval 30.7/32.5/32.0/30.6/23.7; Cherti et al. find that 32K versus 86-88K batches differ by 0.2-0.5% in their open-data setup (all author-reported)."
+    provenance: VERIFIED_FACT
+    domain: batch_size
+    concepts: [batch_saturation, global_batch]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Sigmoid Loss for Language Image Pre-Training", authors: "Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, Lucas Beyer", year: "2023", url: "https://arxiv.org/abs/2303.15343", section: "Figure 3 caption (p.4), Table 2 (p.5); ICCV 2023", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Reproducible scaling laws for contrastive language-image learning", authors: "Mehdi Cherti, Romain Beaumont, Ross Wightman, et al.", year: "2022", url: "https://arxiv.org/abs/2212.07143", section: "Section 3 and Appendix B.2.3 (p.5, p.26); CVPR 2023", accessed_at: "2026-12-22" }
+    limitations: ["Saturation point depends on data, schedule and model size."]
+    applicability: "Choosing a global batch size."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Mastery-03", "Incident-03.1"] }
+  - id: CLM-014
+    claim: "SigLIP's loss treats every image-text pair as a binary classification with logits t*x_i.y_j + b, labels +1 on the diagonal and -1 elsewhere, summed over all pairs and normalized by 1/|B|; t = exp(t') with t' and b initialized to log 10 and -10 (Algorithm 1); at a 16k batch there are '268 M negative examples for only 16 k positive ones'; the chunked multi-device implementation reduces per-device pairwise memory 'from |B|^2 to b^2' and enables 'batch sizes over 1 million'."
+    provenance: VERIFIED_FACT
+    domain: sigmoid_objective
+    concepts: [siglip_loss, siglip_init, pair_imbalance, chunked_sigmoid_loss]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Sigmoid Loss for Language Image Pre-Training", authors: "Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, Lucas Beyer", year: "2023", url: "https://arxiv.org/abs/2303.15343", section: "Section 3.2, Algorithm 1 (p.3); Section 3.3 (p.3-4); Section 4 (p.8); ICCV 2023", accessed_at: "2026-12-22" }]
+    limitations: ["Initialization values are the paper's recipe for its batch sizes."]
+    applicability: "Implementing and initializing the sigmoid loss."
+    curriculum_usage: { lessons: ["3.4", "3.5"], labs: ["LAB-C"], assessments: ["Mastery-03"] }
+  - id: CLM-015
+    claim: "SigLIP Table 4 (batch 8k, Base, 900M examples) reports ImageNet zero-shot 63.0 for (b=-10, t'=log 10), 62.0 without bias, 61.0 for (b=-10, t'=log 1), 61.7 for (b=0, t'=log 10) and 53.7 for (b=0, t'=log 1) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: sigmoid_objective
+    concepts: [siglip_init, bias_prior]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Sigmoid Loss for Language Image Pre-Training", authors: "Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, Lucas Beyer", year: "2023", url: "https://arxiv.org/abs/2303.15343", section: "Table 4 (p.9)", accessed_at: "2026-12-22" }]
+    limitations: ["Single setting; gaps may differ at other batches and schedules."]
+    applicability: "Justifying scale and bias initialization."
+    curriculum_usage: { lessons: ["3.4", "3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
+  - id: CLM-016
+    claim: "On the 3 x 3 example the SigLIP loss is 10.0001 at s=0, t=10, b=-10; 3 ln 2 = 2.0794 at b=0; 0.3541 at t=10, b=-5 (positives 0.4888, negatives 0.5737); at s=0, b=0 negatives are (N-1)/N of the loss (99.997% at N=32,768); 16,384^2 - 16,384 = 268,419,072 negatives; sigma(b)=1/N gives b* = -ln(N-1) = -10.40 at N=32,768 and -6.24 at N=512; a reduction of mean over pairs then /n equals the reference loss divided by n^2, so at n=64 initialization the reference 10.0029 is reported as 0.00244."
+    provenance: DERIVED
+    domain: sigmoid_objective
+    concepts: [siglip_loss, bias_prior, pair_imbalance, loss_reduction]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Loss definition and normalization of CLM-014.", "The prior-matching reading of b is a derived interpretation, not the authors' stated rationale.", "The buggy reduction is the form reported in big_vision issue #115 (an issue report, used only as the example form)."]
+    derivation: "Per pair -log sigmoid(z(t s + b)); at s=0 and b=0 every pair costs ln 2, N^2 ln 2 / N = N ln 2 with (N-1) ln 2 from negatives. sigma(b)=1/N -> e^{-b} = N-1 -> b = -ln(N-1). mean over n^2 pairs then /n = sum/n^3 = (sum/n)/n^2. Numbers from the README python block."
+    limitations: ["Synthetic numbers; real step-0 cosines are not exactly zero."]
+    applicability: "Predicting step-0 loss and detecting reduction bugs."
+    curriculum_usage: { lessons: ["3.4", "3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
+  - id: CLM-017
+    claim: "At open_clip 8a018929df0d805ae19f564912a52f47a020623f, SigLipLoss casts logits to fp32 before reduction (comment: an fp16/bfloat16 reduction can overflow), computes -F.logsigmoid(labels * logits).sum() / image_features.shape[0], accepts dist_impl in gather (default), bidir, a2a and permute (PyTorch 2.16+) with reduce->gather and shift->bidir as deprecated aliases raising FutureWarning, scores remote text blocks with negative_only labels, and offers chunk_size with 'Pairwise activation memory: O(chunk_size * N) instead of O(B * N)'."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [chunked_sigmoid_loss, ring_exchange, loss_reduction, siglip_loss]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (rewritten 2026-12-18)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip SigLipLoss"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip/loss.py"
+        symbol: "SigLipLoss (L393); _loss (L453); _chunked_loss (L472); forward (L576)"
+        entry_point: "SigLipLoss(rank, world_size, dist_impl, chunk_size)(image_features, text_features, logit_scale, logit_bias)"
+        execution_path: "forward -> _gather_loss | _bidir_loss | _permute_loss -> _loss (fp32, sum / B) or _chunked_loss"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip/loss.py"
+        accessed_at: "2026-12-22"
+    limitations: ["a2a and permute are documented as experimental."]
+    applicability: "Choosing and auditing a distributed sigmoid-loss implementation."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-03.1"] }
+  - id: CLM-018
+    claim: "At big_vision 7f662cea36eedf97ec34719202edfe3f1953de5b, the SigLIP trainer's loss_fn computes logits * t + b, labels -ones + 2*eye, nll = -sum(loglik, axis=-1) and mean over rows; TwoTowerModel defaults temperature_init = 1.0 and bias_init = None with t = exp(param), so paper values come from configs; siglip_lit_coco.py sets temperature_init = 10.0 and bias_init = -2.71 for a batch-512 COCO LiT example; open issue #130 notes the repository's siglip.py has no chunked loss."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [siglip_loss, siglip_init, loss_reduction, bias_prior]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "big_vision SigLIP trainer, two-tower model and LiT COCO config"
+        repository: "https://github.com/google-research/big_vision"
+        commit: "7f662cea36eedf97ec34719202edfe3f1953de5b"
+        verification_date: "2026-12-22"
+        file: "big_vision/trainers/proj/image_text/siglip.py; big_vision/models/proj/image_text/two_towers.py; big_vision/configs/proj/image_text/siglip_lit_coco.py"
+        symbol: "update_fn.loss_fn (~L287-308); TwoTowerModel; config.model.temperature_init / bias_init"
+        url: "https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/trainers/proj/image_text/siglip.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The issue #130 note is an issue-tracker statement, consistent with the static reading of siglip.py."]
+    applicability: "Reproducing SigLIP in JAX and comparing initializations."
+    curriculum_usage: { lessons: ["3.4", "3.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-019
+    claim: "At transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, SiglipModel.forward computes logits_per_text * logit_scale.exp() + logit_bias and loss nll.mean() over per-row sums of log-likelihoods; SiglipPreTrainedModel._init_weights zeros logit_scale and logit_bias, so a model built from config starts at t=1, b=0 rather than the paper's (10, -10)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [siglip_init, loss_reduction, framework_init_default]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers SigLIP model"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/siglip/modeling_siglip.py"
+        symbol: "SiglipModel.forward; SiglipPreTrainedModel._init_weights (L415-416)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/siglip/modeling_siglip.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Loading a pretrained checkpoint overwrites the zeros with trained values."]
+    applicability: "Training SigLIP from config in transformers."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-03.1"] }
+  - id: CLM-020
+    claim: "Bangachev et al. prove that zero sigmoid contrastive loss holds exactly for (m, b_rel)-constellations, with positive inner products >= m + b_rel and negatives <= -m + b_rel, where b_rel is the limit of b/t, so sigmoid-trained embeddings are globally thresholdable while InfoNCE only guarantees row-wise thresholds; their bias enters as t<U,V> - b, the negative of SigLIP's convention (NeurIPS 2025)."
+    provenance: VERIFIED_FACT
+    domain: sigmoid_objective
+    concepts: [sigmoid_geometry, bias_prior]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Global Minimizers of Sigmoid Contrastive Loss", authors: "Kiril Bangachev, Guy Bresler, Iliyas Noman, Yury Polyanskiy", year: "2025", url: "https://arxiv.org/abs/2509.18552", section: "Eq. 2, Theorem 3.1-3.2 (p.6), p.3, Appendix Eq. 13-14", accessed_at: "2026-12-22" }]
+    limitations: ["Theory about global minimizers; finite training does not reach them."]
+    applicability: "Interpreting SigLIP scores as globally thresholdable."
+    curriculum_usage: { lessons: ["3.4"], labs: [], assessments: ["Mastery-03"] }
+  - id: CLM-021
+    claim: "SigLIP 2 trains with batch 32k for 40B examples on up to 2048 TPUv5e, combines the sigmoid loss with a LocCa-style captioning decoder at equal weight, adds self-distillation and masked prediction in the last 20% of training, uses ACID online data curation that selects the 32k batch from a 64k super-batch (filtering ratio 0.5; 0.75 for B/32), applies de-biasing, and releases B (86M), L (303M), So400m (400M) and g (1B) sizes (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: frontier_recipe
+    concepts: [siglip2_recipe, online_curation]
+    confidence: high
+    currentness_status: "FRONTIER / CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features", authors: "Michael Tschannen, Alexey Gritsenko, Xiao Wang, et al.", year: "2025", url: "https://arxiv.org/abs/2502.14786", section: "Abstract; Sections 2.1-2.3, 2.5 (p.3, p.6); de-biasing (p.10)", accessed_at: "2026-12-22" }]
+    limitations: ["Scale/bias initialization not restated (see CLM-032)."]
+    applicability: "Understanding what a current open contrastive encoder was trained with."
+    curriculum_usage: { lessons: ["3.5", "3.7"], labs: [], assessments: ["Mastery-03"] }
+  - id: CLM-022
+    claim: "Meta CLIP 2 curates worldwide image-text pairs with per-language metadata, scales the global batch 2.3x because English is 44% of pairs, and reports that the curse of multilinguality is broken at ViT-H/14 with scaled seen pairs but persists at ViT-L/14 (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [multilingual_curation, metadata_balancing]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Meta CLIP 2: A Worldwide Scaling Recipe", authors: "Yung-Sung Chuang, Yang Li, Dong Wang, et al.", year: "2025", url: "https://arxiv.org/abs/2507.22062", section: "Section 1; Section 3 (p.7); Section 4.2.1, Table 1 (p.8)", accessed_at: "2026-12-22" }]
+    limitations: ["Results depend on model size and seen-pair budget."]
+    applicability: "Multilingual contrastive pretraining."
+    curriculum_usage: { lessons: ["3.7"], labs: ["LAB-E"], assessments: ["Mastery-03"] }
+  - id: CLM-023
+    claim: "DataComp fixes the training recipe and varies the dataset; at xlarge (12.8B pool) ImageNet accuracy is 0.723 without filtering, 0.755 with the LAION-2B filter (1.3B kept), 0.764 with CLIP L/14 top 30% (3.8B) and 0.792 with image-based intersect CLIP-score filtering (1.4B) (author-reported, NeurIPS 2023 D&B). At datacomp 4a8df1992566ef8334773f7152e1855b1f716162, baselines/apply_filter.py's laion2b branch keeps OpenAI B/32 CLIP score >= 0.28 with an English (gcld3) filter, and get_threshold returns the score at index int(len * fraction) of the descending sort, applied as >= threshold."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [clip_score_filtering, datacomp_benchmark]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "DataComp: In search of the next generation of multimodal datasets", authors: "Samir Yitzhak Gadre, Gabriel Ilharco, Alex Fang, et al.", year: "2023", url: "https://arxiv.org/abs/2304.14108", section: "Table 3 (p.7)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "DataComp baseline filters"
+        repository: "https://github.com/mlfoundations/datacomp"
+        commit: "4a8df1992566ef8334773f7152e1855b1f716162"
+        verification_date: "2026-12-22"
+        file: "baselines/apply_filter.py"
+        symbol: "laion2b branch (load_uids_with_clip_score); get_threshold"
+        url: "https://github.com/mlfoundations/datacomp/blob/4a8df1992566ef8334773f7152e1855b1f716162/baselines/apply_filter.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Accuracies are for DataComp's fixed recipe and compute scale."]
+    applicability: "Designing and evaluating score filters."
+    curriculum_usage: { lessons: ["3.6"], labs: ["LAB-D"], assessments: ["Mastery-03"] }
+  - id: CLM-024
+    claim: "Data Filtering Networks report that a filter network's downstream accuracy does not predict the quality of the dataset it selects, and train DFN-5B ViT-H to 84.4% ImageNet; SemDeDup removes 50% of LAION-440M by embedding-space semantic deduplication with minimal performance loss (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [data_filtering_network, semantic_dedup]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Data Filtering Networks", authors: "Alex Fang, Albin Madappally Jose, Amit Jain, et al.", year: "2023", url: "https://arxiv.org/abs/2309.17425", section: "Abstract, Section 1 (p.1)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "SemDeDup: Data-efficient learning at web-scale through semantic deduplication", authors: "Amro Abbas, Kushal Tirumala, Daniel Simig, Surya Ganguli, Ari S. Morcos", year: "2023", url: "https://arxiv.org/abs/2303.09540", section: "Abstract, Section 4 (p.1-5)", accessed_at: "2026-12-22" }
+    limitations: ["Author-reported at their scale; dedup thresholds are data-dependent."]
+    applicability: "Choosing a filter model and deduplicating pools."
+    curriculum_usage: { lessons: ["3.6"], labs: ["LAB-D"], assessments: ["Mastery-03"] }
+  - id: CLM-025
+    claim: "MetaCLIP (Demystifying CLIP Data) matches captions to metadata entries and keeps a pair matched to entry e with probability t / max(count_e, t), with t = 20k for 400M and 1B and t = 170k for 2.5B (Algorithm 1, Table 5); at MetaCLIP f47f7841f6a91cc5676729a3d125519393d87d1e, balancing.py sets entry_count[entry_count < t] = t; entry_prob = t / entry_count and keeps a text if any matched entry is drawn, appending the record once per passing text (demo code), while indexing/balance_sampling.py applies the same rule with max_match over an inverted index and unique pair offsets."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [metadata_balancing, any_entry_keep]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Demystifying CLIP Data", authors: "Hu Xu, Saining Xie, Xiaoqing Ellen Tan, et al.", year: "2023", url: "https://arxiv.org/abs/2309.16671", section: "Algorithm 1 (p.7); Table 5 (p.8-9)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "MetaCLIP balancing"
+        repository: "https://github.com/facebookresearch/MetaCLIP"
+        commit: "f47f7841f6a91cc5676729a3d125519393d87d1e"
+        verification_date: "2026-12-22"
+        file: "metaclip/metaclip1/balancing.py; metaclip/metaclip1/indexing/balance_sampling.py"
+        symbol: "main; balance_sampling"
+        url: "https://github.com/facebookresearch/MetaCLIP/blob/f47f7841f6a91cc5676729a3d125519393d87d1e/metaclip/metaclip1/balancing.py"
+        accessed_at: "2026-12-22"
+    limitations: ["MetaCLIP is a reconstruction of curation, not OpenAI's undisclosed method."]
+    applicability: "Concept-balanced curation of web pairs."
+    curriculum_usage: { lessons: ["3.7"], labs: ["LAB-E"], assessments: ["Production-Source-Trace", "Mastery-03"] }
+  - id: CLM-026
+    claim: "Curation arithmetic: DataComp image-based intersect CLIP gains 0.069 over no filtering and 0.037 over LAION-2B while keeping 10.9% versus 10.2% of the pool; the DataComp threshold rule keeps floor(n f) + 1 items when scores are distinct (4 of 10 at f = 0.3, 6 at f = 0.5); MetaCLIP with t = 20,000 gives keep probabilities 1, 1, 0.02 for counts 5,000, 20,000, 1,000,000, expected kept 45,000 and a head share falling from 97.6% to 44.4%; a pair matching two p = 0.02 entries is kept with probability 0.0396; Meta CLIP 2's 1/0.44 = 2.27 is consistent with its 2.3x batch."
+    provenance: DERIVED
+    domain: data_curation
+    concepts: [clip_score_filtering, metadata_balancing, any_entry_keep, multilingual_curation]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Paper numbers of CLM-022, CLM-023 and CLM-025.", "Synthetic score list and counts chosen for teaching.", "Independent per-entry draws as in the MetaCLIP code."]
+    derivation: "Differences and ratios of Table 3 values; descending sort index int(n f) with >= keeps that item plus all above it; p_e = t / max(c, t), expected kept min(c, t); keep = 1 - prod(1 - p_e); 1/0.44. Checked in the README python block."
+    limitations: ["Expected values; real runs vary by sampling."]
+    applicability: "Checking curation pipelines by hand."
+    curriculum_usage: { lessons: ["3.6", "3.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-03"] }
+  - id: CLM-027
+    claim: "Concept-Aware Batch Sampling (CABS) constructs batches online by concept with DM and FM variants and reports improved language-image pretraining (CVPR 2026); FALCON reports that heuristic hard-negative mining without false-negative control degrades vision-language alignment and learns batch construction to balance hard and false negatives (Table 1, CVPR 2026) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: data_curation
+    concepts: [online_curation, false_negatives]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Concept-Aware Batch Sampling Improves Language-Image Pretraining", authors: "Adhiraj Ghosh, et al.", year: "2025", url: "https://arxiv.org/abs/2511.20643", section: "Abstract (p.1)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "FALCON: False-Negative Aware Learning of Contrastive Negatives in Vision-Language Alignment", authors: "Myunsoo Kim, et al.", year: "2025", url: "https://arxiv.org/abs/2505.11192", section: "Abstract; Table 1 (p.7)", accessed_at: "2026-12-22" }
+    limitations: ["Read at abstract/Table 1 level; venue for CABS seen in a conference listing only."]
+    applicability: "Deciding whether to curate batches online."
+    curriculum_usage: { lessons: ["3.7"], labs: [], assessments: ["Mastery-03"] }
+  - id: CLM-028
+    claim: "With dropout off and identical inputs, open_clip-style feature-cached accumulation reproduces the full-window gradient to floating-point tolerance, naive accumulation does not, and enabling dropout or re-drawn augmentation breaks the match."
+    provenance: HYPOTHESIS
+    domain: distributed_loss
+    concepts: [gradient_caching, gradient_accumulation]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Max absolute gradient difference to the full batch is at float tolerance for the cache and orders of magnitude larger for naive accumulation; the cache's difference grows with dropout on."
+      measurement_target: "Per-parameter gradients of projection heads on frozen features for full batch, naive k-way accumulation and cached accumulation, on 4-process gloo, with seeds and dtype fixed."
+      falsifying_observation: "The cached gradient differs from the full-batch gradient beyond float tolerance with dropout off, or naive accumulation matches it."
+    limitations: ["Projection-head toy; full towers add nondeterministic kernels."]
+    applicability: "Trusting accumulation as a substitute for a large batch."
+    curriculum_usage: { lessons: ["3.3"], labs: ["LAB-B"], assessments: ["Mastery-03"] }
+  - id: CLM-029
+    claim: "Serving a SigLIP 2 text tower through a tokenizer path that does not reproduce its training-time case normalization and padding lowers retrieval quality for mixed-case queries and makes case variants of short queries collapse to near-identical embeddings."
+    provenance: HYPOTHESIS
+    domain: text_contract
+    concepts: [text_preprocessing_contract]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Recall@1 for capitalized queries drops and pairwise cosine among capitalized one-word queries rises when lowercasing or padding differs from the checkpoint's training contract."
+      measurement_target: "Recall@1 by query casing and cosine among a fixed list of capitalized one-word queries, for tokenizer paths with lowercasing on/off and padding modes, at a pinned transformers commit."
+      falsifying_observation: "No measurable change in Recall@1 or case-variant cosine across tokenizer paths."
+    limitations: ["Motivated by transformers issue reports #43054 and #49139, which are not tier 1-2 evidence."]
+    applicability: "Deploying SigLIP 2 text embeddings."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: ["Incident-03.1"] }
+  - id: CLM-030
+    claim: "At a fixed pair budget and training recipe, retrieval quality is non-monotone in the CLIP-score threshold, the best threshold removes a disproportionate share of non-English or rare-concept pairs, and metadata balancing raises tail-concept retrieval relative to uniform sampling and score filtering at some cost on head concepts."
+    provenance: HYPOTHESIS
+    domain: data_curation
+    concepts: [clip_score_filtering, metadata_balancing]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "An interior threshold maximizes held-out Recall@1; per-language kept fractions are unequal; balancing improves tail-concept Recall@1."
+      measurement_target: "Held-out Recall@1 overall, by language and by head/tail concept, for subsets from threshold sweeps, dedup and balancing at equal seen pairs in LiT-style training."
+      falsifying_observation: "Recall@1 is monotone in the threshold, kept fractions are equal across languages, or balancing does not improve tail concepts."
+    limitations: ["Small pools and LiT heads may not reflect pretraining-scale effects."]
+    applicability: "Designing a curation pipeline before scaling it."
+    curriculum_usage: { lessons: ["3.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Mastery-03"] }
+  - id: CLM-031
+    claim: "CLIP was published at ICML 2021, and OpenAI's own procedure for building its 400M-pair dataset is as described in the CLIP paper."
+    provenance: TODO_VERIFY
+    domain: reference_metadata
+    concepts: [clip_symmetric_loss, noisy_web_pairs]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["Venue not in arXiv metadata and not checked against PMLR; MetaCLIP calls the curation 'a mystery', and its details were not verified for this revision."]
+    applicability: "Citation metadata and curation history only; no lesson depends on it."
+    curriculum_usage: { lessons: ["3.6", "3.7"], labs: [], assessments: [] }
+  - id: CLM-032
+    claim: "SigLIP 2's learnable scale and bias use the original SigLIP initialization values; at transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea all google/siglip2-* Hub checkpoints receive lowercasing; and the intended SigLIP 2 text contract is padding='max_length' with max_length 64."
+    provenance: TODO_VERIFY
+    domain: text_contract
+    concepts: [siglip_init, text_preprocessing_contract]
+    confidence: low
+    currentness_status: "TODO_VERIFY"
+    limitations: ["The paper says only 'original implementation'; only siglip2 is in MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS and nothing was executed; max_length 64 comes from an issue comment (#43054) and must be checked against model cards."]
+    applicability: "Do not teach these as constants until verified."
+    curriculum_usage: { lessons: ["3.5"], labs: ["LAB-C"], assessments: [] }

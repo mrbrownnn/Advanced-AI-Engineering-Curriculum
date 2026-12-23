@@ -1,0 +1,237 @@
+module: "03-contrastive-image-text-pretraining"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "infonce"
+  - "infonce_bound"
+  - "clip_symmetric_loss"
+  - "l2_normalization"
+  - "in_batch_estimator_bias"
+  - "false_negatives"
+  - "learned_temperature"
+  - "temperature_clamp"
+  - "label_smoothing"
+  - "global_batch"
+  - "sharded_similarity"
+  - "local_queries_gathered_candidates"
+  - "rank_label_offset"
+  - "gradient_accumulation"
+  - "gradient_caching"
+  - "batch_saturation"
+  - "locked_image_tuning"
+  - "siglip_loss"
+  - "siglip_init"
+  - "bias_prior"
+  - "pair_imbalance"
+  - "sigmoid_geometry"
+  - "chunked_sigmoid_loss"
+  - "ring_exchange"
+  - "loss_reduction"
+  - "framework_init_default"
+  - "siglip2_recipe"
+  - "text_preprocessing_contract"
+  - "noisy_web_pairs"
+  - "clip_score_filtering"
+  - "datacomp_benchmark"
+  - "data_filtering_network"
+  - "semantic_dedup"
+  - "metadata_balancing"
+  - "any_entry_keep"
+  - "multilingual_curation"
+  - "online_curation"
+
+prerequisite_concepts:
+  - "softmax"
+  - "cross_entropy"
+  - "logistic_sigmoid"
+  - "dual_encoder"
+  - "vit_encoder"
+  - "data_parallelism"
+  - "all_gather"
+  - "chain_rule"
+
+first_occurrence_concepts:
+  - "infonce"
+  - "infonce_bound"
+  - "clip_symmetric_loss"
+  - "in_batch_estimator_bias"
+  - "learned_temperature"
+  - "temperature_clamp"
+  - "local_queries_gathered_candidates"
+  - "rank_label_offset"
+  - "gradient_caching"
+  - "batch_saturation"
+  - "locked_image_tuning"
+  - "siglip_loss"
+  - "bias_prior"
+  - "sigmoid_geometry"
+  - "chunked_sigmoid_loss"
+  - "ring_exchange"
+  - "framework_init_default"
+  - "siglip2_recipe"
+  - "clip_score_filtering"
+  - "data_filtering_network"
+  - "semantic_dedup"
+  - "metadata_balancing"
+  - "any_entry_keep"
+  - "multilingual_curation"
+  - "online_curation"
+
+concept_dependencies:
+  - { concept: "infonce", depends_on: ["softmax", "cross_entropy"] }
+  - { concept: "infonce_bound", depends_on: ["infonce"] }
+  - { concept: "clip_symmetric_loss", depends_on: ["infonce", "dual_encoder", "l2_normalization"] }
+  - { concept: "dual_encoder", depends_on: ["vit_encoder"] }
+  - { concept: "in_batch_estimator_bias", depends_on: ["clip_symmetric_loss", "global_batch"] }
+  - { concept: "false_negatives", depends_on: ["clip_symmetric_loss"] }
+  - { concept: "learned_temperature", depends_on: ["clip_symmetric_loss"] }
+  - { concept: "temperature_clamp", depends_on: ["learned_temperature"] }
+  - { concept: "label_smoothing", depends_on: ["cross_entropy"] }
+  - { concept: "sharded_similarity", depends_on: ["global_batch", "data_parallelism"] }
+  - { concept: "local_queries_gathered_candidates", depends_on: ["sharded_similarity", "all_gather"] }
+  - { concept: "rank_label_offset", depends_on: ["local_queries_gathered_candidates"] }
+  - { concept: "gradient_caching", depends_on: ["gradient_accumulation", "chain_rule", "global_batch"] }
+  - { concept: "batch_saturation", depends_on: ["global_batch"] }
+  - { concept: "locked_image_tuning", depends_on: ["dual_encoder"] }
+  - { concept: "siglip_loss", depends_on: ["logistic_sigmoid", "dual_encoder", "l2_normalization"] }
+  - { concept: "siglip_init", depends_on: ["siglip_loss", "bias_prior"] }
+  - { concept: "bias_prior", depends_on: ["siglip_loss", "pair_imbalance"] }
+  - { concept: "sigmoid_geometry", depends_on: ["siglip_loss", "bias_prior"] }
+  - { concept: "chunked_sigmoid_loss", depends_on: ["siglip_loss", "data_parallelism"] }
+  - { concept: "ring_exchange", depends_on: ["chunked_sigmoid_loss"] }
+  - { concept: "loss_reduction", depends_on: ["siglip_loss"] }
+  - { concept: "framework_init_default", depends_on: ["siglip_init"] }
+  - { concept: "siglip2_recipe", depends_on: ["siglip_loss", "online_curation"] }
+  - { concept: "text_preprocessing_contract", depends_on: ["dual_encoder"] }
+  - { concept: "clip_score_filtering", depends_on: ["noisy_web_pairs", "dual_encoder"] }
+  - { concept: "datacomp_benchmark", depends_on: ["clip_score_filtering"] }
+  - { concept: "data_filtering_network", depends_on: ["clip_score_filtering"] }
+  - { concept: "semantic_dedup", depends_on: ["noisy_web_pairs", "false_negatives"] }
+  - { concept: "metadata_balancing", depends_on: ["noisy_web_pairs"] }
+  - { concept: "any_entry_keep", depends_on: ["metadata_balancing"] }
+  - { concept: "multilingual_curation", depends_on: ["metadata_balancing", "global_batch"] }
+  - { concept: "online_curation", depends_on: ["global_batch", "false_negatives"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "InfoNCE/CLIP ranks the positive among in-batch candidates with a row and a column softmax over scaled cosines; its loss certifies at most log N nats and its in-batch normalizer is a biased estimate of the global objective."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-010"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "A learned log logit scale sets softmax sharpness; correctly ranked batches always push it upward, so a clamp at ln 100 bounds it; ALIGN uses init 1.0 and label smoothing."
+    evidence_ids: ["CLM-003", "CLM-004", "CLM-006", "CLM-008"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Distributed contrastive loss scores local queries against all-gathered candidates with rank-offset labels; feature-cached accumulation supplies window-wide negatives while naive accumulation does not; more negatives saturate near 32k."
+    evidence_ids: ["CLM-003", "CLM-005", "CLM-007", "CLM-009", "CLM-013"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "SigLIP scores each pair with an independent sigmoid on t s + b; the strongly negative bias acts as a match-rate prior that offsets the N^2 - N negatives; zero loss implies a globally thresholdable constellation."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-020"]
+    derived_from: []
+  - id: "MECH-05"
+    description: "Because pairs do not compete, the sigmoid loss can be computed in chunks and ring exchanges; codebases differ in distributed mode, reduction dtype and initialization defaults; SigLIP 2 adds captioning, self-distillation and online curation."
+    evidence_ids: ["CLM-014", "CLM-017", "CLM-018", "CLM-019", "CLM-021"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Offline curation filters noisy web pairs by a scorer, removes semantic duplicates, and is evaluated at a fixed recipe; what is kept matters more than how much."
+    evidence_ids: ["CLM-008", "CLM-023", "CLM-024"]
+    derived_from: []
+  - id: "MECH-07"
+    description: "Metadata balancing caps each concept at t expected pairs and keeps a pair if any matched entry is drawn; worldwide curation and online batch selection extend this to languages and to the training loop."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-025", "CLM-027"]
+    derived_from: ["MECH-06"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Symmetric CLIP loss, log N bound and uniform-start value; 3 x 3 worked losses at several scales."
+    evidence_ids: ["CLM-001", "CLM-011"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Temperature gradient -(s_ii - E_p[s]), log-parameter gradient lambda dL/dlambda, clamp range lambda in [1, 100], tau in [0.01, 1]."
+    evidence_ids: ["CLM-011"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Logit memory N^2 s and n N s, gather N d s_e, rank label n r + i, negatives n-1 versus kn-1, chain-rule sum for cached accumulation and its forward/backward cost."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "SigLIP loss with 1/N normalization, N ln 2 start at zero bias, prior-matching bias b* = -ln(N-1), and the n^2 shrinkage of a mean-then-divide reduction."
+    evidence_ids: ["CLM-014", "CLM-016"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "MATH-05"
+    description: "Threshold rule from keep fraction, MetaCLIP keep probability t / max(c, t), expected kept min(c, t), any-entry keep 1 - prod(1 - p_e), and batch scaling 1 / rho_en."
+    evidence_ids: ["CLM-023", "CLM-025", "CLM-026"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "openai/CLIP and transformers CLIP: log(1/0.07) init, L2 norm, exp scale, (caption + image)/2, 2.6592 config value, no clamp in openai/CLIP."
+    evidence_ids: ["CLM-004"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "IMPL-02"
+    description: "open_clip ClipLoss (legacy flags ignored, rank label offset), clamp_logit_scale after the optimizer step, --siglip init, and --accum-freq feature cache at the pinned post-PR-1318 commit."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-007"]
+    derived_from: ["MECH-02", "MECH-03"]
+  - id: "IMPL-03"
+    description: "open_clip SigLipLoss (fp32 reduction, sum / B, gather/bidir/a2a/permute, deprecated aliases, chunk_size), big_vision SigLIP trainer and configs, transformers SiglipModel with zero init."
+    evidence_ids: ["CLM-017", "CLM-018", "CLM-019"]
+    derived_from: ["MECH-05"]
+  - id: "IMPL-04"
+    description: "DataComp apply_filter laion2b branch and get_threshold; MetaCLIP balancing.py and balance_sampling.py."
+    evidence_ids: ["CLM-023", "CLM-025"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Objective errors: one direction only, unnormalized embeddings, missing rank offset, or a SigLIP reduction divided by n^3 that makes the run look converged at step 0."
+    evidence_ids: ["CLM-005", "CLM-012", "CLM-016", "CLM-017"]
+    derived_from: ["MATH-01", "MATH-04", "IMPL-02"]
+  - id: "FAIL-02"
+    description: "Scale and prior errors: no temperature clamp in custom loops, scale pinned at the clamp, SigLIP started at framework zeros (t=1, b=0)."
+    evidence_ids: ["CLM-006", "CLM-011", "CLM-015", "CLM-019"]
+    derived_from: ["MATH-02", "IMPL-03"]
+  - id: "FAIL-03"
+    description: "Batch errors: naive accumulation mistaken for a large batch, legacy distributed flags now ignored or aliased, scaling the batch past saturation."
+    evidence_ids: ["CLM-005", "CLM-007", "CLM-013", "CLM-017", "CLM-028"]
+    derived_from: ["MATH-03", "IMPL-02"]
+  - id: "FAIL-04"
+    description: "Data errors: filters that remove languages or rare concepts, scorer bias, duplicates as false negatives, hard negatives without false-negative control, balancing cap copied from another pool size."
+    evidence_ids: ["CLM-022", "CLM-024", "CLM-026", "CLM-027", "CLM-030"]
+    derived_from: ["MATH-05", "MECH-07"]
+  - id: "FAIL-05"
+    description: "Text contract errors: serving tokenizer does not reproduce training-time case and padding of the text tower."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["MECH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Current default recipe: sigmoid loss with checked step-0 loss, batch near saturation chosen by seen-pair-matched curves, and versioned filter/dedup/balance curation; LiT or checkpoint fine-tuning when pretraining is unaffordable."
+    evidence_ids: ["CLM-009", "CLM-013", "CLM-021", "CLM-023"]
+    derived_from: ["MECH-03", "MECH-05", "MECH-06"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Objective frontier: global-objective estimators (SogCLR, NeuCLIP) and sigmoid-loss geometry."
+    evidence_ids: ["CLM-010", "CLM-020"]
+    derived_from: ["MECH-01", "MECH-04"]
+  - id: "RESEARCH-02"
+    description: "Data frontier: worldwide curation, online and concept-aware batch construction, false-negative-aware negatives."
+    evidence_ids: ["CLM-021", "CLM-022", "CLM-027"]
+    derived_from: ["MECH-07"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "CLIP venue (ICML 2021) and OpenAI's own data-curation procedure."
+    evidence_ids: ["CLM-031"]
+    derived_from: ["MECH-06"]
+  - id: "TODO-02"
+    description: "SigLIP 2 scale/bias initialization, lowercasing for all siglip2 Hub checkpoints at the pinned transformers commit, and the max_length 64 text contract."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MECH-05", "FAIL-05"]
+
+candidate_capabilities:
+  - { capability: "Compute and interpret CLIP losses and the learned temperature, including its clamp.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "FAIL-02"] }
+  - { capability: "Size, implement and trace a distributed contrastive batch and choose an accumulation scheme.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-02", "FAIL-01", "FAIL-03"] }
+  - { capability: "Implement SigLIP, set and check its scale and bias, and audit reductions and defaults across codebases.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-04", "IMPL-03", "FAIL-01", "FAIL-02", "FAIL-05", "RESEARCH-01"] }
+  - { capability: "Design and evaluate a curation pipeline of filtering, dedup and balancing.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-05", "IMPL-04", "FAIL-04", "PROD-01", "RESEARCH-02"] }
