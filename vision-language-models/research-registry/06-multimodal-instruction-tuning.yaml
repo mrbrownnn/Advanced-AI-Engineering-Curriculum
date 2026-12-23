@@ -1,0 +1,502 @@
+module: "06-multimodal-instruction-tuning"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the multimodal instruction-tuning module, split from vision-language-models/04-multimodal-training (staged training, templates and placeholders, loss masks, stage cost). Papers read by section from arXiv PDF text on 2026-12-22 (2304.08485, 2310.03744, 2402.07865, 2406.16860, 2405.02246, 2403.09611, 2407.07726, 2408.03326, 2409.11402, 2502.13923, 2504.10479, 2509.23661, 2511.21631, 2603.27744, 2610.18598) or at abstract level (2503.07603, 2611.26917, 2502.11740), as stated per claim. Source files read statically at pinned commits of haotian-liu/LLaVA, huggingface/transformers, huggingface/trl, huggingface/nanoVLM and TRI-ML/prismatic-vlms on 2026-12-22; nothing executed. Corrections against the old README: the single-stage finding is taught as contested (Cambrian-1 Finding 3 disagrees with Prismatic); masking of image positions is a per-codebase fact, not a general one; TRL runtime placeholder-label behaviour is a hypothesis (CLM-011). The 2/16-byte and 6N/4N cost model is a derivation (CLM-028). Worked numbers are checked by the README python block."
+out_of_scope_candidates:
+  - "Data mixtures, sampling, synthetic/recaptioned data, catastrophic forgetting of text skills, text-only replay, multimodal preference tuning: Vision-Language Module 07."
+  - "Projector, Q-Former, resampler and cross-attention architecture design: Vision-Language Module 05."
+  - "Benchmark scoring and hallucination measurement of the tuned model: Vision-Language Modules 10 and 11."
+  - "ShareGPT4V synthetic captions (2311.12793) and DataComp-VLM (2606.28551), cited by the old README: mixture topics, moved to Module 07."
+claims:
+  - id: CLM-001
+    claim: "LLaVA trains in two stages: stage 1 (feature alignment) on CC3M filtered to 595K pairs keeps 'both the visual encoder and LLM weights frozen' and trains only the projection, 1 epoch, LR 2e-3, batch 128; stage 2 'always keep[s] the visual encoder weights frozen' and trains projection and LLM on LLaVA-Instruct-158K for 3 epochs, LR 2e-5, batch 32, warm-up ratio 3%. Its Table 2 input format states that 'only green sequence/tokens are used to compute the loss': the assistant answers and the stop marker (<STOP> = ### for Vicuna-v0)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [stage_plan, feature_alignment, visual_instruction_tuning, loss_mask, stop_token]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Visual Instruction Tuning", authors: "Haotian Liu et al.", year: "2023", url: "https://arxiv.org/abs/2304.08485", section: "Section 4.2 and Table 2; Appendix C hyperparameters (NeurIPS 2023 per arXiv metadata)", accessed_at: "2026-12-22" }]
+    limitations: ["Hyperparameters are for the original Vicuna-based LLaVA; LLaVA-1.5 changes them (CLM-002)."]
+    applicability: "Reference stage plan and loss-mask contract for LLaVA-style VLMs."
+    curriculum_usage: { lessons: ["6.1", "6.5"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-002
+    claim: "LLaVA-1.5 pretrains on 558K pairs with batch 256 and LR 1e-3 and fine-tunes on a 665K mixture with batch 128 and LR 2e-5, 1 epoch each, AdamW, weight decay 0, cosine schedule, DeepSpeed stage 2/3 (Table 9); the authors 'halve the learning rate in pretraining' because of the MLP projection; all data splits of the mixture are 'concatenated together and sampled with the same probability'."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [stage_plan, learning_rate_schedule, feature_alignment]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Improved Baselines with Visual Instruction Tuning", authors: "Haotian Liu et al.", year: "2023", url: "https://arxiv.org/abs/2310.03744", section: "Section 3; Tables 3 and 7; Appendix A.2-A.3 and Table 9 (CVPR 2024 per arXiv metadata)", accessed_at: "2026-12-22" }]
+    limitations: ["One recipe at 7B/13B; mixture composition is Module 07 material."]
+    applicability: "Reproducing or comparing against the LLaVA-1.5 stage plan."
+    curriculum_usage: { lessons: ["6.1"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-003
+    claim: "TODO_VERIFY: (a) LLaVA-1.5's reported training time (about 6 h pretraining and about 20 h tuning, per its Section 3 text) was not re-read together with its hardware statement, so no time-per-hardware figure is taught; (b) publication venues of 2405.02246, 2403.09611, 2407.07726, 2408.03326, 2409.11402, 2502.13923, 2509.23661, 2511.21631, 2603.27744, 2611.26917 and 2502.11740 are not stated in their arXiv metadata and are not given in the module."
+    provenance: TODO_VERIFY
+    domain: bibliography
+    concepts: [open_questions]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Placeholder; must not support any required outcome."]
+    applicability: "Research backlog."
+    curriculum_usage: { lessons: ["6.1"], labs: [], assessments: [] }
+  - id: CLM-004
+    claim: "At haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, llava/constants.py defines IGNORE_INDEX = -100, IMAGE_TOKEN_INDEX = -200 and DEFAULT_IMAGE_TOKEN = '<image>'; in llava/train/train.py preprocess_v1 (and likewise preprocess_llama_2), when cur_len != total_len the code sets target[:] = IGNORE_INDEX and prints 'WARNING: tokenization mismatch: {cur_len} vs. {total_len}. (ignored)', so the whole sample carries no loss; the check runs only if cur_len < tokenizer.model_max_length."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [loss_mask, ignore_index, image_placeholder, silent_zeroing]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT (repository last updated 2024)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA constants and preprocess_v1 mismatch guard"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/train/train.py"
+        symbol: "preprocess_v1 (l.414; mismatch guard about l.487); preprocess_llama_2 (about l.401); llava/constants.py IGNORE_INDEX, IMAGE_TOKEN_INDEX, DEFAULT_IMAGE_TOKEN"
+        entry_point: "LazySupervisedDataset.__getitem__ -> preprocess -> preprocess_v1"
+        execution_path: "conversation -> template string -> tokenize -> mask non-assistant rounds -> compare cur_len with total_len -> mask everything on mismatch"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/train/train.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only.", "-200 is a repository-internal input id, not a tokenizer id."]
+    applicability: "Debugging loss 0 and porting LLaVA templates to new tokenizers."
+    curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B", "LAB-D"], assessments: ["Incident-06.1", "Production-Source-Trace"] }
+  - id: CLM-005
+    claim: "At LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, train.py (about l.927) handles tune_mm_mlp_adapter by calling model.requires_grad_(False) and then setting requires_grad = True on mm_projector parameters; scripts/v1_5/pretrain.sh passes --tune_mm_mlp_adapter True, --mm_projector_type mlp2x_gelu, --mm_vision_select_layer -2, --learning_rate 1e-3, --num_train_epochs 1, --warmup_ratio 0.03, --weight_decay 0., --model_max_length 2048, --version plain, data blip_laion_cc_sbu_558k.json and batch 32 per device; scripts/v1_5/finetune.sh passes --pretrain_mm_mlp_adapter .../mm_projector.bin, --learning_rate 2e-5, --version v1, llava_v1_5_mix665k.json, batch 16 per device, --image_aspect_ratio pad and a ZeRO-3 config."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [stage_plan, parameter_freezing, chat_template]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA stage switch and v1.5 scripts"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/train/train.py; scripts/v1_5/pretrain.sh; scripts/v1_5/finetune.sh"
+        symbol: "train() tune_mm_mlp_adapter branch (about l.927); script flags"
+        url: "https://github.com/haotian-liu/LLaVA/tree/c121f0432da27facab705978f83c4ada465e46fd/scripts/v1_5"
+        accessed_at: "2026-12-22"
+    limitations: ["Per-device batch sizes imply the global batch only together with device count and gradient accumulation."]
+    applicability: "Tracing a stage plan to the flags that implement it."
+    curriculum_usage: { lessons: ["6.1", "6.2", "6.4"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-006
+    claim: "At LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, llava/model/llava_arch.py prepare_inputs_labels_for_multimodal (l.145) replaces each IMAGE_TOKEN_INDEX slot with image features and gives those positions labels torch.full((cur_image_features.shape[0],), IGNORE_INDEX, ...); after splicing it truncates both embeddings and labels to tokenizer_model_max_length (l.276-277: new_input_embeds = [x[:tokenizer_model_max_length] ...], new_labels likewise), so right truncation can remove the answer."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [image_placeholder, feature_splice, loss_mask, post_splice_truncation]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA multimodal input preparation"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/model/llava_arch.py"
+        symbol: "LlavaMetaForCausalLM.prepare_inputs_labels_for_multimodal (l.145; truncation l.276-277)"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/model/llava_arch.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Predicting truncation and image-label masking in LLaVA-repo training."
+    curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B", "LAB-D"], assessments: ["Incident-06.1"] }
+  - id: CLM-007
+    claim: "At LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, llava/train/llava_trainer.py _save_checkpoint (l.230) saves only parameters whose names match 'mm_projector' or 'vision_resampler' to mm_projector.bin when tune_mm_mlp_adapter is set and otherwise the normal HF checkpoint; create_optimizer (l.150) supports a separate mm_projector_lr parameter group. LLaVA issue #1373 (open; user report) reports the projector 'not saved in the finetuning stage' as mm_projector.bin when using finetune_lora.sh."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [checkpoint_contract, per_group_learning_rate]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT; issue open on 2026-12-22"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA trainer checkpoint and optimizer groups"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/train/llava_trainer.py"
+        symbol: "LLaVATrainer._save_checkpoint (l.230); LLaVATrainer.create_optimizer (l.150)"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/train/llava_trainer.py"
+        accessed_at: "2026-12-22"
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #1373 (open, user report): projector not saved in the finetuning stage", url: "https://github.com/haotian-liu/LLaVA/issues/1373", accessed_at: "2026-12-22" }
+    limitations: ["The issue is a user report without a maintainer diagnosis."]
+    applicability: "Writing and asserting per-stage checkpoint manifests."
+    curriculum_usage: { lessons: ["6.6", "6.7"], labs: ["LAB-E"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-008
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, src/transformers/models/llava/modeling_llava.py raises 'Image features and image tokens do not match, tokens: {n_image_tokens}, features: {n_image_features}' when the placeholder count differs from the feature count (placeholder-mask code about l.178-190), writes features with inputs_embeds.masked_scatter(special_image_mask, image_features) (l.236), and in forward (l.343-346) passes labels straight to self.loss_function, with no placeholder masking in that file."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [image_placeholder, feature_splice, loss_mask]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers LLaVA modeling"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/llava/modeling_llava.py"
+        symbol: "get_placeholder_mask area (l.178-190); masked_scatter (l.236); LlavaForConditionalGeneration.forward loss (l.343-346)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/llava/modeling_llava.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading of one model file; other model classes may mask differently.", "Whether a caller masks placeholders is not decided by this file."]
+    applicability: "Placeholder count checks and label-mask audits with HF models."
+    curriculum_usage: { lessons: ["6.4", "6.5"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-009
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, processing_llava.py replace_image_token (l.63-69) computes num_image_tokens = (height // patch_size) * (width // patch_size) + num_additional_image_tokens, subtracting 1 in one branch (l.68), and returns image_token * num_image_tokens; processing_utils.py (l.543-546) documents return_assistant_tokens_mask as 'only available for chat templates that support it via the {% generation %} keyword', producing assistant_masks."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [image_placeholder, placeholder_expansion, assistant_mask, chat_template]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers LLaVA processor and processing utils"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/llava/processing_llava.py; src/transformers/processing_utils.py"
+        symbol: "LlavaProcessor.replace_image_token (l.63-69); ProcessorMixin.apply_chat_template return_assistant_tokens_mask (l.543-546)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/llava/processing_llava.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The condition of the subtracting branch must be read at the commit; this registry does not restate it."]
+    applicability: "Computing placeholder counts and producing assistant masks."
+    curriculum_usage: { lessons: ["6.4", "6.5"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-010
+    claim: "At huggingface/trl commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, trl/trainer/sft_trainer.py DataCollatorForVisionLanguageModeling (l.274) builds labels = output['input_ids'].clone(), sets labels[output['attention_mask'] == 0] = -100, and only if self.assistant_only_loss sets labels[output.pop('assistant_masks') == 0] = -100 (l.445-448; same shape at l.563-566 for prompt-completion); assistant_only_loss defaults to False (l.364) and its docstring (l.312-315) says it requires a conversational dataset, transformers>=5.18.0 and a chat template with {% generation %} markers; no explicit masking of image-placeholder ids appears in this collator. truncation_mode='keep_end' is rejected for vision datasets because image tokens may be silently dropped (l.866-871), and truncation is input_ids[:, : self.max_length] (l.521-524)."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [loss_mask, assistant_mask, framework_defaults, post_splice_truncation]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "TRL vision-language SFT collator"
+        repository: "https://github.com/huggingface/trl"
+        commit: "0c20001ed88dc3d83b67143c3b5acd8766b1c2fb"
+        verification_date: "2026-12-22"
+        file: "trl/trainer/sft_trainer.py"
+        symbol: "DataCollatorForVisionLanguageModeling (l.274; labels l.445-448, l.563-566; default l.364; docstring l.312-315); truncation (l.521-524); SFTTrainer keep_end check (l.866-871)"
+        url: "https://github.com/huggingface/trl/blob/0c20001ed88dc3d83b67143c3b5acd8766b1c2fb/trl/trainer/sft_trainer.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; runtime behaviour with a given processor is CLM-011."]
+    applicability: "Auditing labels produced by TRL for VLM SFT."
+    curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B"], assessments: ["Incident-06.1", "Production-Source-Trace"] }
+  - id: CLM-011
+    claim: "With TRL's DataCollatorForVisionLanguageModeling at commit 0c20001ed88dc3d83b67143c3b5acd8766b1c2fb, assistant_only_loss=False and the HF LLaVA processor/model at transformers 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, image-placeholder positions carry non-ignored labels (the image token id) at runtime and therefore contribute to the training loss."
+    provenance: HYPOTHESIS
+    domain: runtime_implementation
+    concepts: [loss_mask, image_placeholder, framework_defaults]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / STATIC READING ONLY"
+    hypothesis:
+      prediction: "For a one-image sample at 336 px, (labels == image_token_id).sum() is about 576 (the expanded placeholder count) and the decoded supervised positions include prompt text."
+      measurement_target: "Per-sample counts of labels equal to the image token id, labels != -100, and decoded supervised text from the collator output, with assistant_only_loss False and True, at the pinned commits."
+      falsifying_observation: "The placeholder-label count is 0 under default flags at the pinned commits (some component masks them), in which case record which component does."
+    limitations: ["Depends on the processor and model class; other VLM classes may mask image tokens in their own code."]
+    applicability: "Deciding whether explicit placeholder masking is needed in a TRL VLM run."
+    curriculum_usage: { lessons: ["6.5"], labs: ["LAB-B"], assessments: ["Incident-06.1"] }
+  - id: CLM-012
+    claim: "At huggingface/nanoVLM commit 4e0c0961846135c2217f95e54cb4c2d66eb55e42, models/config.py TrainConfig sets lr_mp = 0.00512, lr_vision_backbone = 5e-5 and lr_language_backbone = 5e-5; train.py (l.308-325) builds three parameter groups and sets p.requires_grad = False for a group whose LR is 0, and (l.251) sets warmup_steps = max_steps * 0.03; data/collators.py VQACollator._pad_batch pads labels with -100 'so that it's ignored by the loss', whereas BaseCollator._pad_batch pads labels with pad_token_id."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [per_group_learning_rate, parameter_freezing, loss_mask]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "nanoVLM training config, parameter groups and collators"
+        repository: "https://github.com/huggingface/nanoVLM"
+        commit: "4e0c0961846135c2217f95e54cb4c2d66eb55e42"
+        verification_date: "2026-12-22"
+        file: "models/config.py; train.py; data/collators.py"
+        symbol: "TrainConfig; train param groups (l.308-325) and warmup (l.251); VQACollator._pad_batch; BaseCollator._pad_batch"
+        url: "https://github.com/huggingface/nanoVLM/blob/4e0c0961846135c2217f95e54cb4c2d66eb55e42/train.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Which collator a given nanoVLM path uses must be checked; the BaseCollator label padding is a trap only if used for labels."]
+    applicability: "Small-scale labs that switch components on and off by LR."
+    curriculum_usage: { lessons: ["6.1", "6.2", "6.5", "6.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-013
+    claim: "At TRI-ML/prismatic-vlms commit 874c5bbff52b248294a3ab97006491a7faa698e6, prismatic/conf/models.py LLaVa_v15_Reproduction_7B sets align_learning_rate = 1e-3, align_global_batch_size = 256, align_weight_decay = 0.0, finetune_learning_rate = 2e-5, finetune_global_batch_size = 128, finetune_weight_decay = 0.1 and finetune_warmup_ratio = 0.03; the file also defines Exp_7B_One_Stage and Exp_7B_Full_Finetune_Multi_Stage."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [stage_plan, single_stage_training]
+    confidence: high
+    currentness_status: "PINNED SNAPSHOT (2024)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "Prismatic model configs"
+        repository: "https://github.com/TRI-ML/prismatic-vlms"
+        commit: "874c5bbff52b248294a3ab97006491a7faa698e6"
+        verification_date: "2026-12-22"
+        file: "prismatic/conf/models.py"
+        symbol: "LLaVa_v15_Reproduction_7B; Exp_7B_One_Stage; Exp_7B_Full_Finetune_Multi_Stage"
+        url: "https://github.com/TRI-ML/prismatic-vlms/blob/874c5bbff52b248294a3ab97006491a7faa698e6/prismatic/conf/models.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Fine-tuning weight decay 0.1 differs from LLaVA-1.5's reported 0 (CLM-002); reproductions are not identical."]
+    applicability: "Comparing ablation setups behind the stage-1 debate."
+    curriculum_usage: { lessons: ["6.1", "6.3"], labs: ["LAB-C"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-014
+    claim: "Prismatic VLMs (Karamcheti et al.) report, on the LLaVA-1.5 data and its evaluation suite, 'single-stage training improving aggregate performance (p = 0.00558)' and that 'eliminating this first stage saves 20-25% of training cost' (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [single_stage_training, feature_alignment]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT / CONTESTED"
+    evidence: [{ source_type: paper, tier: 1, title: "Prismatic VLMs", authors: "Siddharth Karamcheti et al.", year: "2024", url: "https://arxiv.org/abs/2402.07865", section: "Section 4.1, Figure 4 (ICML 2024 per arXiv metadata)", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported at 7B with LLaVA-1.5 data; contradicted by CLM-015 in a different setup."]
+    contradicts: ["CLM-015"]
+    applicability: "Arguing for single-stage training."
+    curriculum_usage: { lessons: ["6.3"], labs: ["LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-015
+    claim: "Cambrian-1 (Tong et al.) varies adapter pretraining data over 0, 0.5M and 1.2M and reports that 'pre-training the connector first enhances model performance' (Finding 3) and that unfreezing the vision encoder 'benefits performance across all benchmarks except for a marginal change in knowledge benchmarks' (Finding 4); its hyperparameter table lists adapter LR 1e-3, instruction-tuning LR 2e-5, vision LR 1e-5 and batch 512 with CLIP ViT-L/14@336 and Vicuna-1.5-7B (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [feature_alignment, encoder_unfreezing, per_group_learning_rate]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT / CONTESTED"
+    evidence: [{ source_type: paper, tier: 1, title: "Cambrian-1", authors: "Shengbang Tong et al.", year: "2024", url: "https://arxiv.org/abs/2406.16860", section: "Section 3.3 Findings 3 and 4; appendix hyperparameter table (NeurIPS 2024 per arXiv metadata)", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported; adapter data sizes and batch differ from Prismatic's setup."]
+    contradicts: ["CLM-014"]
+    applicability: "Arguing for a connector-pretraining stage and for unfreezing."
+    curriculum_usage: { lessons: ["6.3", "6.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-016
+    claim: "Idefics2 (Laurençon et al.) reports that in the frozen-backbone setting approximately 15% of parameters (fully autoregressive) and 25% (cross-attention) are trained; that unfreezing all parameters 'would yield loss divergences', while LoRA stabilised training and gained 12.9 points (autoregressive) and 0.6 (cross-attention); and that its SFT computes the loss only on answer tokens, using DoRA (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [encoder_unfreezing, lora, loss_mask, trainable_fraction]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "What matters when building vision-language models?", authors: "Hugo Laurençon et al.", year: "2024", url: "https://arxiv.org/abs/2405.02246", section: "Section 3.2 Finding 3; Section 4.2", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported for the Idefics2 architectures and data."]
+    applicability: "Choosing LoRA versus full unfreezing."
+    curriculum_usage: { lessons: ["6.2", "6.5", "6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-017
+    claim: "MM1 (McKinzie et al.) runs SFT for 10k steps at batch 256, sequence length 2048 and peak LR 1e-5 with image encoder and LLM unfrozen (Appendix B.2); its image-encoder ablation (Appendix C, Fig. 10c) reports the frozen encoder better at low resolution (+2.2) and the unfrozen encoder better at 1344 px (+2.9) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [encoder_unfreezing, resolution_dependence]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "MM1", authors: "Brandon McKinzie et al.", year: "2024", url: "https://arxiv.org/abs/2403.09611", section: "Appendix B.2; Appendix C, Figure 10c", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported metric deltas at MM1's scale and benchmarks."]
+    applicability: "Deciding encoder unfreezing by resolution."
+    curriculum_usage: { lessons: ["6.7"], labs: ["LAB-E"], assessments: ["Incident-06.1", "Mastery-06"] }
+  - id: CLM-018
+    claim: "PaliGemma (Beyer et al.) uses the input layout [image..., BOS, prefix..., SEP, suffix..., EOS, PAD...] with full attention over image and prefix and causal attention on the suffix; 224/448/896 px inputs give 256/1024/4096 image tokens; Stage 1 uses 1B examples at sequence length 128; the authors 'do not freeze the image encoder' and give it a slow linear warm-up; loss on the prefix is an ablation (Fig. 5), not the default (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [prefix_lm_mask, image_placeholder, encoder_unfreezing, loss_mask]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "PaliGemma", authors: "Lucas Beyer et al.", year: "2024", url: "https://arxiv.org/abs/2407.07726", section: "Section 3.1; Section 3.2.2; Figure 5", accessed_at: "2026-12-22" }]
+    limitations: ["Prefix-LM masking is specific to this family; LLaVA-style models are fully causal."]
+    applicability: "Placeholder counts and loss placement for prefix-LM VLMs; encoder warm-up."
+    curriculum_usage: { lessons: ["6.4", "6.5", "6.7"], labs: ["LAB-B"], assessments: ["Mastery-06"] }
+  - id: CLM-019
+    claim: "LLaVA-OneVision (Li et al.) states that 'Stage-1 updates only the projector, while the subsequent stages update the full model', with a vision-encoder learning rate '5 times smaller than that for the LLM', and a base image of 729 tokens; LLaVA-OneVision-1.5 (An et al.) trains in three stages: Stage-1 projector alignment, Stage-1.5 knowledge learning, Stage-2 instruction tuning (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [stage_plan, feature_alignment, per_group_learning_rate, encoder_unfreezing]
+    confidence: high
+    currentness_status: "CURRENT PRACTICE (2024-2025)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "LLaVA-OneVision", authors: "Bo Li et al.", year: "2024", url: "https://arxiv.org/abs/2408.03326", section: "Training strategy, Table 1", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "LLaVA-OneVision-1.5", authors: "Xiang An et al.", year: "2025", url: "https://arxiv.org/abs/2509.23661", section: "Training stages", accessed_at: "2026-12-22" }
+    limitations: ["Recipe descriptions, not ablations of staging."]
+    applicability: "Current open recipes that keep a projector-alignment stage."
+    curriculum_usage: { lessons: ["6.1", "6.3", "6.4", "6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
+  - id: CLM-020
+    claim: "NVLM (Dai et al.) reports in Section 6.5 that freezing the decoder-only LLM during multimodal SFT gives poor vision-language results (citing prior work), while a cross-attention model with a frozen LLM shows a moderate drop (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [parameter_freezing, stage_plan]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "NVLM", authors: "Wenliang Dai et al.", year: "2024", url: "https://arxiv.org/abs/2409.11402", section: "Section 6.5", accessed_at: "2026-12-22" }]
+    limitations: ["Partly a statement about prior work, not a new controlled ablation."]
+    applicability: "Justifying LLM training in SFT for decoder-only VLMs."
+    curriculum_usage: { lessons: ["6.7"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-021
+    claim: "Qwen2.5-VL's phase 1 trains 'only the Vision Transformer (ViT)' and phase 2 unfreezes 'all model parameters' (Section 2.2.2); Qwen3-VL's S0 trains 'only the parameters of the MLP merger' on 67B tokens, and S1-S3 train all parameters on about 1T, 1T and 100B tokens (Section 3.1, Table 1) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [stage_plan, feature_alignment, encoder_unfreezing]
+    confidence: high
+    currentness_status: "FRONTIER PRACTICE (2025)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Qwen2.5-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2502.13923", section: "Section 2.2.2", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Qwen3-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2511.21631", section: "Section 3.1, Table 1", accessed_at: "2026-12-22" }
+    limitations: ["Pretraining-scale recipes; token counts are the report's rounded sizes."]
+    applicability: "Stage orderings other than projector-then-LLM-then-encoder."
+    curriculum_usage: { lessons: ["6.1", "6.3", "6.7"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-022
+    claim: "Keh et al. report for a 1B model that 'introducing visual tokens 80% of the way through pre-training results in a 2% average improvement' over adding them to a fully pre-trained model, on 6 tasks (abstract; ICLR 2025 per arXiv metadata); InternVL3 (Zhu et al.) reports that replacing the MLP warm-up with native multimodal pretraining is comparable on most benchmarks (Section 3.14) and states 'we restrict the loss computation exclusively to text tokens' with a weighted per-token loss (Section 2.2) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [native_multimodal_pretraining, feature_alignment, loss_mask]
+    confidence: medium
+    currentness_status: "FRONTIER (2025)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Should VLMs be Pre-trained with Image Data?", authors: "Sedrick Keh et al.", year: "2025", url: "https://arxiv.org/abs/2503.07603", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "InternVL3", authors: "Jinguo Zhu et al.", year: "2025", url: "https://arxiv.org/abs/2504.10479", section: "Sections 2.2 and 3.14", accessed_at: "2026-12-22" }
+    limitations: ["2503.07603 read at abstract level only; 1B scale.", "InternVL3 is a technical report."]
+    applicability: "Frontier alternatives to post-hoc projector alignment."
+    curriculum_usage: { lessons: ["6.3", "6.5"], labs: [], assessments: ["Mastery-06"] }
+  - id: CLM-023
+    claim: "Tang et al. (2026), with a frozen vision encoder and projector plus LoRA, report that the order of instruction-tuning data stages changes outcomes: curriculum order performs best and reverse order worst (author-reported, small-scale preprint)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [stage_order, lora]
+    confidence: medium
+    currentness_status: "FRONTIER (2026)"
+    evidence: [{ source_type: paper, tier: 1, title: "Data Organization Matters in Multimodal Instruction Tuning", authors: "Guowei Tang et al.", year: "2026", url: "https://arxiv.org/abs/2603.27744", section: "Sections 3-4", accessed_at: "2026-12-22" }]
+    limitations: ["Small-scale preprint; not replicated here."]
+    applicability: "Treating stage order as a variable."
+    curriculum_usage: { lessons: ["6.3", "6.7"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-024
+    claim: "Gröger et al. (2026; NeurIPS 2026 per arXiv comment) report that 10-20% of the 558K alignment data recovers most of the projector-training gains (Section 3.1), propose PORTAL, a training-free projector initialisation (Section 4), and report that an OCR gap remains without paired alignment data; their Table 4 lists stage I LR 1e-3, warm-up 200 steps, weight decay 5e-2 and stage II LR 2e-5, warm-up 3%, weight decay 0, although its caption calls the setup identical to LLaVA-1.5 (whose stage-1 weight decay is 0) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: staged_training
+    concepts: [feature_alignment, single_stage_training]
+    confidence: medium
+    currentness_status: "FRONTIER (2026)"
+    evidence: [{ source_type: paper, tier: 1, title: "Rethinking Projector Training in Multimodal LLMs", authors: "Fabian Gröger et al.", year: "2026", url: "https://arxiv.org/abs/2610.18598", section: "Sections 3.1 and 4; Table 4", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported at the paper's scale; OCR results not reproduced."]
+    applicability: "Shortening or replacing the alignment stage."
+    curriculum_usage: { lessons: ["6.3"], labs: ["LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-025
+    claim: "Ge et al. (2026) report that a VLM's text loss can fall without any use of the image and propose measuring visual information gain (abstract) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: training_diagnostics
+    concepts: [visual_information_gain, loss_curve_validity]
+    confidence: medium
+    currentness_status: "FRONTIER (2026)"
+    evidence: [{ source_type: paper, tier: 1, title: "What Does the Visual Encoder Buy?", authors: "Zhixuan Ge et al.", year: "2026", url: "https://arxiv.org/abs/2611.26917", section: "Abstract", accessed_at: "2026-12-22" }]
+    limitations: ["Abstract-level reading; the paper's main setting is encoder-free pretraining, a marginal fit to SFT."]
+    applicability: "Motivating shuffled-image probes during training."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-D"], assessments: ["Incident-06.1"] }
+  - id: CLM-026
+    claim: "Wu et al. (2025) report that multimodal instruction tuning degrades pretrained visual knowledge and propose modality-decoupled gradient descent (abstract) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: training_diagnostics
+    concepts: [visual_knowledge_forgetting]
+    confidence: medium
+    currentness_status: "FRONTIER (2025); boundary with Module 07"
+    evidence: [{ source_type: paper, tier: 1, title: "Mitigating Visual Knowledge Forgetting in MLLM Instruction-tuning via Modality-decoupled Gradient Descent", authors: "Junda Wu et al.", year: "2025", url: "https://arxiv.org/abs/2502.11740", section: "Abstract", accessed_at: "2026-12-22" }]
+    limitations: ["Abstract-level; forgetting is taught in Vision-Language Module 07."]
+    applicability: "Boundary pointer from unfreezing decisions to forgetting measurement."
+    curriculum_usage: { lessons: ["6.7"], labs: [], assessments: [] }
+  - id: CLM-027
+    claim: "haotian-liu/LLaVA issues report loss 0 from template/tokenizer mismatch: #779 (open: 'tokenization mismatch: 1 vs. 165 (ignored) caused the loss to be 0'), #1153 (open: Qwen2 backend, loss 0.0; a commenter traced it to a null bos_token and tokenizer rules), #1710 (open: Llama 3.1, loss always 0), #661 (open) and #375 (closed); separately #1231 (open; a commenter reports overlap_comm: false in the DeepSpeed config fixed it, unconfirmed) and #1621 (closed; reports of a DeepSpeed downgrade helping) report loss 0 or NaN tied to distributed-training configuration. These are user reports, not maintainer diagnoses; the masking mechanism is confirmed in source (CLM-004)."
+    provenance: VERIFIED_FACT
+    domain: training_diagnostics
+    concepts: [silent_zeroing, loss_curve_validity]
+    confidence: medium
+    currentness_status: "ISSUE STATE AS OF 2026-12-22"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA preprocess_v1 mismatch guard (mechanism behind the reports)"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/train/train.py"
+        symbol: "preprocess_v1 mismatch guard (about l.487)"
+        url: "https://github.com/haotian-liu/LLaVA/issues/779"
+        accessed_at: "2026-12-22"
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #1153 (open, user report): Qwen2 backend loss 0.0", url: "https://github.com/haotian-liu/LLaVA/issues/1153", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #1710 (open, user report): Llama 3.1 loss always 0", url: "https://github.com/haotian-liu/LLaVA/issues/1710", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "haotian-liu/LLaVA issue #1231 (open, user report): loss 0 tied to DeepSpeed configuration", url: "https://github.com/haotian-liu/LLaVA/issues/1231", accessed_at: "2026-12-22" }
+    limitations: ["User reports; causes in individual issues are not confirmed by maintainers."]
+    applicability: "Separating masking from system causes of loss 0."
+    curriculum_usage: { lessons: ["6.6"], labs: ["LAB-D"], assessments: ["Incident-06.1"] }
+  - id: CLM-028
+    claim: "Under mixed-precision Adam, weight-and-optimizer memory is about 2 P_frozen + 16 P_train bytes, and LLM training FLOPs per sequence token are about 6N when LLM weights train, 4N when the LLM is frozen but a module before it trains, and 2N when nothing before or inside the LLM trains. For a 0.3B encoder (width 1024), 7B LLM (hidden 4096) and mlp2x_gelu projector: projector 20,979,712 parameters; stage 1 about 14.94 GB; projector + LLM about 112.94 GB (7.56x); projector + rank-16 LoRA on q,k,v,o of 32 layers (16,777,216 parameters) about 15.20 GB; everything trainable about 117.14 GB, a delta of 14 P_V = 4.2 GB over projector + LLM; stage 1 over 558K samples of 640 tokens is about 1.0e19 LLM FLOPs."
+    provenance: DERIVED
+    domain: training_cost
+    concepts: [optimizer_memory, training_flops, trainable_fraction, lora]
+    confidence: high
+    currentness_status: "DERIVED / ANALYTICAL BOUND"
+    assumptions:
+      - "fp16/bf16 weight (2 B) and gradient (2 B), fp32 master copy (4 B) and two fp32 Adam moments (8 B) per trainable parameter; 2 B per frozen parameter."
+      - "Activations, attention-score FLOPs, the frozen encoder forward, framework buffers and ZeRO sharding are excluded."
+      - "Forward costs about 2N FLOPs per token; backward splits into activation gradients (about 2N) and weight gradients (about 2N)."
+      - "Illustrative sizes (0.3B encoder, 7B LLM, 32 layers, 640 tokens per stage-1 sample) are not measured values of any checkpoint."
+    derivation: "16 = 2 + 2 + 4 + 4 + 4. Projector = 1024*4096 + 4096 + 4096*4096 + 4096 = 20,979,712. Stage 1: 2*7.3e9 + 16*20,979,712 = 14.94e9 B. Stage 2: 2*0.3e9 + 16*(7e9 + 20,979,712) = 112.94e9 B; ratio 7.56. LoRA: 32*4*16*(4096+4096) = 16,777,216; 2*7.3e9 + 16*(20,979,712 + 16,777,216) = 15.20e9 B. All trainable: 16*(7.3e9 + 20,979,712) = 117.14e9 B; unfreezing moves P_V from 2 to 16 B: 14*0.3e9 = 4.2e9 B. Stage-1 FLOPs: the projector precedes the LLM, so activation gradients flow through the LLM but its weight gradients are skipped: 4N; 558,000*640 = 3.5712e8 tokens; 4*7e9*3.5712e8 = 1.0e19."
+    numeric_metadata: { numeric_type: analytical_bound, model: "illustrative LLaVA-1.5-like 7B", metric_definition: "bytes of weights plus optimizer state; LLM FLOPs per token" }
+    limitations: ["Peak memory is dominated by activations at large batch and 576+ image tokens per sample.", "Not a measurement; LAB A compares it with measured peaks."]
+    applicability: "Predicting per-stage memory and compute before launch."
+    curriculum_usage: { lessons: ["6.2", "6.3", "6.7"], labs: ["LAB-A"], assessments: ["Mastery-06"] }
+  - id: CLM-029
+    claim: "For one 336 px image at patch 14 (576 placeholders), a 40-token prompt and a 60-token answer, the sequence is 676 positions and the supervised share is 60/676 = 8.9%; a 2-token answer gives 2/618 = 0.32%; batching both under per-token averaging supervises 62/1294 = 4.8% of positions and gives the short sample 2/62 = 3.2% of the loss (50% under per-sample averaging); with only padding masked, 576/676 = 85.2% of labelled positions are placeholders; four images take 2304 positions, 256 over a 2048 limit before any text; PaliGemma at 896 px needs 4096 image positions."
+    provenance: DERIVED
+    domain: token_contract
+    concepts: [supervised_token_share, loss_averaging, placeholder_expansion, post_splice_truncation]
+    confidence: high
+    currentness_status: "DERIVED"
+    assumptions:
+      - "Placeholder count (336 // 14)^2 = 576 as in CLM-009 with no net extra tokens."
+      - "Prompt and answer lengths (40, 60, 2 tokens) are synthetic."
+      - "The one-position label shift inside the loss is ignored."
+      - "model_max_length 2048 as in CLM-005; PaliGemma token counts from CLM-018."
+    derivation: "576 + 40 + 60 = 676; 60/676 = 0.0888. 576 + 40 + 2 = 618; 2/618 = 0.0032. 676 + 618 = 1294; 62/1294 = 0.0479; 2/62 = 0.032. Padding-only mask labels all 676 positions; 576/676 = 0.852. 4*576 = 2304; 2304 - 2048 = 256. (896/14)^2 = 4096 > 2048."
+    limitations: ["Real token counts depend on tokenizer and template."]
+    applicability: "Label audits and truncation planning."
+    curriculum_usage: { lessons: ["6.4", "6.5", "6.6"], labs: ["LAB-B", "LAB-D"], assessments: ["Mastery-06"] }
+  - id: CLM-030
+    claim: "LLaVA-1.5's stages are ceil(558000/256) = 2,180 and ceil(665000/128) = 5,196 optimizer steps for one epoch (about 65 and 156 warm-up steps at 3%), with a 50x stage LR ratio (1e-3 / 2e-5); original LLaVA stage 1 is ceil(595000/128) = 4,649 steps; global batches 256 and 128 equal 32x8 and 16x8 per-device batches, consistent with 8 devices at gradient accumulation 1; Qwen3-VL's S0 is 67 of about 2,167B stage tokens (3.1%); a 20-25% compute saving from dropping stage 1 fits the 4N/6N model if stage 2 processes 2.0-2.7x the tokens of stage 1; a budget-matched one-stage arm adds 4T1/6 stage-2 tokens (about 297,600 samples of 800 tokens, 0.45 epoch of 665K)."
+    provenance: DERIVED
+    domain: training_cost
+    concepts: [stage_plan, learning_rate_schedule, single_stage_training]
+    confidence: high
+    currentness_status: "DERIVED"
+    assumptions:
+      - "Dataset sizes and batches from CLM-001, CLM-002, CLM-005; last partial batch kept (ceil)."
+      - "Gradient accumulation of 1 for the device-count inference; the actual hardware is unverified (CLM-003)."
+      - "Qwen3-VL token sizes are the report's rounded values (CLM-021)."
+      - "Stage-1 compute 4N and stage-2 compute 6N per token (CLM-028); encoder forward ignored; 800 tokens per stage-2 sample is assumed."
+    derivation: "558000/256 = 2179.7 -> 2180; 665000/128 = 5195.3 -> 5196; 0.03*2180 = 65.4; 0.03*5196 = 155.9. 1e-3/2e-5 = 50. 595000/128 = 4648.4 -> 4649. 256 = 32*8; 128 = 16*8. 67/(67+1000+1000+100) = 0.0309. f = 4T1/(4T1 + 6T2) -> T2/T1 = 4(1-f)/(6f): f = 0.25 -> 2.0; f = 0.20 -> 2.67. Extra tokens 4*3.5712e8/6 = 2.3808e8; /800 = 297,600; /665,000 = 0.45."
+    limitations: ["The consistency check does not verify Prismatic's accounting."]
+    applicability: "Scheduling stages and budget-matching ablations."
+    curriculum_usage: { lessons: ["6.1", "6.3"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-031
+    claim: "On a small (<=1B) LLaVA-style VLM at a fixed LLM LR of 2e-5, skipping the projector-only stage produces larger early loss and gradient-norm spikes than the two-stage recipe, but a budget-matched one-stage arm reaches final metrics within the seed spread of the two-stage arm."
+    provenance: HYPOTHESIS
+    domain: staged_training
+    concepts: [single_stage_training, feature_alignment]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Maximum loss and grad norm over the first 500 stage-2 steps are higher for the one-stage arm; final general-VQA and OCR-slice metrics of the budget-matched arm differ from the two-stage arm by less than the across-seed range."
+      measurement_target: "Per-step loss and grad norm, total LLM FLOPs, general VQA and OCR-slice metrics for three arms x at least 3 seeds, with data, LR and evaluation fixed."
+      falsifying_observation: "No difference in early spikes, or the budget-matched one-stage arm differs from the two-stage arm by more than the seed range on either metric."
+    limitations: ["Small-scale result may not transfer to 7B+ (compare CLM-014, CLM-015)."]
+    related_claims: ["CLM-014", "CLM-015", "CLM-030"]
+    applicability: "Deciding whether to keep stage 1 for a given model."
+    curriculum_usage: { lessons: ["6.3"], labs: ["LAB-C"], assessments: ["Mastery-06"] }
+  - id: CLM-032
+    claim: "On a small VLM, unfreezing the vision encoder at the LLM's LR without warm-up produces larger loss spikes than at a 5x lower LR with a linear warm-up, and unfreezing improves an OCR-heavy slice more at a higher input resolution than at a lower one."
+    provenance: HYPOTHESIS
+    domain: staged_training
+    concepts: [encoder_unfreezing, per_group_learning_rate, resolution_dependence]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "rho = 1 without warm-up shows higher early loss/grad-norm maxima than rho = 5 with warm-up; the OCR-slice gain from unfreezing is larger at the high resolution."
+      measurement_target: "Loss and per-group grad-norm curves, general and OCR-slice metrics with seed spread, for encoder frozen/LoRA/full x rho in {1, 2, 5} x two resolutions."
+      falsifying_observation: "Spikes do not differ by LR ratio, or the unfreezing gain on the OCR slice is not larger at the higher resolution."
+    limitations: ["MM1's resolution result (CLM-017) is at a much larger scale."]
+    related_claims: ["CLM-016", "CLM-017", "CLM-019"]
+    applicability: "Choosing encoder LR ratio and warm-up."
+    curriculum_usage: { lessons: ["6.7"], labs: ["LAB-E"], assessments: ["Mastery-06"] }
