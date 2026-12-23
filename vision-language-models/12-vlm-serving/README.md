@@ -35,8 +35,8 @@ Scope boundaries:
 
 **Research cutoff:** 2026-12-22.
 - Papers were checked by arXiv API or abstract page; ModServe, EPD, Rocks-Pebbles-Sand, FastV and Sarathi-Serve sections were read via PDF text extraction. All paper gains are author-reported.
-- vLLM, SGLang, transformers, FastV and VisionZip were read statically at the commits in §05 on 2026-12-22. Nothing was executed against an engine. GitHub issue timings are reporter-measured and were not reproduced.
-- Open verification items: the publication venues of SARATHI, Sarathi-Serve, VisionZip and VisPruner (TODO_VERIFY, CLM-018), and the Qwen3-VL factor-32 resize in an engine's serving path (TODO_VERIFY, CLM-008).
+- vLLM, SGLang, transformers, FastV and VisionZip were read statically at the commits in §05 on 2026-12-22; a verification pass on 2026-12-23 re-read FastV, vLLM's Qwen3-VL path, the cited issues and advisories, and the venue records. Nothing was executed against an engine. GitHub issue timings are reporter-measured and were not reproduced.
+- No verification items are open. The Qwen3-VL factor-32 serving path (CLM-008) is confirmed by a static trace of vLLM's `qwen3_vl.py`, not by a run; venues are in CLM-018.
 - The earlier revision's GPU throughput, iteration-time and TFLOP/s figures were illustrative; they are removed, not re-labelled as measurements.
 
 **Module Orientation**
@@ -151,7 +151,7 @@ The learner should be able to name which boundary a given symptom crosses before
 - The same image can cost very different $N_v$ on two deployments of the "same" model: the checkpoint's preprocessor config, the library default and per-request overrides are three different contracts. vLLM's Qwen2-VL path passes `max_pixels = size["longest_edge"]` from the loaded processor config (**O**, CLM-004).
 - "Tiles × 576" is a simplification. The LLaVA-NeXT count adds newline tokens and drops padded rows (**O**, CLM-005).
 - GQA changes absolute capacity, not the ratio of image to text requests: the ratio of their KV equals the ratio of their token counts (**D**, CLM-009).
-- Frontier note: Qwen3-VL-8B's preprocessor uses patch 16 and merge 2, so its resize factor is 32, not 28, with `shortest_edge` 65,536 and `longest_edge` 16,777,216 (**O**, CLM-007). That an engine applies exactly this factor in its Qwen3-VL serving path is not yet traced (TODO_VERIFY, CLM-008).
+- Frontier note: Qwen3-VL-8B's preprocessor uses patch 16 and merge 2, so its resize factor is 32, not 28, with `shortest_edge` 65,536 and `longest_edge` 16,777,216 (**O**, CLM-007). vLLM's `Qwen3VLProcessingInfo._get_vision_info` calls transformers' `smart_resize` with `factor = patch_size * merge_size` and `min_pixels`/`max_pixels` from `size["shortest_edge"]`/`size["longest_edge"]` (**O**, static trace, not run; CLM-008).
 
 **Quantitative Model / Derivation:**
 
@@ -177,7 +177,7 @@ Step by step:
 5. Multiply by $b$, and compare per-request KV to your free KV budget.
 
 **Break cases:**
-- Using the library default `max_pixels` in capacity planning while the server loads the checkpoint's 12,845,056: every screenshot costs 2.2× the plan (**D**, CLM-009).
+- Using the library default `max_pixels` in capacity planning while the server loads the checkpoint's 12,845,056: a full-HD screenshot costs 2.2× the plan, while images already under 1,003,520 pixels do not change (Guided Practice (a)) (**D**, CLM-009).
 - Assuming 576 tokens per tile for an AnyRes model: off by the newline and unpadding terms.
 - Planning a Qwen3-VL fleet with factor 28: wrong grid, wrong count.
 - Counting visual KV but not the image request's own text tokens.
@@ -189,7 +189,7 @@ Step by step:
 - The same screenshot under `max_pixels` 1,003,520: $\beta = \sqrt{2{,}073{,}600 / 1{,}003{,}520}$, resized to 728 × 1316, $26 \cdot 47 = 1{,}222$ tokens, 66.8 MiB: a 2.2× change from one knob (**D**, CLM-009).
 - LLaVA-NeXT 672 × 672: $576 + 48^2 + 48 = 2{,}928$ tokens, 1,464 MiB at 0.5 MiB, not $5 \times 576 = 2{,}880$ (**D**, CLM-009).
 - Capacity in an illustrative 12 GiB of free KV: $\lfloor 12 \cdot 2^{30} / (2{,}691 \cdot 57{,}344) \rfloor = 83$ screenshots' visual KV, versus 449 text turns of 500 tokens. The ratio 2,691/500 = 5.38 is the same for any $b$ (**D**, CLM-009).
-- What-if, not verified in an engine: under Qwen3-VL's factor 32 and limits the same screenshot would be 1088 × 1920 and $34 \cdot 60 = 2{,}040$ tokens (TODO_VERIFY, CLM-008). No KV figure: its decoder config was not read.
+- Qwen3-VL-8B (factor 32, limits 65,536 / 16,777,216; static trace of vLLM, not run): the same screenshot becomes 1088 × 1920 and $34 \cdot 60 = 2{,}040$ placeholder tokens, excluding the vision start/end tokens (**O**, CLM-008). Its decoder config (36 layers, 8 KV heads, head dim 128, bf16) gives $b = 2 \cdot 36 \cdot 8 \cdot 128 \cdot 2 = 147{,}456$ B = 144 KiB, so the screenshot holds 286.9 MiB of KV: fewer tokens than Qwen2-VL-7B but about twice the bytes (**O**, CLM-008).
 
 **Knowledge Check:** Why does GQA leave the image-to-text capacity ratio unchanged? A 1080 × 1920 screenshot costs 2,691 tokens on one Qwen2-VL server and 1,222 on another with the same weights. Name two places the difference can come from.
 
@@ -214,7 +214,7 @@ Step by step:
 **Concepts & Definitions:**
 - **Stage spans:** preprocessing (decode, resize), encoder pass, projector, decoder prefill, first decode step; plus queueing before any of them.
 - **Encoder share of TTFT:** encoder span divided by TTFT on an otherwise idle engine.
-- **Measured encoder shares (author-reported):** ModServe reports image encoding at 79% and 65% of TTFT for the cross-attention models Llama3.2-11B and 90B, and 25% and 54% for the decoder-only InternVL-26B and NVLM-D-72B, with preprocessing a minor share (**O**, CLM-010).
+- **Measured encoder shares (author-reported):** ModServe reports image encoding at 79% and 65% of TTFT for the cross-attention models Llama3.2-11B and 90B, and 25% and 54% for the decoder-only InternVL-26B and NVLM-D-72B, with preprocessing a minor share. These shares are stated in the Section 3.1 text and plotted in Figure 5, not tabulated; TTFT there is preprocessing + encoding + LLM prefill at the default tensor parallelism of ModServe's Table 1 (**O**, CLM-010).
 - **Cross-attention VLM:** image features enter the decoder through cross-attention layers instead of as prompt positions, so decoder prefill sees few or no visual positions while the encoder still runs. Its encoder share is therefore not comparable one-to-one with decoder-only models (**O**, CLM-010).
 - **First-order FLOP model:** $F \approx 2PN$ forward FLOPs for $P$ parameters and $N$ tokens. It predicts work, not time.
 
@@ -286,8 +286,8 @@ Step by step:
 - An encoder cache hit skips the encoder pass; a prefix cache hit skips decoder prefill for the shared prefix. They are different savings with different keys.
 - A hit is a claim: "the features I return are what this model would compute for this input with this preprocessing". The key must cover everything that changes the features: pixels and shape, processor settings (`max_pixels`, tiling), and the model.
 - Identity defects are not hypothetical:
-  - CVE-2025-46722: the hasher used only `obj.tobytes()`, so a 30 × 100 and a 100 × 30 image with equal bytes collided; fixed by hashing shape (**O**, CLM-017).
-  - GHSA-p92p-rxj5-7p2x (affected < 0.31.0): API-process and engine caches evicted independently, so a reused client uuid served a stale tensor (**O**, CLM-017).
+  - CVE-2025-46722 (affected ≥ 0.7.0, patched 0.9.0): the hasher used only `obj.tobytes()`, so a 30 × 100 and a 100 × 30 image with equal bytes collided; fixed by hashing shape (**O**, CLM-017).
+  - GHSA-p92p-rxj5-7p2x (affected < 0.31.0): API-process and engine caches evicted independently, so a reused client uuid resolved to a stale tensor. The advisory's headline impact is an unauthenticated crash of the whole engine when that tensor has a different row count; stale content is the milder case (**O**, CLM-017).
   - vLLM issue 55547 on client uuids as cache keys is still open, and the uuid path has no content binding at the pinned commit. The scheduler's `_reject_on_encoder_cache_embed_mismatch` exists because "A client-provided multimodal UUID may have been reused for different content." (**O**, CLM-016, CLM-017).
   - SGLang issue 44641: caller-declared `mm_hashes` controlled prefix-cache identity (closed); issue 53918 (open) reports occasional descriptions of another request's image, root cause not established (**O**, CLM-017).
 - In a multi-tenant endpoint, a cache keyed by anything a client controls is a cross-tenant channel: one tenant can make another receive features for a different image.
@@ -347,10 +347,10 @@ Step by step:
 
 **Concepts & Definitions:**
 - **Token budget $B$:** the most tokens one engine iteration processes: one per running decode plus the prefill tokens scheduled in that iteration.
-- **Chunked prefill:** split a long decoder prefill into chunks that fit the leftover budget so decodes run every iteration. SARATHI piggybacks decodes onto prefill chunks; Sarathi-Serve picks the budget as the largest batch that meets the TBT SLO, found by profiling, and reports that a 257-token chunk can cost about 32% more prefill time than a 256-token one from tile quantization (author-reported) (**O**, CLM-020). Venues of both are TODO_VERIFY (CLM-018).
+- **Chunked prefill:** split a long decoder prefill into chunks that fit the leftover budget so decodes run every iteration. SARATHI piggybacks decodes onto prefill chunks; Sarathi-Serve picks the budget as the largest batch that meets the TBT SLO, found by profiling, and reports that a 257-token chunk can cost about 32% more prefill time than a 256-token one from tile quantization (author-reported) (**O**, CLM-020). SARATHI is an arXiv preprint; Sarathi-Serve appeared at OSDI 2024 (**O**, CLM-018).
 - **vLLM defaults:** chunked prefill is on by default (off for encoder-decoder models); the encoder compute budget per step equals $B$ (**O**, CLM-014).
 - **Long-prefill cap and image-boundary rule:** vLLM's scheduler caps one long prefill per step with `long_prefill_token_threshold`, and with `disable_chunked_mm_input` rolls a chunk back to before an image instead of splitting the image's tokens (**O**, CLM-022).
-- **Encoder stall:** the vision encoder runs atomically per item. vLLM issue 69844 (open RFC, 2026-11-25) reports that on an RTX 3090 with Qwen2.5-VL-7B, six 4K images push decode p99 ITL from 22.08 ms to 534.00 ms, and with video p99 ITL stays at 1,435 ms even at `max_num_batched_tokens` = 256 (reporter-measured) (**O**, CLM-022).
+- **Encoder stall:** the vision encoder runs atomically per item. vLLM issue 69844 (open RFC, 2026-11-25) reports that on an RTX 3090 with Qwen2.5-VL-7B, six 4K images push decode p99 ITL from 22.08 ms to 534.00 ms, and with video p99 ITL stays at 1,435 ms even at `max_num_batched_tokens` = 256 (reporter-measured). A commenter's H100 run of Qwen3-VL-8B on v0.33.0 saw a much smaller p99 effect (27 ms versus 24 ms for a same-length text control) but a large maximum (431 versus 123 ms), so how far the stall reaches p99 depends on encoder speed and image rate (commenter-measured) (**O**, CLM-022).
 
 **Mechanism Explanation:**
 - Without chunking, a 3,000-token image prompt runs as one long iteration and every running decode waits for it.
@@ -476,7 +476,7 @@ Step by step:
 
 **Concepts & Definitions:**
 - **Pooling / merging before the decoder:** fixed spatial reduction (for example 2 × 2) applied to every image.
-- **In-LLM pruning after layer $K$:** run the first $K$ decoder layers on all visual tokens, rank them, drop a fraction $R$. FastV ranks image positions by the last token's head-averaged attention at layer $K$ (`topk(ATTENTION_RANK)`) and reports about 45% FLOPs reduction at $K = 2$, $R = 50\%$ (author-reported); its in-place drop path is marked "KV-Cache not supported" at the pinned commit (**O**, CLM-028).
+- **In-LLM pruning after layer $K$:** run the first $K$ decoder layers on all visual tokens, rank them, drop a fraction $R$. FastV ranks image positions by the last token's head-averaged attention at layer $K$ (`topk(ATTENTION_RANK)`) and reports about 45% FLOPs reduction at $K = 2$, $R = 50\%$ (author-reported); at the pinned commit its in-place drop path in `modeling_llama.py` is marked "KV-Cache not supported", and a separate `modeling_llama_fastv_kvcache.py` prunes the KV cache (**O**, CLM-028).
 - **Text-guided pruning:** SparseVLM reports 54% fewer FLOPs but only 37% lower CUDA latency at 97% of accuracy on LLaVA (author-reported) (**O**, CLM-030).
 - **Pre-LLM selection:** choose tokens before the decoder. VisionZip keeps "dominant" tokens by CLS attention at encoder layer −2 and merges the rest by similarity into "contextual" tokens, reporting 8× faster prefill; VisPruner reports that text-visual attention shifts and is a weak importance signal and selects from visual cues instead (author-reported) (**O**, CLM-030).
 - **Positional bias of pruning:** FEATHER finds early in-LLM pruning drops tokens toward the top of the image and fails localization while other benchmarks look fine, and adds uniform sampling as a fix (**O**, CLM-030).
@@ -484,7 +484,7 @@ Step by step:
 **Mechanism Explanation:**
 - Reduction lowers $N_v$ for some or all layers, which lowers prefill FLOPs and KV. Whether it lowers latency depends on what dominated latency (Lesson 12.2) and on implementation.
 - FLOPs ≠ latency. FastV's README lists first-token latency 0.203 → 0.155 s at $R = 50\%$ and 0.124 s at $R = 75\%$ in one setup, and separately states that with KV cache enabled the latency gain is only about 8% for single images (up to 25% on video). These are different setups and must not be merged (**O**, CLM-028). SparseVLM's 54% FLOPs versus 37% latency shows the same gap (**O**, CLM-030).
-- In-LLM attention-score pruning needs the attention weights, which fused attention kernels do not materialize; FastV's in-place path does not support KV cache at the pinned commit (**O**, CLM-028). Pre-LLM selection leaves the decoder and its kernels unchanged.
+- In-LLM attention-score pruning needs the attention weights at layer $K$, which fused attention kernels do not materialize. FastV ships two paths at the pinned commit: the in-place token drop in `modeling_llama.py`, marked "KV-Cache not supported", and `modeling_llama_fastv_kvcache.py`, which slices the cached keys and values to the kept image positions (`past_key_value[0][:,:,keep_indexs,:]`). Its README calls the latter static KV-cache pruning: every decode token attends to the same pruned image set, which differs from the paper's method, and reports lower memory with it (**O**, CLM-028). Pre-LLM selection leaves the decoder and its kernels unchanged.
 - Pre-LLM methods also shrink what an E→P hop transfers (Lesson 12.5); in-LLM pruning does not.
 - Every method discards spatial detail. Small text, dense tables, counting and localization fail first, and a position-biased score can fail them while average accuracy looks fine (**O**, CLM-030). The prediction to test: the strongest setting that keeps a photo slice within 2 points loses more than 2 points on a localization or small-text slice, and its TTFT gain is below its FLOPs gain (**H**, CLM-031).
 
@@ -507,7 +507,7 @@ Step by step:
 
 **Break cases:**
 - Enabling pruning on average accuracy alone: localization and small-text slices collapse (CLM-030).
-- Expecting FastV-style pruning to cut decode-time memory with KV cache on: the in-place path does not support it at the pinned commit (CLM-028).
+- Assuming every FastV code path prunes the KV cache, or that none does: the in-place `modeling_llama.py` path is marked unsupported, while `modeling_llama_fastv_kvcache.py` prunes the cache statically (CLM-028). Name the path or engine port before attributing decode-memory savings to it.
 - Pruning inside the LLM when the encoder dominates TTFT: FLOPs fall, TTFT barely moves.
 - Quoting the paper's FLOPs reduction as a TTFT reduction.
 
@@ -539,8 +539,8 @@ Step by step:
 
 **Concepts & Definitions:**
 - **Admission limits:** caps checked before work starts: decoded pixel count, `max_pixels` for the resize, images or frames per request, bytes per upload, and visual tokens per request.
-- **Decompression bomb / limit bypass:** an input whose decoded size is far larger than its bytes, or a format path that skips the pixel check. GHSA-g284-v48f-44r4: a crafted ICNS file bypassed pixel limits and exhausted API-server memory (affected < 0.35.0) (**O**, CLM-032).
-- **Failure isolation:** one bad request fails alone. GHSA-gq5q-89c7-vhvx (CVE-2026-115914): a valid half-black/half-white image to DeepSeek-OCR made `sum(pixel_values) == 0` trip an assertion that brought the whole engine down (reporter-verified on 0.30.0); vLLM issue 55546 (open): one bad multimodal item kills the V1 engine instead of failing that request (**O**, CLM-032).
+- **Decompression bomb / limit bypass:** an input whose decoded size is far larger than its bytes, or a format path that skips the pixel check. GHSA-g284-v48f-44r4: a crafted ICNS file bypassed pixel limits and exhausted API-server memory (affected ≥ 0.25.0, < 0.35.0; patched 0.35.0) (**O**, CLM-032).
+- **Failure isolation:** one bad request fails alone. GHSA-gq5q-89c7-vhvx (CVE-2026-115914): a valid half-black/half-white image to DeepSeek-OCR made `sum(pixel_values) == 0` trip an assertion that brought the whole engine down (reporter-verified on 0.30.0, patched 0.32.0); vLLM issue 55546 (open): one bad multimodal item kills the V1 engine instead of failing that request (**O**, CLM-032).
 - **Flag quality gate:** every serving flag that touches the vision path needs an A/B quality check. vLLM issue 61681 (open, user-reported on v0.31.0): `--mm-encoder-tp-mode data` returned wrong image and video answers with no error (**O**, CLM-032).
 - **Cache isolation:** cache keys a client cannot steer (Lesson 12.3; CLM-016, CLM-017).
 
@@ -600,7 +600,7 @@ Step by step:
 
 **REFERENCE / BASELINE**
 - [Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180) — Kwon et al., SOSP 2023. Reading pointer: Section 1 and Figure 2 (20.4–38.2% KV utilization before paging) (**O**, CLM-001).
-- [SARATHI: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills](https://arxiv.org/abs/2308.16369) — Agrawal et al. (2023), Section 4.3; and [Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve](https://arxiv.org/abs/2403.02310) — Agrawal et al. (2024), Sections 4.1–4.3. Venues TODO_VERIFY (CLM-018) (**O**, CLM-020).
+- [SARATHI: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills](https://arxiv.org/abs/2308.16369) — Agrawal et al. (2023), arXiv preprint, Section 4.3; and [Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve](https://arxiv.org/abs/2403.02310) — Agrawal et al., OSDI 2024, Sections 4.1–4.3 (**O**, CLM-018, CLM-020).
 - [Improved Baselines with Visual Instruction Tuning](https://arxiv.org/abs/2310.03744) — Liu et al., CVPR 2024: CLIP ViT-L/336 + MLP projector, 576 tokens (**O**, CLM-002).
 - [An Image is Worth 1/2 Tokens After Layer 2](https://arxiv.org/abs/2403.06764) — Chen et al., ECCV 2024 Oral: Eq. 5, Table 1 (**O**, CLM-028).
 
@@ -615,14 +615,14 @@ Step by step:
 - [Qwen2-VL](https://arxiv.org/abs/2409.12191) native resolution: `max_pixels` trades legibility against tokens; no single resolution is best (**O**, CLM-006).
 - Encoder share of TTFT: [ModServe](https://arxiv.org/abs/2502.00937), ACM SoCC 2025, Section 3.1 / Figure 5 (**O**, CLM-010).
 - Disaggregation: [EPD Disaggregation](https://arxiv.org/abs/2501.05460), ICML 2025 (**O**, CLM-024); ModServe (**O**, CLM-025); [ElasticMM](https://arxiv.org/abs/2507.10069), NeurIPS 2025 Oral (**O**, CLM-024).
-- Token reduction method and ratio, per slice: [SparseVLM](https://arxiv.org/abs/2410.04417), ICML 2025; [VisionZip](https://arxiv.org/abs/2412.04467); [Beyond Text-Visual Attention (VisPruner)](https://arxiv.org/abs/2412.01818); [Feather the Throttle](https://arxiv.org/abs/2412.13180), ICCV 2025 (**O**, CLM-030).
+- Token reduction method and ratio, per slice: [SparseVLM](https://arxiv.org/abs/2410.04417), ICML 2025; [VisionZip](https://arxiv.org/abs/2412.04467), CVPR 2025; [Beyond Text-Visual Attention (VisPruner)](https://arxiv.org/abs/2412.01818), ICCV 2025; [Feather the Throttle](https://arxiv.org/abs/2412.13180), ICCV 2025 (**O**, CLM-018, CLM-030).
 
 **FRONTIER / NEWER WORK** (author-reported; none replaces a measured baseline):
 - [Rocks, Pebbles and Sand: Modality-aware Scheduling for Multimodal Large Language Model Inference](https://arxiv.org/abs/2603.26498) — Papaioannou et al. (2026), SIGOPS ATC 2026 per the PDF header: disaggregation can idle 60–70% of capacity; model-dependent winner (**O**, CLM-026).
 - [A Matter of Stages: Energy-Latency Trade-offs in Multimodal LLM Serving](https://arxiv.org/abs/2611.21165) — Sun et al. (2026), preprint: EPD saves energy but raises mean TTFT (**O**, CLM-026).
 - [Visual Cache Reuse for Efficient Multimodal Inference](https://arxiv.org/abs/2610.25136) — Gao et al. (2026), preprint: approximate visual KV reuse, with a correctness warning (**O**, CLM-019).
 - [MPIC: Position-Independent Multimodal Context Caching System for Efficient MLLM Serving](https://arxiv.org/abs/2502.01960) — Zhao et al. (2025), preprint (**O**, CLM-019).
-- Encoder stall under chunked prefill: [vLLM issue 69844](https://github.com/vllm-project/vllm/issues/69844), open RFC at the cutoff; no merged fix at the pinned commit (**O**, CLM-022).
+- Encoder stall under chunked prefill: [vLLM issue 69844](https://github.com/vllm-project/vllm/issues/69844), open RFC at the cutoff; no merged fix at the pinned commit; reporter- and commenter-measured on different GPUs and models (**O**, CLM-022).
 - Not covered and not cited: EPD-Serve, UnifiedServe, HydraInfer, ADSC and the Qwen3-VL technical report were listed in the dossier but not read for any claim here.
 
 **LEGACY / INSUFFICIENT:**
@@ -643,11 +643,12 @@ Step by step:
 | vllm @ same | `vllm/v1/core/sched/scheduler.py` | encoder budget (l.855), long-prefill cap (l.880–926), `_reject_on_encoder_cache_embed_mismatch` (l.2312), `_try_schedule_encoder_inputs` (l.2415), `disable_chunked_mm_input` (l.2513) | what is chunked (decoder tokens) and what is not (encoder pass) (**O**, CLM-014, CLM-016, CLM-022) |
 | vllm @ same | `vllm/multimodal/processing/inputs.py`; `vllm/multimodal/hasher.py` | `get_mm_hashes` (l.55); `MultiModalHasher` (l.85) | `content:` versus `uuid:` identity; shape in hash (**O**, CLM-016) |
 | vllm @ same | `vllm/model_executor/models/llava_next.py`; `qwen2_vl.py`; `vision.py` | `get_num_image_tokens` (l.109); `_get_vision_info`; `get_num_selected_vision_tokens` (l.189) | visual token counts per contract (**O**, CLM-002, CLM-004, CLM-005) |
+| vllm @ same | `vllm/model_executor/models/qwen3_vl.py` | `Qwen3VLProcessingInfo` (l.737), `_get_vision_info` (l.830), `smart_resize = image_smart_resize` (l.868) | Qwen3-VL resize factor `patch_size * merge_size` = 32 and limits from `size` (**O**, CLM-008) |
 | vllm @ same | `docs/features/disagg_encoder.md` | E / PD via EC connector | documented encoder disaggregation (**O**, CLM-024) |
 | sgl-project/sglang @ `9481bceea828b00a848a8ab9c3ef0e59f1af9463` | `python/sglang/srt/managers/mm_prefix_key.py`; `python/sglang/srt/disaggregation/encoder/receiver.py` | `media_prefix_for_prompt` (l.19); `EncoderBootstrapServer` (l.107), `MMReceiverBase` (l.2034) | media identity in prefix keys; encoder-disaggregation receive side (**O**, CLM-017, CLM-024) |
 | huggingface/transformers @ `0012fdd57534259b2415c32ae0b7430bdf6bc4ea` | `src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py`; `src/transformers/models/llava_next/configuration_llava_next.py` | `smart_resize` (l.63); `LlavaNextConfig` | resize rule and defaults; grid pinpoints (**O**, CLM-004, CLM-005) |
 | huggingface/transformers @ `e5bbd1d6fe33295fa200d34dabfbc20579d249cf` | `src/transformers/models/llama/configuration_llama.py` | `LlamaConfig` defaults | 32 layers, 32 heads, hidden 4096 (read 2026-11-28) (**O**, CLM-002) |
-| pkunlp-icler/FastV @ `d1659729b5bf1be225e99ee15783deeea80f63b1` | `src/transformers/src/transformers/models/llama/modeling_llama.py`; `README.md` | token drop block (~l.729); "aokvqa results" | attention top-k at layer K; "KV-Cache not supported"; latency table (**O**, CLM-028) |
+| pkunlp-icler/FastV @ `d1659729b5bf1be225e99ee15783deeea80f63b1` | `src/transformers/src/transformers/models/llama/modeling_llama.py`; `modeling_llama_fastv_kvcache.py` (same directory); `README.md` | token drop block (~l.729); KV slice (l.757–806); "aokvqa results", "Support KV Cache" | attention top-k at layer K; in-place path "KV-Cache not supported"; static KV-cache pruning in the second file; latency table (**O**, CLM-028) |
 | dvlab-research/VisionZip @ `8f86b55c6f000eb033e6912538af2dd7dcb30502` | `visionzip/clip_encoder.py` | `CLIPVisionTower_VisionZip.forward` (l.28) | dominant + contextual token selection before the LLM (**O**, CLM-030) |
 | Hugging Face model configs | `llava-hf/llava-1.5-7b-hf` @ `b234b804…`; `Qwen/Qwen2-VL-7B-Instruct` @ `eed13092…`; `Qwen/Qwen2.5-VL-7B-Instruct` @ `cc594898…`; `Qwen/Qwen3-VL-8B-Instruct` @ `0c351dd0…` | `config.json`, `preprocessor_config.json` | decoder KV shape and pixel limits (**O**, CLM-002, CLM-003, CLM-007) |
 
@@ -665,7 +666,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** hand counts from the deployed configs match engine `prompt_tokens` minus the text-only baseline exactly; changing only `max_pixels` changes a 1080 × 1920 screenshot's count by 2.2× on Qwen2-VL-7B (**D**, CLM-009).
 - **Independent Variables:** model (a LLaVA-family and a Qwen2-VL-family checkpoint), image size and aspect, `max_pixels`, tiling grid.
 - **Dependent Variables:** hand $N_v$, engine $N_v$, KV per request, KV usage reported by the engine, requests admitted at a fixed KV budget.
-- **Break & Falsify:** load the processor with library defaults instead of the checkpoint config; send non-square AnyRes images; count Qwen3-VL with factor 28 and then 32 and compare with the engine.
+- **Break & Falsify:** load the processor with library defaults instead of the checkpoint config; send non-square AnyRes images; count Qwen3-VL with factor 28 and then 32 and compare with the engine (the static trace predicts 32, CLM-008).
 - **Alignment:** Lesson 12.1.
 - **Effort Estimate:** 3h.
 
@@ -692,7 +693,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB D — Mixed-Traffic Scheduling, Encoder Stalls, and Disaggregation Replay
 
 - **Objective:** measure how image bursts change text ITL under chunked prefill, separate decoder-chunk interference from encoder stalls, and compare a shared pool with an E / PD configuration on the same replay.
-- **Pre-Registered Hypothesis:** image-burst p99 ITL tracks per-item encoder time and does not fall with $B$ the way text-burst ITL does (**H**, CLM-023); whether E / PD beats the shared pool depends on encoder share and per-stage utilization (**O**, CLM-026).
+- **Pre-Registered Hypothesis:** image-burst p99 ITL tracks per-item encoder time and does not fall with $B$ the way text-burst ITL does, with the effect strongest in the maximum and extreme tail when encoder passes are short (**H**, CLM-023); whether E / PD beats the shared pool depends on encoder share and per-stage utilization (**O**, CLM-026).
 - **Independent Variables:** $B$ (256, 1024, 4096), image share and resolution, image admission cap, topology (shared, E / PD), interconnect.
 - **Dependent Variables:** per-iteration duration tagged by encoder activity, text ITL p50/p99, image TTFT p50/p99, preemptions, per-stage utilization, GPU-hours per successful request.
 - **Break & Falsify:** a same-length text-only control; disable chunked prefill; send a burst of 4K screenshots during steady chat; move the encoder pool to TCP.
@@ -705,7 +706,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** the strongest setting within 2 points on photo-QA loses more than 2 points on localization or small text, and TTFT falls less than FLOPs (**H**, CLM-031).
 - **Independent Variables:** method, reduction ratio, pruning layer $K$, image resolution, KV cache on/off.
 - **Dependent Variables:** per-slice accuracy with bootstrap intervals, $N_v$, KV per request, predicted FLOPs, measured TTFT, kept-token heatmaps.
-- **Break & Falsify:** small text in a corner; counting and grounding questions; compare FastV-style pruning with KV cache on and off (CLM-028).
+- **Break & Falsify:** small text in a corner; counting and grounding questions; compare FastV's in-place path with its static KV-cache-pruning path, and report decode memory for each (CLM-028).
 - **Alignment:** Lesson 12.6.
 - **Effort Estimate:** 3h.
 
@@ -744,8 +745,11 @@ assert round(1_222 * b_qwen / MiB, 1) == 66.8 and round(2_691 / 1_222, 1) == 2.2
 assert 576 + 48 * 48 + 48 == 2_928 and 2_928 * 0.5 == 1_464 and 5 * 576 == 2_880
 assert 12 * 1024 ** 3 // (2_691 * b_qwen) == 83 and 12 * 1024 ** 3 // (500 * b_qwen) == 449
 assert round(2_691 / 500, 2) == 5.38
-hb, wb = smart_resize(1080, 1920, f=32, lo=65_536, hi=16_777_216)   # TODO_VERIFY path (CLM-008)
+hb, wb = smart_resize(1080, 1920, f=32, lo=65_536, hi=16_777_216)   # vLLM qwen3_vl path, static trace (CLM-008)
 assert (hb, wb) == (1088, 1920) and (hb // 32) * (wb // 32) == 2_040
+b_q3 = kv_bytes(36, 8, 128)
+assert b_q3 == 147_456 and b_q3 / 1024 == 144 and 2_040 * b_q3 == 300_810_240
+assert round(2_040 * b_q3 / MiB, 1) == 286.9
 # Guided practice 12.1 (a)
 for cap in (12_845_056, 1_003_520):
     hb, wb = smart_resize(720, 1280, hi=cap)

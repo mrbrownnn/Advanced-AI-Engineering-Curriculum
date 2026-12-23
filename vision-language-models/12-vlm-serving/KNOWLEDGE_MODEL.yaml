@@ -106,7 +106,7 @@ mechanisms:
     derived_from: ["MECH-02"]
   - id: "MECH-04"
     description: "Chunked prefill bounds decoder tokens per iteration by the token budget, but the vision encoder runs atomically per item, so iterations containing an encoder pass stall every running decode by about t_enc."
-    evidence_ids: ["CLM-014", "CLM-020", "CLM-022"]
+    evidence_ids: ["CLM-014", "CLM-018", "CLM-020", "CLM-022"]
     derived_from: ["MECH-01", "MECH-02"]
   - id: "MECH-05"
     description: "Encode/prefill/decode disaggregation removes encoder stalls from decode and scales stages separately, at the cost of a transfer hop and idle capacity when one stage dominates."
@@ -114,7 +114,7 @@ mechanisms:
     derived_from: ["MECH-02", "MECH-04"]
   - id: "MECH-06"
     description: "Visual token reduction lowers N_v before or inside the decoder; in-LLM attention pruning needs attention weights and can be position-biased, pre-LLM selection keeps kernels unchanged, and FLOPs savings exceed latency savings."
-    evidence_ids: ["CLM-028", "CLM-030"]
+    evidence_ids: ["CLM-018", "CLM-028", "CLM-030"]
     derived_from: ["MECH-01"]
   - id: "MECH-07"
     description: "A shared VLM endpoint decodes untrusted media in-process; admission limits checked before decode bound memory and KV per request, and per-request failure isolation keeps one input from stopping the engine."
@@ -165,7 +165,7 @@ implementation_mechanisms:
     evidence_ids: ["CLM-022", "CLM-024"]
     derived_from: ["MECH-04", "MECH-05"]
   - id: "IMPL-05"
-    description: "FastV in-place drop path (attention top-k at layer K, KV cache unsupported) and VisionZip CLS-attention dominant plus merged contextual tokens before the LLM."
+    description: "FastV in-place drop path (attention top-k at layer K, marked KV-cache unsupported) and its separate static KV-cache pruning file, and VisionZip CLS-attention dominant plus merged contextual tokens before the LLM."
     evidence_ids: ["CLM-028", "CLM-030"]
     derived_from: ["MECH-06"]
 
@@ -219,15 +219,7 @@ research_connections:
     evidence_ids: ["CLM-019", "CLM-030"]
     derived_from: ["MECH-03", "MECH-06"]
 
-todo_verify:
-  - id: "TODO-01"
-    description: "Trace an engine's Qwen3-VL serving path to confirm smart_resize at factor 32 with the 65536/16777216 limits (2,040 tokens for 1080x1920)."
-    evidence_ids: ["CLM-008"]
-    derived_from: ["IMPL-01"]
-  - id: "TODO-02"
-    description: "Confirm publication venues of SARATHI, Sarathi-Serve, VisionZip and VisPruner."
-    evidence_ids: ["CLM-018"]
-    derived_from: ["MECH-04", "MECH-06"]
+todo_verify: []
 
 candidate_capabilities:
   - { capability: "Build a visual token and KV ledger from deployed configs and reconcile it with engine counts.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01"] }

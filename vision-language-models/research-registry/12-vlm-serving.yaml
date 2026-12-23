@@ -1,7 +1,7 @@
 module: "12-vlm-serving"
 registry_version: "1.0.0"
 research_cutoff: "2026-12-22"
-change_reason: "First core-format revision of VLM serving, split from vision-language-models/07-vlm-serving (audited 2026-11-28). Written from the 2026-12-22 dossier: arXiv ids, titles and dates from the arXiv API or abstract pages; vLLM, SGLang, transformers, FastV and VisionZip read statically at pinned commits; Hugging Face model configs read at pinned revisions; GitHub issues and security advisories read on 2026-12-22. Changes against the old module: the 'encoder is a small share of TTFT' claim is replaced by ModServe's workload-dependent measurement (up to 79% of TTFT, author-reported); chunked prefill is taught as not chunking the vision encoder (vLLM issue 69844, open RFC); security is in scope (cache identity, engine-killing inputs, decompression limits); all illustrative TFLOP/s and iteration-time figures from the old module are removed. Paper gains are author-reported; issue timings are reporter-measured and not reproduced here. Two items stay TODO_VERIFY: four paper venues (CLM-018) and the Qwen3-VL factor-32 serving path (CLM-008)."
+change_reason: "First core-format revision of VLM serving, split from vision-language-models/07-vlm-serving (audited 2026-11-28). Written from the 2026-12-22 dossier: arXiv ids, titles and dates from the arXiv API or abstract pages; vLLM, SGLang, transformers, FastV and VisionZip read statically at pinned commits; Hugging Face model configs read at pinned revisions; GitHub issues and security advisories read on 2026-12-22. Changes against the old module: the 'encoder is a small share of TTFT' claim is replaced by ModServe's workload-dependent measurement (up to 79% of TTFT, author-reported); chunked prefill is taught as not chunking the vision encoder (vLLM issue 69844, open RFC); security is in scope (cache identity, engine-killing inputs, decompression limits); all illustrative TFLOP/s and iteration-time figures from the old module are removed. Paper gains are author-reported; issue timings are reporter-measured and not reproduced here. Verification pass 2026-12-23: CLM-008 (Qwen3-VL factor 32, 2,040 tokens) resolved by static trace of vLLM qwen3_vl.py, not run, and the Qwen3-VL decoder config read for its KV figure; CLM-018 venues resolved; FastV KV-cache claim corrected (a separate modeling_llama_fastv_kvcache.py prunes the KV cache statically); issue 69844 commenter run, GHSA-p92p engine-crash impact, GHSA-g284 lower bound and the ModServe Section 3.1 / Figure 5 source added. No TODO_VERIFY remains."
 out_of_scope_candidates:
   - "Resize/crop/normalize contracts, patchify and fixed-resolution token counts: Vision-Language Module 01."
   - "Tiling/AnyRes, native-resolution packing, M-RoPE and encoder-side pixel-shuffle merging as model design: Vision-Language Module 02."
@@ -149,17 +149,41 @@ claims:
     confidence: high
     currentness_status: "CURRENT SNAPSHOT"
     evidence: [{ source_type: official_docs, tier: 2, title: "Qwen/Qwen3-VL-8B-Instruct preprocessor_config.json", version: "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", url: "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct/tree/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", accessed_at: "2026-12-22" }]
-    limitations: ["Only the preprocessor config was read; the decoder config (layers, KV heads) was not, so no KV figure is given for this model."]
+    limitations: ["Checkpoint configs can change between revisions; the decoder config used for the KV figure is cited under CLM-008."]
     applicability: "Showing that the resize factor is a per-model constant, not 28 everywhere."
     curriculum_usage: { lessons: ["12.1"], labs: ["LAB-A"], assessments: [] }
   - id: CLM-008
-    claim: "TODO_VERIFY: that a serving engine resizes Qwen3-VL inputs with smart_resize at factor 32 (patch 16 x merge 2) and the 65536/16777216 limits, giving 1088x1920 and 2,040 visual tokens for a 1080x1920 screenshot. The factor follows from vLLM's Qwen2-VL path (factor = patch_size * merge_size, CLM-004) and the Qwen3-VL preprocessor config (CLM-007), but the Qwen3-VL serving path itself was not traced at the pinned commit."
-    provenance: TODO_VERIFY
+    claim: "At vLLM commit 883b2b42e1b85723c4315f229fbeee4d090989f2, Qwen3VLProcessingInfo (a Qwen2VLProcessingInfo subclass) overrides _get_vision_info and, for images, calls transformers' qwen2_vl smart_resize with factor = patch_size * merge_size, min_pixels = size['shortest_edge'] and max_pixels = size['longest_edge'] from the loaded image processor; token counts reach it through the inherited get_num_image_tokens. With the Qwen3-VL-8B config (patch 16, merge 2, 65536/16777216; CLM-007) a 1080x1920 screenshot resizes to 1088x1920 and 34*60 = 2,040 placeholder tokens. The Qwen3-VL-8B-Instruct config.json at revision 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b sets a 36-layer decoder with 8 KV heads, head_dim 128 and bfloat16, so b = 147,456 B (144 KiB) and the screenshot holds 300,810,240 B (286.9 MiB) of KV."
+    provenance: VERIFIED_FACT
     domain: visual_token_count
-    concepts: [smart_resize, visual_token_count]
-    confidence: low
-    limitations: ["The 2,040 figure is used only as a labelled what-if in Lesson 12.1; no outcome depends on it."]
-    applicability: "Follow-up source trace of vLLM's Qwen3-VL processor."
+    concepts: [smart_resize, visual_token_count, kv_bytes_per_position]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "vLLM Qwen3-VL vision info"
+        repository: "https://github.com/vllm-project/vllm"
+        commit: "883b2b42e1b85723c4315f229fbeee4d090989f2"
+        verification_date: "2026-12-22"
+        file: "vllm/model_executor/models/qwen3_vl.py"
+        symbol: "Qwen3VLProcessingInfo (l.737); _get_vision_info (l.830); smart_resize = image_smart_resize (l.868)"
+        entry_point: "Qwen2VLProcessingInfo.get_num_image_tokens (qwen2_vl.py l.1066) -> Qwen3VLProcessingInfo._get_vision_info"
+        url: "https://github.com/vllm-project/vllm/blob/883b2b42e1b85723c4315f229fbeee4d090989f2/vllm/model_executor/models/qwen3_vl.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL smart_resize used by the Qwen3-VL processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        symbol: "smart_resize (l.63); resize with factor = patch_size * merge_size (l.238)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "Qwen/Qwen3-VL-8B-Instruct config.json and preprocessor_config.json (Qwen2VLImageProcessorFast)", version: "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", url: "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct/tree/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", accessed_at: "2026-12-23" }
+    limitations: ["Static trace, not run against an engine.", "2,040 counts image placeholders only; vision start/end tokens and the chat template add to the prompt.", "Per-request or config overrides of min_pixels, max_pixels or size change the count."]
+    applicability: "Planning Qwen3-VL capacity with the correct resize factor and decoder KV shape."
     curriculum_usage: { lessons: ["12.1"], labs: ["LAB-A"], assessments: [] }
   - id: CLM-009
     claim: "KV bytes per decoder position are b = 2 L n_kv d_h s. LLaVA-1.5-7B (L=32, n_kv=32, d_h=128, bf16) costs 524,288 B (0.5 MiB) per position and 288 MiB for one 576-token image; Qwen2-VL-7B (L=28, n_kv=4, d_h=128, bf16) costs 57,344 B (56 KiB). A 1080x1920 screenshot is 1092x1932 and 2,691 tokens (147.2 MiB) under the checkpoint's max_pixels 12,845,056, and 728x1316 and 1,222 tokens (66.8 MiB) under the library default 1,003,520, a 2.2x change from one knob. A 672x672 LLaVA-NeXT image is 576 + 48*48 + 48 = 2,928 tokens (1,464 MiB at 0.5 MiB), not 5 x 576 = 2,880. In an illustrative 12 GiB KV budget, 83 such Qwen2-VL screenshots' visual KV fit versus 449 text turns of 500 tokens; the image-to-text KV ratio per request equals the token ratio and does not depend on b."
@@ -174,7 +198,7 @@ claims:
     applicability: "Building a per-request visual token and KV ledger."
     curriculum_usage: { lessons: ["12.1"], labs: ["LAB-A"], assessments: ["Mastery-12", "Incident-12.1"] }
   - id: CLM-010
-    claim: "ModServe's characterization reports image encoding at 79% and 65% of TTFT for the cross-attention models Llama3.2-11B and Llama3.2-90B, and 25% and 54% for the decoder-only InternVL-26B and NVLM-D-72B, with image preprocessing a minor share; its Table 1 lists LLaVA-OneVision at 10 x 729 = 7,290 image tokens for an 896x896 image; and the production traces it studies are heavy-tailed and bursty (author-reported)."
+    claim: "ModServe's characterization reports image encoding at 79% and 65% of TTFT for the cross-attention models Llama3.2-11B and Llama3.2-90B, and 25% and 54% for the decoder-only InternVL-26B and NVLM-D-72B, with image preprocessing a minor share (stated in the Section 3.1 'Per-stage Latency Breakdown' text and plotted in Figure 5, not tabulated; TTFT there is preprocessing + encoding + LLM prefill at the default tensor parallelism of Table 1); its Table 1 lists LLaVA-OneVision at 10 x 729 = 7,290 image tokens for an 896x896 image; and the production traces it studies are heavy-tailed and bursty (author-reported)."
     provenance: VERIFIED_FACT
     domain: vision_prefill
     concepts: [encoder_share_of_ttft, cross_attention_vlm, ttft]
@@ -327,7 +351,7 @@ claims:
     applicability: "Auditing what an encoder-cache hit actually proves."
     curriculum_usage: { lessons: ["12.3", "12.7"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-12.1"] }
   - id: CLM-017
-    claim: "Cache-identity defects are recorded in both major engines: vLLM advisory GHSA-c65p-x677-fgj6 (CVE-2025-46722) — the image hasher used only obj.tobytes(), so a 30x100 and a 100x30 image with equal bytes collided (fixed in PR 17378); advisory GHSA-p92p-rxj5-7p2x (CVE-2026-114050, medium, affected < 0.31.0) — API-process and engine caches evicted independently, so a reused client uuid served a stale tensor (fix PR 57833 merged 2026-09-21), while issue 55547 on client uuids as cache keys is still open and the uuid path is unbound at the pinned commit; SGLang issue 44641 (closed) — caller-declared mm_hashes controlled prefix-cache identity, and SGLang's media_prefix_for_prompt at commit 9481bceea828b00a848a8ab9c3ef0e59f1af9463 now binds media identity into the prefix key ('Bind complete identities at their first token; isolate an uncertain suffix.'); SGLang issue 53918 (open) reports occasional descriptions of another request's image with root cause not established."
+    claim: "Cache-identity defects are recorded in both major engines: vLLM advisory GHSA-c65p-x677-fgj6 (CVE-2025-46722, medium, affected >= 0.7.0, patched 0.9.0) — the image hasher used only obj.tobytes(), so a 30x100 and a 100x30 image with equal bytes collided (fixed in PR 17378); advisory GHSA-p92p-rxj5-7p2x (CVE-2026-114050, medium, affected < 0.31.0) — API-process and engine caches evicted independently, so a reused client uuid resolved to a stale tensor, whose headline impact in the advisory is an unauthenticated crash of the whole engine when the stale tensor has a different row count (fix PR 57833 merged 2026-09-21), while issue 55547 on client uuids as cache keys is still open and the uuid path is unbound at the pinned commit; SGLang issue 44641 (closed) — caller-declared mm_hashes controlled prefix-cache identity, and SGLang's media_prefix_for_prompt at commit 9481bceea828b00a848a8ab9c3ef0e59f1af9463 now binds media identity into the prefix key ('Bind complete identities at their first token; isolate an uncertain suffix.'); SGLang issue 53918 (open) reports occasional descriptions of another request's image with root cause not established."
     provenance: VERIFIED_FACT
     domain: security
     concepts: [cache_identity, multi_tenant_cache, client_uuid, content_hash]
@@ -352,13 +376,19 @@ claims:
     applicability: "Threat-modelling multi-tenant encoder and prefix caches."
     curriculum_usage: { lessons: ["12.3", "12.7"], labs: ["LAB-C"], assessments: ["Incident-12.1", "Mastery-12"] }
   - id: CLM-018
-    claim: "TODO_VERIFY: publication venues of SARATHI (arXiv 2308.16369), Sarathi-Serve (arXiv 2403.02310), VisionZip (arXiv 2412.04467) and VisPruner (arXiv 2412.01818); the arXiv pages checked on 2026-12-22 do not state a venue."
-    provenance: TODO_VERIFY
+    claim: "Venues: Sarathi-Serve (arXiv 2403.02310) appeared at the 18th USENIX OSDI 2024, pp. 117-134; VisionZip (arXiv 2412.04467) at CVPR 2025, pp. 19792-19802; VisPruner, 'Beyond Text-Visual Attention' (arXiv 2412.01818), at ICCV 2025, pp. 20857-20867; SARATHI (arXiv 2308.16369) has no peer-reviewed venue record and is cited as an arXiv preprint (2023)."
+    provenance: VERIFIED_FACT
     domain: bibliography
     concepts: [chunked_prefill, visual_token_pruning]
-    confidence: low
-    limitations: ["No outcome depends on the venues; the papers are cited as arXiv preprints."]
-    applicability: "Follow-up bibliography pass."
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "USENIX OSDI 2024 presentation page: Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve", url: "https://www.usenix.org/conference/osdi24/presentation/agrawal", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "CVF Open Access CVPR 2025: VisionZip", url: "https://openaccess.thecvf.com/content/CVPR2025/html/Yang_VisionZip_Longer_is_Better_but_Not_Necessary_in_Vision_Language_CVPR_2025_paper.html", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "CVF Open Access ICCV 2025: Beyond Text-Visual Attention (VisPruner)", url: "https://openaccess.thecvf.com/content/ICCV2025/html/Zhang_Beyond_Text-Visual_Attention_Exploiting_Visual_Cues_for_Effective_Token_Pruning_ICCV_2025_paper.html", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "Microsoft Research publication record for SARATHI (msr_publication_type: unpublished)", url: "https://www.microsoft.com/en-us/research/wp-json/wp/v2/msr-research-item/966120", accessed_at: "2026-12-23" }
+    limitations: ["A separate ACM SIGOPS OSR article, 'Efficient LLM Inference via Chunked Prefills' (doi 10.1145/3759441.3759444), exists and was not read; it is not treated as SARATHI's venue."]
+    applicability: "Citing the chunked-prefill and token-selection papers correctly."
     curriculum_usage: { lessons: ["12.4", "12.6"], labs: [], assessments: [] }
   - id: CLM-019
     claim: "MPIC reports that ordinary prefix caching misses whenever the content before an image differs and proposes position-independent multimodal context caching with up to 54% lower response time; VisMemo (Visual Cache Reuse for Efficient Multimodal Inference) proposes approximate visual KV reuse, reporting a production-trace hit rate rising from 27.78% to 61.45% and 48.3% lower prefill latency at 8K input tokens, and notes that naive reuse injects spurious visual information (author-reported)."
@@ -383,7 +413,7 @@ claims:
     evidence:
       - { source_type: paper, tier: 1, title: "SARATHI: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills", authors: "Amey Agrawal et al.", year: "2023", url: "https://arxiv.org/abs/2308.16369", section: "Section 4.3", accessed_at: "2026-12-22" }
       - { source_type: paper, tier: 1, title: "Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve", authors: "Amey Agrawal et al.", year: "2024", url: "https://arxiv.org/abs/2403.02310", section: "Sections 4.1-4.3", accessed_at: "2026-12-22" }
-    limitations: ["Text-LLM papers; they chunk decoder prefill only and say nothing about a vision encoder pass. Venues are TODO_VERIFY (CLM-018)."]
+    limitations: ["Text-LLM papers; they chunk decoder prefill only and say nothing about a vision encoder pass. SARATHI is an arXiv preprint; Sarathi-Serve is OSDI 2024 (CLM-018)."]
     applicability: "Choosing a token budget from a measured TBT curve."
     curriculum_usage: { lessons: ["12.4"], labs: ["LAB-D"], assessments: ["Mastery-12"] }
   - id: CLM-021
@@ -417,7 +447,7 @@ claims:
         symbol: "long_prefill_token_threshold handling (l.880-926); disable_chunked_mm_input rollback (l.2513)"
         url: "https://github.com/vllm-project/vllm/blob/883b2b42e1b85723c4315f229fbeee4d090989f2/vllm/v1/core/sched/scheduler.py"
         accessed_at: "2026-12-22"
-    limitations: ["Timings are one reporter's hardware and model; the RFC is open and its proposed fix is not merged at the pinned commit."]
+    limitations: ["Timings are one reporter's hardware and model; the RFC is open and its proposed fix is not merged at the pinned commit.", "A commenter's H100 run (vllm serve v0.33.0, Qwen3-VL-8B) measured 4K-image p99 ITL 27 ms versus 24 ms for a same-length text control and maximum 431 versus 123 ms ('overall p99 ITL degradation is relatively modest'): on faster encoders the stall shows mainly in the maximum and extreme tail (commenter-measured, not reproduced)."]
     applicability: "Explaining decode tail spikes that chunked prefill does not remove."
     curriculum_usage: { lessons: ["12.4"], labs: ["LAB-D"], assessments: ["Incident-12.1"] }
   - id: CLM-023
@@ -431,7 +461,7 @@ claims:
       prediction: "Per-iteration ITL during image arrivals is about t_enc for that image, independent of budget B; text-only long prompts of equal token length do not produce the spike at small B."
       measurement_target: "Per-iteration duration and decode ITL p50/p99, tagged by whether an encoder pass ran, under steady chat load plus image bursts, for B in {256, 1024, 4096} and image resolutions with different t_enc; plus a same-length text-only control."
       falsifying_observation: "Image-burst p99 ITL falls with B as fast as text-burst p99 ITL, or iterations with an encoder pass are not longer than those without."
-    limitations: ["Engine-version specific: a merged fix for issue 69844 would change the prediction."]
+    limitations: ["Engine-version specific: a merged fix for issue 69844 would change the prediction.", "On fast encoders the effect may be visible mainly in max or p99.9 ITL rather than p99 (issue 69844 H100 comment, CLM-022); report several tail quantiles."]
     applicability: "Deciding between budget tuning, encoder-side limits and encoder disaggregation."
     curriculum_usage: { lessons: ["12.4"], labs: ["LAB-D"], assessments: ["Incident-12.1"] }
   - id: CLM-024
@@ -504,7 +534,7 @@ claims:
     applicability: "Estimating the E-to-P transfer payload before choosing a fabric."
     curriculum_usage: { lessons: ["12.5"], labs: ["LAB-D"], assessments: ["Mastery-12"] }
   - id: CLM-028
-    claim: "FastV (ECCV 2024 Oral) prunes visual tokens after decoder layer K by the attention they receive and gives a FLOPs-ratio formula (Eq. 5), reporting about 45% FLOPs reduction at K=2, R=50% (Table 1, author-reported); at FastV commit d1659729b5bf1be225e99ee15783deeea80f63b1 the in-place drop path in modeling_llama.py is marked '# FastV Token Rerank, Token Drop Implementation, KV-Cache not supported' and ranks image positions with topk over the last token's head-averaged attention at layer K; the README's aokvqa table (13B, A100 80G) lists score / first-output-token latency / GPU memory of 81.9 / 0.203 s / 33G vanilla and 81.8 / 0.181 s / 29G, 81.3 / 0.155 s / 28G, 80.9 / 0.124 s / 27G at K=2 with R = 25/50/75%, and separately states that enabling KV cache in FastV gives a consistent memory reduction with only about 8% lower latency for single images (up to 25% on video)."
+    claim: "FastV (ECCV 2024 Oral) prunes visual tokens after decoder layer K by the attention they receive and gives a FLOPs-ratio formula (Eq. 5), reporting about 45% FLOPs reduction at K=2, R=50% (Table 1, author-reported); at FastV commit d1659729b5bf1be225e99ee15783deeea80f63b1 the in-place drop path in modeling_llama.py is marked '# FastV Token Rerank, Token Drop Implementation, KV-Cache not supported' and ranks image positions with topk over the last token's head-averaged attention at layer K, while a separate modeling_llama_fastv_kvcache.py prunes the KV cache to the kept image positions (past_key_value[0][:,:,keep_indexs,:], l.757-806), which the README describes as static KV-cache pruning (all decode tokens attend to the same pruned image set, unlike the paper's method); the README's aokvqa table (13B, A100 80G) lists score / first-output-token latency / GPU memory of 81.9 / 0.203 s / 33G vanilla and 81.8 / 0.181 s / 29G, 81.3 / 0.155 s / 28G, 80.9 / 0.124 s / 27G at K=2 with R = 25/50/75%, and separately states that enabling KV cache in FastV gives a consistent memory reduction with only about 8% lower latency for single images (up to 25% on video)."
     provenance: VERIFIED_FACT
     domain: token_reduction
     concepts: [visual_token_pruning, fastv, flops_vs_latency]
@@ -518,11 +548,11 @@ claims:
         repository: "https://github.com/pkunlp-icler/FastV"
         commit: "d1659729b5bf1be225e99ee15783deeea80f63b1"
         verification_date: "2026-12-22"
-        file: "src/transformers/src/transformers/models/llama/modeling_llama.py; README.md"
-        symbol: "token drop block near l.729 (ATTENTION_RANK topk); README 'aokvqa results'"
+        file: "src/transformers/src/transformers/models/llama/modeling_llama.py; src/transformers/src/transformers/models/llama/modeling_llama_fastv_kvcache.py; README.md"
+        symbol: "token drop block near l.729 (ATTENTION_RANK topk); KV slice l.757-806; README 'aokvqa results', 'Support KV Cache'"
         url: "https://github.com/pkunlp-icler/FastV/tree/d1659729b5bf1be225e99ee15783deeea80f63b1"
         accessed_at: "2026-12-22"
-    limitations: ["The latency table and the 8% KV-cache statement are different setups; do not merge them into one speed-up figure."]
+    limitations: ["The latency table and the 8% KV-cache statement are different setups; do not merge them into one speed-up figure.", "Only the in-place path lacks KV-cache support; the KV-cache path's static pruning is not the paper's exact method."]
     applicability: "Separating FLOPs, KV and latency effects of in-LLM pruning."
     curriculum_usage: { lessons: ["12.6"], labs: ["LAB-E"], assessments: ["Production-Source-Trace", "Mastery-12"] }
   - id: CLM-029
@@ -559,7 +589,7 @@ claims:
         accessed_at: "2026-12-22"
       - { source_type: paper, tier: 1, title: "Beyond Text-Visual Attention: Exploiting Visual Cues for Effective Token Pruning in VLMs", authors: "Qizhe Zhang et al.", year: "2024", url: "https://arxiv.org/abs/2412.01818", section: "Figure 1, Section 3", accessed_at: "2026-12-22" }
       - { source_type: paper, tier: 1, title: "Feather the Throttle: Revisiting Visual Token Pruning for Vision-Language Model Acceleration", authors: "Mark Endo et al.", year: "2024", url: "https://arxiv.org/abs/2412.13180", section: "Section 1 (ICCV 2025 per arXiv comment)", accessed_at: "2026-12-22" }
-    limitations: ["All gains are author-reported on the authors' models and benchmarks; venues of VisionZip and VisPruner are TODO_VERIFY (CLM-018)."]
+    limitations: ["All gains are author-reported on the authors' models and benchmarks; VisionZip is CVPR 2025 and VisPruner ICCV 2025 (CLM-018)."]
     applicability: "Choosing between in-LLM pruning and pre-LLM selection with a localization slice in the evaluation."
     curriculum_usage: { lessons: ["12.6"], labs: ["LAB-E"], assessments: ["Mastery-12"] }
   - id: CLM-031
@@ -577,7 +607,7 @@ claims:
     applicability: "Gating any token-reduction rollout."
     curriculum_usage: { lessons: ["12.6"], labs: ["LAB-E"], assessments: ["Mastery-12"] }
   - id: CLM-032
-    claim: "One request can take down or corrupt a whole engine: GHSA-gq5q-89c7-vhvx (CVE-2026-115914) — a valid half-black/half-white image to DeepSeek-OCR makes sum(pixel_values) == 0 trip an assertion that brings the whole engine down (reporter-verified on 0.30.0); vLLM issue 55546 (open) — one bad multimodal item kills the V1 engine instead of failing that request; GHSA-g284-v48f-44r4 — a crafted ICNS file bypasses pixel limits and exhausts API-server memory (affected < 0.35.0); vLLM issue 61681 (open, user-reported on v0.31.0 with GLM-5.3-Flash) — --mm-encoder-tp-mode data returns wrong image and video answers with no error."
+    claim: "One request can take down or corrupt a whole engine: GHSA-gq5q-89c7-vhvx (CVE-2026-115914) — a valid half-black/half-white image to DeepSeek-OCR makes sum(pixel_values) == 0 trip an assertion that brings the whole engine down (medium, reporter-verified on 0.30.0, patched 0.32.0); vLLM issue 55546 (open) — one bad multimodal item kills the V1 engine instead of failing that request; GHSA-g284-v48f-44r4 — a crafted ICNS file bypasses pixel limits and exhausts API-server memory (medium, affected >= 0.25.0, < 0.35.0, patched 0.35.0, no CVE id); vLLM issue 61681 (open, user-reported on v0.31.0 with GLM-5.3-Flash) — --mm-encoder-tp-mode data returns wrong image and video answers with no error."
     provenance: VERIFIED_FACT
     domain: security
     concepts: [admission_limits, decompression_bomb, failure_isolation, flag_quality_gate]
