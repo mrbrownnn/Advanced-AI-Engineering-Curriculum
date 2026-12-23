@@ -1,0 +1,222 @@
+module: "01-vision-transformer-encoders"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "preprocessing_contract"
+  - "exif_orientation"
+  - "alpha_compositing"
+  - "color_mode_conversion"
+  - "rescale"
+  - "per_channel_normalization"
+  - "normalization_constants"
+  - "resize_interpolation"
+  - "antialiasing"
+  - "center_crop"
+  - "pad_to_square"
+  - "aspect_squash"
+  - "patchify"
+  - "patch_embedding"
+  - "valid_padding_remainder"
+  - "pi_resize"
+  - "class_token"
+  - "vit_block"
+  - "pre_layernorm"
+  - "pooling_head"
+  - "register_tokens"
+  - "learned_position_embedding"
+  - "sincos_position_embedding"
+  - "position_interpolation"
+  - "rotary_position_pointer"
+  - "token_count"
+  - "encoder_flops"
+  - "attention_linear_crossover"
+  - "encoder_latency"
+  - "preprocessing_parity"
+  - "embedding_drift"
+  - "serving_dtype"
+  - "checkpoint_config"
+
+prerequisite_concepts:
+  - "image_tensor"
+  - "convolution_stride"
+  - "self_attention"
+  - "layer_norm"
+  - "matrix_multiplication"
+  - "flop_accounting"
+  - "latency_measurement"
+  - "cosine_similarity"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "preprocessing_contract"
+  - "exif_orientation"
+  - "alpha_compositing"
+  - "normalization_constants"
+  - "antialiasing"
+  - "center_crop"
+  - "pad_to_square"
+  - "aspect_squash"
+  - "patchify"
+  - "patch_embedding"
+  - "valid_padding_remainder"
+  - "pi_resize"
+  - "class_token"
+  - "vit_block"
+  - "pooling_head"
+  - "register_tokens"
+  - "learned_position_embedding"
+  - "position_interpolation"
+  - "encoder_flops"
+  - "attention_linear_crossover"
+  - "preprocessing_parity"
+  - "embedding_drift"
+
+concept_dependencies:
+  - { concept: "preprocessing_contract", depends_on: ["image_tensor", "exif_orientation", "per_channel_normalization", "resize_interpolation"] }
+  - { concept: "color_mode_conversion", depends_on: ["alpha_compositing"] }
+  - { concept: "per_channel_normalization", depends_on: ["rescale", "normalization_constants"] }
+  - { concept: "resize_interpolation", depends_on: ["antialiasing"] }
+  - { concept: "center_crop", depends_on: ["resize_interpolation"] }
+  - { concept: "pad_to_square", depends_on: ["resize_interpolation", "normalization_constants"] }
+  - { concept: "aspect_squash", depends_on: ["resize_interpolation"] }
+  - { concept: "patchify", depends_on: ["image_tensor", "convolution_stride"] }
+  - { concept: "patch_embedding", depends_on: ["patchify", "matrix_multiplication"] }
+  - { concept: "valid_padding_remainder", depends_on: ["patchify"] }
+  - { concept: "pi_resize", depends_on: ["patch_embedding"] }
+  - { concept: "vit_block", depends_on: ["self_attention", "layer_norm", "pre_layernorm"] }
+  - { concept: "class_token", depends_on: ["vit_block"] }
+  - { concept: "pooling_head", depends_on: ["class_token", "vit_block"] }
+  - { concept: "register_tokens", depends_on: ["class_token"] }
+  - { concept: "learned_position_embedding", depends_on: ["patchify"] }
+  - { concept: "sincos_position_embedding", depends_on: ["patchify"] }
+  - { concept: "position_interpolation", depends_on: ["learned_position_embedding", "resize_interpolation"] }
+  - { concept: "rotary_position_pointer", depends_on: ["position_interpolation"] }
+  - { concept: "token_count", depends_on: ["patchify", "class_token", "register_tokens"] }
+  - { concept: "encoder_flops", depends_on: ["token_count", "flop_accounting", "vit_block"] }
+  - { concept: "attention_linear_crossover", depends_on: ["encoder_flops"] }
+  - { concept: "encoder_latency", depends_on: ["encoder_flops", "latency_measurement"] }
+  - { concept: "embedding_drift", depends_on: ["cosine_similarity", "position_interpolation"] }
+  - { concept: "preprocessing_parity", depends_on: ["preprocessing_contract", "serving_dtype", "embedding_drift", "experimental_units"] }
+  - { concept: "checkpoint_config", depends_on: ["vit_block"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "The pixel contract (EXIF transpose, alpha compositing, RGB, /255, per-channel mean/std) sets the values the patch embedding sees; three constant sets (CLIP, ImageNet default, 0.5/0.5) are in common use and faults are silent."
+    evidence_ids: ["CLM-005", "CLM-007", "CLM-009"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "The geometry contract (resize kernel and antialias, then crop, pad-to-square or squash) decides which content survives and at what scale; CLIP crops, SigLIP squashes, LLaVA-1.5 pads with the mean colour."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-007", "CLM-010", "CLM-013", "CLM-014"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Patchify is a stride-P convolution producing N = HW/P^2 tokens; bias, remainder-pixel handling and patch-size changes (PI-resize) differ across implementations."
+    evidence_ids: ["CLM-001", "CLM-006", "CLM-008", "CLM-011", "CLM-012", "CLM-015"]
+    derived_from: ["MECH-02"]
+  - id: "MECH-04"
+    description: "ViT blocks map N + prefix tokens of width D through pre-LN attention and 4D MLPs with residuals; the consumer must read the right output (CLS, GAP, MAP) and account for registers and block variants."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-006", "CLM-016", "CLM-017", "CLM-020"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "Learned position tables are trained at one grid; serving at a new resolution requires a 2D resize whose kernel differs by library, or continued training at the new resolution."
+    evidence_ids: ["CLM-003", "CLM-008", "CLM-011", "CLM-012", "CLM-019", "CLM-021"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-06"
+    description: "Parity between two pipelines is established by stage-wise tensor diffs and embedding cosine in the serving dtype, because answers can stay fixed while representations drift."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-01", "MECH-02", "MECH-05"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Normalization x' = (v/255 - mu)/sigma and its double-normalization and missing-rescale variants; CLIP and SigLIP value ranges."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Crop kept fraction min/max, pad scale S/max, squash distortion max/min, and feature size in patches g*s/P."
+    evidence_ids: ["CLM-027"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "N = floor(H/P) floor(W/P), patch-embed params P^2 C D + bD, position rows (N + prefix) D, VALID remainder r = H - P floor(H/P), grid stretch g_new/g_old."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-03", "MECH-05"]
+  - id: "MATH-04"
+    description: "Per-block FLOPs 24ND^2 + 4N^2D, crossover N = 6D, encoder total L(F_lin + F_attn), and block parameters 12 D^2 L checked against ViT Table 1."
+    evidence_ids: ["CLM-002", "CLM-026"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Parity statistics delta_max, differing fraction rho and embedding cosine c."
+    evidence_ids: ["CLM-024"]
+    derived_from: ["MECH-06"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "openai/CLIP _transform order (resize, crop, RGB, ToTensor, Normalize) and VisionTransformer (bias-free conv, ln_pre, QuickGELU)."
+    evidence_ids: ["CLM-005", "CLM-006"]
+    derived_from: ["MECH-01", "MECH-04"]
+  - id: "IMPL-02"
+    description: "transformers loaders and processors: load_image EXIF then RGB, CLIP crop and SigLIP squash defaults, torchvision backend antialias and zero-pad crop, ViT/CLIP bicubic interpolate_pos_encoding with size check."
+    evidence_ids: ["CLM-007", "CLM-008", "CLM-009", "CLM-010"]
+    derived_from: ["MECH-01", "MECH-02", "MECH-05"]
+  - id: "IMPL-03"
+    description: "timm resample_abs_pos_embed (bicubic + antialias), strict PatchEmbed and resample_patch_embed; big_vision resample_posemb (linear zoom, square only) and VALID patch conv."
+    evidence_ids: ["CLM-011", "CLM-012"]
+    derived_from: ["MECH-03", "MECH-05"]
+  - id: "IMPL-04"
+    description: "LLaVA expand2square pad with processor mean colour; Pillow exif_transpose mapping."
+    evidence_ids: ["CLM-009", "CLM-013"]
+    derived_from: ["MECH-01", "MECH-02"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Silent value faults: double normalization, missing /255, wrong constants, BGR, EXIF ignored on one path, tRNS alpha not composited."
+    evidence_ids: ["CLM-023", "CLM-028", "CLM-009"]
+    derived_from: ["MATH-01", "IMPL-02"]
+  - id: "FAIL-02"
+    description: "Geometry loss: center crop deletes edge content, pad shrinks small text below a patch, backend crop offsets and aliasing differ."
+    evidence_ids: ["CLM-014", "CLM-023", "CLM-027", "CLM-032"]
+    derived_from: ["MATH-02", "IMPL-02"]
+  - id: "FAIL-03"
+    description: "Token-grid mismatch: remainder pixels dropped by VALID padding, position tables interpolated with a kernel the checkpoint never saw, wrong prefix-token handling."
+    evidence_ids: ["CLM-008", "CLM-011", "CLM-012", "CLM-021", "CLM-029"]
+    derived_from: ["MATH-03", "IMPL-03"]
+  - id: "FAIL-04"
+    description: "Latency predicted from tokens or FLOPs across encoder architectures or without fixed kernel and dtype."
+    evidence_ids: ["CLM-018", "CLM-030", "CLM-031"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-05"
+    description: "Parity declared from answers or shapes, or tested in a different dtype from serving, hiding rounding and representation drift."
+    evidence_ids: ["CLM-022", "CLM-024"]
+    derived_from: ["MECH-06", "MATH-05"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Serving stacks reimplement preprocessing on GPU; releases are gated by a parity harness in the serving dtype and per-request logging of every contract field."
+    evidence_ids: ["CLM-023", "CLM-024"]
+    derived_from: ["FAIL-01", "FAIL-05"]
+  - id: "PROD-02"
+    description: "When a fixed-resolution encoder must run at a new resolution, prefer a checkpoint trained there over cold interpolation."
+    evidence_ids: ["CLM-019", "CLM-029"]
+    derived_from: ["FAIL-03"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Current encoders replace learned absolute positions with 2D RoPE and add registers; resolution-robustness benchmarks measure stability and representations, not only accuracy."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022"]
+    derived_from: ["MECH-05", "MECH-06"]
+
+todo_verify:
+  - id: "M01-TODO-01"
+    description: "Read the CLIP ViT-L/14@336 checkpoint config and specific checkpoint parameter counts, and confirm venues marked arXiv-only (including 2104.11222)."
+    evidence_ids: ["CLM-031"]
+    derived_from: []
+  - id: "M01-TODO-02"
+    description: "Execute Pillow versus torchvision antialiased bicubic resize at the pinned versions and record whether tensors are identical (LAB A)."
+    evidence_ids: ["CLM-032"]
+    derived_from: []
+
+candidate_capabilities:
+  - { capability: "Reproduce an encoder's pixel and geometry contracts from pinned source and detect each fault with the right instrument.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "IMPL-02", "IMPL-04", "FAIL-01", "FAIL-02"] }
+  - { capability: "Compute token counts, embedding sizes and patch-grid behaviour for any input size and patch size.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-03", "FAIL-03"] }
+  - { capability: "Trace a ViT forward pass, its pooling and prefix tokens, and estimate parameters from D and L.", mapped_mechanisms: ["MECH-04", "MATH-04"] }
+  - { capability: "Decide and trace position-embedding resizing at a new resolution, or choose a checkpoint trained there.", mapped_mechanisms: ["MECH-05", "IMPL-02", "IMPL-03", "FAIL-03", "PROD-02", "RESEARCH-01"] }
+  - { capability: "Predict encoder FLOPs and test them against measured latency.", mapped_mechanisms: ["MATH-04", "FAIL-04"] }
+  - { capability: "Prove preprocessing parity with stage-wise tensor and embedding evidence in the serving dtype.", mapped_mechanisms: ["MECH-06", "MATH-05", "FAIL-05", "PROD-01"] }
