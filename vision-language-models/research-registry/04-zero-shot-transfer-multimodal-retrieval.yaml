@@ -1,0 +1,480 @@
+module: "04-zero-shot-transfer-multimodal-retrieval"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of zero-shot transfer and multimodal retrieval, split from the satellite vision-language-models/02-contrastive-learning (audited 2026-11-28). Written from dossier 04 (verified 2026-12-22): papers read from the PDFs stored under .work/vlm/raw/04 or at abstract level as stated per claim; openai/CLIP, open_clip, colpali and ColBERT source read at the default-branch HEAD SHAs of 2026-12-22. The open_clip pin moves from 0b347c22 (old README) to 8a018929. ViDoRe V3, 2602.24264 and 2601.20844 were checked by id and title only; their contents are not cited. Unconfirmed venues and modality-gap median cosines stay TODO_VERIFY. Worked numbers are checked by the README python block."
+out_of_scope_candidates:
+  - "InfoNCE, CLIP symmetric loss, learned temperature, batch size and SigLIP sigmoid loss: Vision-Language Module 03."
+  - "Feeding image-encoder features to a language model (projectors, Q-Former, cross-attention): Vision-Language Module 05."
+  - "OCR pipelines, document benchmarks (DocVQA, ChartQA, OCRBench) and pixel budgets for legibility: Vision-Language Module 09."
+  - "ANN indexes (HNSW, IVF-PQ), BM25, hybrid fusion and text ColBERT engineering: core Module 09."
+  - "Serving visual-token prefill and encoder caching: Vision-Language Module 12."
+  - "Available but not used: 2509.23883 DocPruner, 2510.01149 ModernVBERT, 1807.03748 CPC (module 03)."
+claims:
+  - id: CLM-001
+    claim: "CLIP performs zero-shot classification by embedding the names (or descriptions) of the target classes with the text encoder and predicting the class whose text embedding has the highest cosine similarity with the image embedding, so the text encoder synthesizes the weights of a linear classifier; the paper reports 76.2% zero-shot ImageNet top-1 against 11.5% for Visual N-Grams (author-reported). Section 6 lists weak performance on fine-grained classification (cars, flowers, aircraft) and on counting objects, and near-random performance on novel tasks such as classifying the distance to the nearest car. The openai/CLIP model card states that deployed use cases are out of scope without in-domain testing with a specific, fixed class taxonomy, and that CLIP struggles with fine-grained classification and counting objects."
+    provenance: VERIFIED_FACT
+    domain: zero_shot_transfer
+    concepts: [zero_shot_classification, text_classifier_weights, dual_encoder_limits]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "Section 3.1.2 (zero-shot transfer), comparison with Visual N-Grams, Section 6 (limitations)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP model card"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "model-card.md"
+        symbol: "Out-of-Scope Use Cases (L46); Limitations (L106)"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/model-card.md"
+        accessed_at: "2026-12-22"
+    limitations: ["76.2% is the paper's best model on ImageNet with its prompt ensemble; it is not a property of every CLIP checkpoint.", "The venue (ICML 2021) is not stated in the arXiv comment and is not confirmed here."]
+    applicability: "Turning any contrastive dual encoder into a classifier and scoping where it should not be trusted."
+    curriculum_usage: { lessons: ["4.1", "4.5"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-002
+    claim: "CLIP Section 3.1.4 reports that the default prompt 'A photo of a {label}.' improves ImageNet accuracy by 1.3% over the bare label; that ensembling 80 context prompts adds a further 3.5% over the single default prompt; and that prompt engineering and ensembling together improve ImageNet accuracy by almost 5% (author-reported). The ensemble is built over the embedding space instead of probability space so that one averaged set of text embeddings can be cached and the ensemble costs the same as a single classifier when amortized. Task-specific prompts are recommended, for example 'A photo of a {label}, a type of pet.' and 'a satellite photo of a {label}.', and quotes around text to be recognized for OCR datasets."
+    provenance: VERIFIED_FACT
+    domain: zero_shot_transfer
+    concepts: [prompt_template, prompt_ensemble, embedding_space_ensemble]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence: [{ source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford, Jong Wook Kim, Chris Hallacy, et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "Section 3.1.4 (prompt engineering and ensembling), Figure 4", accessed_at: "2026-12-22" }]
+    limitations: ["Gains are for CLIP models on ImageNet; other datasets and checkpoints move differently."]
+    applicability: "Building zero-shot classifiers from templates."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-003
+    claim: "At openai/CLIP commit d05afc436d78f1c48dc0dbf8e5980a9d471f35f6, the notebook Prompt_Engineering_for_ImageNet.ipynb builds each class weight in zeroshot_classifier by L2-normalizing every template embedding (class_embeddings /= class_embeddings.norm(dim=-1, keepdim=True)), averaging them (class_embeddings.mean(dim=0)) and re-normalizing the mean (class_embedding /= class_embedding.norm()); it lists 80 templates and a 7-template subset found afterwards. README.md computes probabilities as (100.0 * image_features @ text_features.T).softmax(dim=-1). clip/clip.py tokenize has context_length=77 and truncate=False by default and raises RuntimeError for over-long input; the preprocessing transform is bicubic Resize(n_px), CenterCrop(n_px) and normalization with CLIP's mean and std."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [prompt_ensemble, embedding_space_ensemble, logit_scale, embedding_contract]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (reference implementation)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP ImageNet prompt-engineering notebook"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "notebooks/Prompt_Engineering_for_ImageNet.ipynb"
+        symbol: "zeroshot_classifier; imagenet_templates (80 entries)"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/notebooks/Prompt_Engineering_for_ImageNet.ipynb"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP tokenize and preprocessing"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "clip/clip.py; README.md"
+        symbol: "tokenize(texts, context_length=77, truncate=False); _transform(n_px); README usage example (100.0 * image_features @ text_features.T).softmax(dim=-1)"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/clip.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the notebook was not executed here.", "100 is the trained CLIP logit-scale value used in the README example, not a constant of every checkpoint."]
+    applicability: "Reproducing CLIP zero-shot classifiers and their preprocessing contract."
+    curriculum_usage: { lessons: ["4.1", "4.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-004
+    claim: "At mlfoundations/open_clip commit 8a018929df0d805ae19f564912a52f47a020623f, src/open_clip/zero_shot_classifier.py build_zero_shot_classifier (L22) reshapes template embeddings to (num_batch_classes, num_templates, -1), takes .mean(dim=1) and divides by the norm (L68-69), an embedding-space ensemble; src/open_clip/zero_shot_metadata.py defines OPENAI_IMAGENET_TEMPLATES (80 entries) and SIMPLE_IMAGENET_TEMPLATES (7 entries); src/open_clip_train/zero_shot.py zero_shot_eval (L47) and run_zero_shot_classifier (L26) report ImageNet and ImageNet-V2 top-1 and top-5."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [prompt_ensemble, embedding_space_ensemble, zero_shot_classification]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip zero-shot classifier and templates"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip/zero_shot_classifier.py; src/open_clip/zero_shot_metadata.py; src/open_clip_train/zero_shot.py"
+        symbol: "build_zero_shot_classifier (L22, L68-69); OPENAI_IMAGENET_TEMPLATES; SIMPLE_IMAGENET_TEMPLATES; zero_shot_eval (L47); run_zero_shot_classifier (L26)"
+        entry_point: "open_clip.build_zero_shot_classifier(model, tokenizer, classnames, templates, ...)"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip/zero_shot_classifier.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Template counts were taken by AST count in the dossier; the classifier was not run here.", "open_clip mean-pools template embeddings as returned by the model; whether they are pre-normalized depends on the encode_text call at the pin."]
+    applicability: "Evaluating and shipping zero-shot classifiers with OpenCLIP checkpoints."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-005
+    claim: "With cosine similarities (0.28, 0.31, 0.22) and logit scale 100, softmax zero-shot probabilities are (0.0474, 0.9525, 0.0001); at scale 10 the same cosines give (0.3450, 0.4657, 0.1893). The argmax is unchanged by the scale, but the probabilities depend on the scale and on which classes are in the candidate set: removing the third class raises p(dog) to 0.9526 and adding a fourth class with cosine 0.31 roughly halves it to 0.4878."
+    provenance: DERIVED
+    domain: zero_shot_transfer
+    concepts: [zero_shot_classification, logit_scale, candidate_set_softmax]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Normalized image and class embeddings so the logit is scale times cosine.", "Cosines are synthetic values chosen for the example."]
+    derivation: "p_c = exp(100 s_c) / sum exp(100 s_c'). exp(28), exp(31), exp(22): p = (0.0474, 0.9525, 0.0001). Scale 10: exp(2.8), exp(3.1), exp(2.2) normalized to (0.3450, 0.4657, 0.1893). Without fox: 1/(1+e^-3) = 0.9526. Adding a second 0.31 class: e^31 / (e^28 + 2 e^31 + e^22) = 1/(2 + e^-3 + e^-9) = 0.4878. Checked in the README python block."
+    limitations: ["Says nothing about calibration on real data."]
+    applicability: "Reading and thresholding zero-shot outputs."
+    curriculum_usage: { lessons: ["4.1"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-006
+    claim: "Issue reports show two recurring zero-shot misuses. (a) Softmax over the candidate set read as presence probability: in open_clip#193 (closed) a maintainer answers that you can only ask how likely an image matches a text relative to other targets; open_clip#318 (closed) discusses non-exclusive classes and the instability of thresholding raw similarity; openai/CLIP#310 (open) notes that cosine similarity is enough for ranking. (b) Template and preprocessing changes moving reported accuracy: openai/CLIP#412 (open) reports MNIST at 10-20% with bare labels and a commenter reports about 40% for ViT-B/32 with 'a photo of the number {}'; openai/CLIP#164 (open) reports CIFAR10/MNIST numbers that do not reproduce the paper table. These are user reports, not maintainer-confirmed root causes."
+    provenance: VERIFIED_FACT
+    domain: zero_shot_transfer
+    concepts: [candidate_set_softmax, prompt_template, embedding_contract]
+    confidence: medium
+    currentness_status: "CURRENT (issue states checked 2026-12-22)"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "mlfoundations/open_clip issue #193 (closed)", url: "https://github.com/mlfoundations/open_clip/issues/193", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "mlfoundations/open_clip issue #318 (closed)", url: "https://github.com/mlfoundations/open_clip/issues/318", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "openai/CLIP issue #310 (open)", url: "https://github.com/openai/CLIP/issues/310", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "openai/CLIP issue #412 (open): MNIST zero-shot accuracy", url: "https://github.com/openai/CLIP/issues/412", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "openai/CLIP issue #164 (open): CIFAR10/MNIST not reproducing", url: "https://github.com/openai/CLIP/issues/164", accessed_at: "2026-12-22" }
+    limitations: ["Issue numbers are user-reported and unreplicated here."]
+    applicability: "Incident triage for zero-shot tagging services."
+    curriculum_usage: { lessons: ["4.1", "4.2"], labs: ["LAB-A"], assessments: ["Incident-04.1"] }
+  - id: CLM-007
+    claim: "Three alternatives to hand-written templates: CoOp (IJCV 2022) models a prompt's context words with learnable vectors while all pre-trained parameters stay fixed; Menon and Vondrick score a class by averaging the image's score over LLM-generated descriptors of that class (Section 2.1, Eq. 1); WaffleCLIP (ICCV 2023) replaces LLM-generated descriptors with random word and character descriptors and reports comparable gains on many classification tasks, which makes it a control condition for descriptor methods (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: zero_shot_transfer
+    concepts: [prompt_learning, descriptor_classification, random_descriptor_control]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Learning to Prompt for Vision-Language Models", authors: "Kaiyang Zhou, Jingkang Yang, Chen Change Loy, Ziwei Liu", year: "2021", url: "https://arxiv.org/abs/2109.01134", section: "Abstract; Section 3.2 (IJCV 2022 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Visual Classification via Description from Large Language Models", authors: "Sachit Menon, Carl Vondrick", year: "2022", url: "https://arxiv.org/abs/2210.07183", section: "Section 2.1, Eq. 1 (venue not confirmed: PDF says preprint version)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Waffling around for Performance: Visual Classification with Random Words and Broad Concepts", authors: "Karsten Roth, Jae Myung Kim, A. Sophia Koepke, et al.", year: "2023", url: "https://arxiv.org/abs/2306.07282", section: "Abstract (ICCV 2023 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["CoOp needs labelled examples, so it is few-shot adaptation, not zero-shot.", "Menon and Vondrick's venue is not confirmed here."]
+    applicability: "Choosing between templates, learned prompts and descriptors."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-008
+    claim: "Three ensemble rules can disagree on the same image. In the module's 2-D example (image at 0 degrees; class A templates at -10 and +10 degrees; class B templates at +5 and +10 degrees, template k shared across classes), normalize-mean-renormalize scores A 1.0000 against B 0.9914 and picks A; mean without re-normalization scores A 0.9848 against B 0.9905 and picks B, because A's disagreeing templates shrink its mean vector to norm 0.9848 while B's stays at 0.9990; probability-space averaging at scale 100 gives p(A) = (0.2426 + 0.5)/2 = 0.3713 and also picks B."
+    provenance: DERIVED
+    domain: zero_shot_transfer
+    concepts: [embedding_space_ensemble, prompt_ensemble, logit_scale]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Synthetic unit vectors in 2-D at the stated angles.", "Logit scale 100 for the probability-space ensemble; two classes only."]
+    derivation: "Compute each template cosine with x, the softmax per template over classes, average probabilities; separately average unit template vectors per class, re-normalize, take cosine with x. Values checked in the README python block."
+    limitations: ["A 2-D toy shows the two ensembles are different estimators; it does not say which is better on real data."]
+    applicability: "Choosing and implementing the ensemble rule."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-009
+    claim: "At open_clip commit 8a018929df0d805ae19f564912a52f47a020623f, src/open_clip_train/metrics.py _paired_retrieval_ranks (L95) raises ValueError unless image and text features have matching shape (one paired positive per query, item i matches item i), computes a 0-based rank as the number of candidates with a higher score plus tied candidates with a lower index (L158), and _add_rank_metrics (L172) reports mean rank (mean + 1), median rank (floor(median) + 1) and R@k = mean(ranks < k) for k in 1, 5, 10, in both directions."
+    provenance: VERIFIED_FACT
+    domain: retrieval_metrics
+    concepts: [recall_at_k, retrieval_rank, tie_rule, median_rank]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "open_clip retrieval metrics"
+        repository: "https://github.com/mlfoundations/open_clip"
+        commit: "8a018929df0d805ae19f564912a52f47a020623f"
+        verification_date: "2026-12-22"
+        file: "src/open_clip_train/metrics.py"
+        symbol: "_paired_retrieval_ranks (L95); tie rule (L158); _add_rank_metrics (L172); get_clip_metrics"
+        execution_path: "get_clip_metrics -> _paired_retrieval_ranks (chunked scale * image @ text.T, diagonal targets) -> _add_rank_metrics per direction"
+        url: "https://github.com/mlfoundations/open_clip/blob/8a018929df0d805ae19f564912a52f47a020623f/src/open_clip_train/metrics.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Protocols with several captions per image (for example COCO's five) need other code; this function cannot express them."]
+    applicability: "Computing and auditing image-text retrieval metrics."
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace", "Incident-04.1"] }
+  - id: CLM-010
+    claim: "For 0-based ranks [0, 3, 12, 1, 0], R@1 = 0.4, R@5 = 0.8, R@10 = 0.8 and median rank = 2 (floor(median) + 1), mean rank 4.2; under a five-captions-per-image protocol the image-to-text rank is the minimum rank over the image's positives, so ranks of positives [7, 2, 9, 4, 11] give rank 2 and count as a hit at R@5 but not at R@1. With two identical captions tied at the top, open_clip's rule ranks the lower-index caption first, so the higher-index query's R@1 drops to 0 while the scores are equal."
+    provenance: DERIVED
+    domain: retrieval_metrics
+    concepts: [recall_at_k, retrieval_rank, median_rank, multi_positive_protocol, tie_rule]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Rank definitions of CLM-009.", "The best-positive rule for multiple captions is the common COCO/Flickr convention assumed for the example, not read from a specific codebase here."]
+    derivation: "R@k = share of ranks < k: (2/5, 4/5, 4/5). Sorted [0,0,1,3,12], median 1 -> +1 = 2. Mean (0+3+12+1+0)/5 + 1 = 4.2. Multi-positive: min([7,2,9,4,11]) = 2 < 5 but not < 1. Checked in the README python block."
+    limitations: ["Synthetic ranks."]
+    applicability: "Reproducing and comparing reported retrieval numbers."
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-011
+    claim: "Liang et al. (NeurIPS 2022) show that image and text embeddings of multi-modal contrastive models such as CLIP sit apart in the shared space (the modality gap); they attribute the gap to model initialization (representations restricted to a narrow cone) and to contrastive optimization, whose separation distance is influenced by the temperature, and report that changing the gap distance affects zero-shot classification and fairness."
+    provenance: VERIFIED_FACT
+    domain: embedding_geometry
+    concepts: [modality_gap, cosine_threshold]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang, Yuhui Zhang, et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "Abstract (NeurIPS 2022 per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["Abstract-level; no numeric gap values are taken from the paper (see CLM-012)."]
+    applicability: "Why absolute cross-modal cosine thresholds do not transfer."
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Mastery-04"] }
+  - id: CLM-012
+    claim: "Typical values of matched and unmatched image-text cosine similarity in CLIP (for example median cosine of paired versus random pairs) were not extracted from Liang et al. or any other source; any absolute numbers for them are unverified."
+    provenance: TODO_VERIFY
+    domain: embedding_geometry
+    concepts: [modality_gap, cosine_threshold]
+    confidence: low
+    evidence: [{ source_type: paper, tier: 1, title: "Mind the Gap: Understanding the Modality Gap in Multi-modal Contrastive Representation Learning", authors: "Weixin Liang et al.", year: "2022", url: "https://arxiv.org/abs/2203.02053", section: "numeric figures not extracted" }]
+    limitations: ["Measure your own checkpoint's distributions in LAB B instead of quoting a number."]
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"] }
+  - id: CLM-013
+    claim: "Winoground (CVPR 2022) scores each example of two images and two captions with a text score (both images pick their own caption), an image score (both captions pick their own image) and a group score (both); Table 3 gives chance 25.00/25.00/16.67, humans 89.50/88.50/85.50 and CLIP ViT-B/32 30.75/10.50/8.00 (author-reported). ARO (ICLR 2023) builds order tests with five candidate captions (chance 20%) and reports that NegCLIP, CLIP fine-tuned with word-order and composition hard negatives, moves VG-Relation 63% to 81%, VG-Attribution 62% to 71%, COCO Order 46% to 86% and Flickr30k Order 59% to 91% (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: compositionality
+    concepts: [compositionality_probe, winoground_scores, order_probe, hard_negative_finetuning]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Winoground: Probing Vision and Language Models for Visio-Linguistic Compositionality", authors: "Tristan Thrush, Ryan Jiang, Max Bartolo, et al.", year: "2022", url: "https://arxiv.org/abs/2204.03162", section: "Section 3.2 Eq. 1-3; Table 3 (CVPR 2022 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "When and why vision-language models behave like bags-of-words, and what to do about it?", authors: "Mert Yuksekgonul, Federico Bianchi, Pratyusha Kalluri, Dan Jurafsky, James Zou", year: "2022", url: "https://arxiv.org/abs/2210.01936", section: "Section 3 (order tests); Section 4 (NegCLIP) (ICLR 2023 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["Winoground has 400 examples with 800 unique captions and images (Section 3), so per-tag slices have wide intervals.", "NegCLIP gains shrink on SugarCrepe (CLM-014)."]
+    applicability: "Testing whether a dual encoder distinguishes word order and binding."
+    curriculum_usage: { lessons: ["4.4"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-014
+    claim: "SugarCrepe reports that text-only models (grammar and plausibility scorers that never see the image) beat vision-language models on earlier compositionality benchmarks such as ARO and CREPE, so those benchmarks are hackable; on SugarCrepe Table 6 OpenAI ViT-B-32 CLIP scores Replace object/attribute/relation 90.92/80.08/69.20, Swap object/attribute 61.38/63.96 and Add object/attribute 77.21/68.79, against human 97-100 and a text-only Vera baseline of about 49-50; NegCLIP's gains are smaller on SugarCrepe (Table 5) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: compositionality
+    concepts: [compositionality_probe, benchmark_hackability, text_only_baseline]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT PROBE"
+    evidence: [{ source_type: paper, tier: 1, title: "SugarCrepe: Fixing Hackable Benchmarks for Vision-Language Compositionality", authors: "Cheng-Yu Hsieh, Jieyu Zhang, Zixian Ma, Aniruddha Kembhavi, Ranjay Krishna", year: "2023", url: "https://arxiv.org/abs/2306.14610", section: "Section 1; Tables 5-6 (venue not confirmed: v1 PDF says under review)", accessed_at: "2026-12-22" }]
+    limitations: ["Venue not confirmed here.", "Scores are for the listed checkpoint; other checkpoints differ."]
+    applicability: "Designing compositional probes with a text-only control."
+    curriculum_usage: { lessons: ["4.4"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-015
+    claim: "Three 2025-2026 papers give competing accounts of bag-of-words behaviour: Koishigarina et al. (ICLR 2026) report that attribute-object binding is linearly recoverable within CLIP's text and image embeddings and that a linear transformation of text embeddings improves cross-modal binding, locating the weakness in cross-modal alignment; Pham et al. (C2LIP, CVPR 2026) name long training captions and final global pooling as root causes and propose concept-centric caption parts plus parameter-free cross-modal attention pooling without hard negatives; Lo (2026 preprint, single author, theory) prove conditional obstructions for single-inner-product dual encoders, including a bound on how much the contrastive objective rewards binding (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: compositionality
+    concepts: [bag_of_words_behavior, dual_encoder_limits, global_pooling]
+    confidence: medium
+    currentness_status: "FRONTIER / OPEN QUESTION"
+    evidence:
+      - { source_type: paper, tier: 1, title: "CLIP Behaves like a Bag-of-Words Model Cross-modally but not Uni-modally", authors: "Darina Koishigarina, Arnas Uselis, Seong Joon Oh", year: "2025", url: "https://arxiv.org/abs/2502.03566", section: "Abstract (ICLR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "No Hard Negatives Required: Concept Centric Learning Leads to Compositionality without Degrading Zero-shot Capabilities of Contrastive Models", authors: "Hai X. Pham, David T. Hoffmann, Ricardo Guerrero, Brais Martinez", year: "2026", url: "https://arxiv.org/abs/2603.25722", section: "Abstract (CVPR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "The Limits of Binding in Dual Encoders", authors: "Kin Ian Lo", year: "2026", url: "https://arxiv.org/abs/2608.15971", section: "Abstract (preprint, unreviewed)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level reading; the three accounts are not reconciled here."]
+    applicability: "Deciding whether to fix binding failures with a linear head, retraining, or a different architecture."
+    curriculum_usage: { lessons: ["4.4"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-016
+    claim: "CountBench contains 540 image-text pairs, 60 for each number from 'two' to 'ten'; Paiss et al. report CLIP-B/32 zero-shot counting accuracy 31.67% rising to 75.93% with their counting loss, mean deviation from the true count 1.53 to 0.49, and ImageNet zero-shot 62.93 to 64.06 (Tables 1-2, author-reported). NegBench (CVPR 2025) evaluates negation over 18 task variations and 79k examples, finds VLMs often at chance, and reports that fine-tuning CLIP on synthetic negated captions gives a 10% increase in recall on negated queries and 28% higher accuracy on negated multiple-choice questions (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: dual_encoder_limits
+    concepts: [counting_failure, negation_failure, dual_encoder_limits]
+    confidence: high
+    currentness_status: "REFERENCE / FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Teaching CLIP to Count to Ten", authors: "Roni Paiss, Ariel Ephrat, Omer Tov, et al.", year: "2023", url: "https://arxiv.org/abs/2302.12066", section: "CountBench section; Tables 1-2 (venue not confirmed here)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Vision-Language Models Do Not Understand Negation", authors: "Kumail Alhamoud et al.", year: "2025", url: "https://arxiv.org/abs/2501.09425", section: "Abstract (CVPR 2025 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["Paiss et al. venue not confirmed here.", "NegBench numbers are abstract-level."]
+    applicability: "Scoping queries with counts or negations away from dual-encoder-only retrieval."
+    curriculum_usage: { lessons: ["4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-017
+    claim: "Weller et al. (LIMIT, ICLR 2026) argue that embedding dimension bounds the number of top-k subsets a single-vector retriever can return and build the LIMIT dataset (50k documents, 1000 queries, k = 2) where simple queries defeat strong embedders: on full LIMIT (R@2/10/100) Qwen3 4096-d scores 0.8/1.8/4.8, GTE-ModernColBERT 23.1/34.6/54.8 and BM25 85.7/90.4/93.6; on the 46-document small version (R@2/10/20) E5-Mistral 4096-d scores 29.5/68.1/85.2, GTE-ModernColBERT 83.5/97.6/99.1 and BM25 97.8/100/100 (Tables 4-5, author-reported). Multi-vector late interaction does much better than single-vector models but does not solve full LIMIT."
+    provenance: VERIFIED_FACT
+    domain: dual_encoder_limits
+    concepts: [top_k_representability, embedding_dimension, late_interaction]
+    confidence: high
+    currentness_status: "FRONTIER / CONTESTED"
+    evidence: [{ source_type: paper, tier: 1, title: "On the Theoretical Limitations of Embedding-Based Retrieval", authors: "Orion Weller, Michael Boratko, Iftekhar Naim, Jinhyuk Lee", year: "2025", url: "https://arxiv.org/abs/2508.21038", section: "Abstract; Section 5; Tables 4-5 (ICLR 2026 per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["Text retrieval benchmark; transfer to image-text retrieval is an inference, not a measured result.", "A 2026 counterpoint (CLM-019) was checked by title only."]
+    applicability: "Deciding when a single-vector index cannot express the needed result sets."
+    curriculum_usage: { lessons: ["4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-018
+    claim: "Under random scores, Winoground's text and image scores each succeed with probability 1/4 (two independent pairwise comparisons) and the group score with probability 1/6 (the two matched pairs must be the top two of four exchangeable scores: 2!2!/4!), matching the paper's chance row 25.00/25.00/16.67. A LIMIT-style corpus of n documents has C(n,2) possible top-2 sets: C(46,2) = 1035, just above the 1000 queries, and C(50000,2) = 1,249,975,000."
+    provenance: DERIVED
+    domain: dual_encoder_limits
+    concepts: [winoground_scores, top_k_representability]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Scores of the four image-caption pairs are i.i.d. continuous (no ties).", "Each query's relevant set is a pair of documents."]
+    derivation: "Text score: P(s00 > s10) P(s11 > s01) = 1/2 * 1/2 (disjoint pairs, independent). Group: s00 and s11 must each exceed s01 and s10, i.e. occupy the top two ranks: 2!*2!/4! = 1/6. math.comb(46,2) = 1035; math.comb(50000,2) = 1249975000. Checked in the README python block."
+    limitations: ["Counting possible sets does not by itself give the dimension needed; that is the LIMIT paper's bound."]
+    applicability: "Setting chance baselines and sizing combinatorial probes."
+    curriculum_usage: { lessons: ["4.4", "4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-019
+    claim: "Three related 2026 papers were checked by arXiv id and title only and their contents are not used: 2601.20844 'R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval' (ICML 2026 per its arXiv comment; a counterpoint to LIMIT by title), 2602.24264 'Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models' (ICML 2026 per comment), and 2601.08620 'ViDoRe V3: A Comprehensive Evaluation of Retrieval Augmented Generation in Complex Real-World Scenarios' (venue unconfirmed)."
+    provenance: TODO_VERIFY
+    domain: dual_encoder_limits
+    concepts: [top_k_representability, compositionality_probe, visual_document_retrieval]
+    confidence: low
+    evidence:
+      - { source_type: paper, tier: 1, title: "R^{2k} is Theoretically Large Enough for Embedding-based Top-k Retrieval", authors: "Zihao Wang et al.", year: "2026", url: "https://arxiv.org/abs/2601.20844", section: "title and arXiv comment only" }
+      - { source_type: paper, tier: 1, title: "Compositional Generalization Requires Linear, Orthogonal Representations in Vision Embedding Models", authors: "Arnas Uselis et al.", year: "2026", url: "https://arxiv.org/abs/2602.24264", section: "title and arXiv comment only" }
+      - { source_type: paper, tier: 1, title: "ViDoRe V3: A Comprehensive Evaluation of Retrieval Augmented Generation in Complex Real-World Scenarios", authors: "António Loison et al.", year: "2026", url: "https://arxiv.org/abs/2601.08620", section: "title only" }
+    limitations: ["Do not attribute any result, bound or benchmark number to these papers until read."]
+    curriculum_usage: { lessons: ["4.5", "4.7"] }
+  - id: CLM-020
+    claim: "ColBERT (SIGIR 2020) encodes queries and passages separately into per-token embeddings (with [Q] and [D] marker tokens and queries padded with [mask] tokens as query augmentation) and scores them by late interaction, the sum over query tokens of the maximum similarity to any document token; the paper reports over 170x speedup and 14,000x fewer FLOPs per query than BERT-based re-rankers (author-reported). At stanford-futuredata/ColBERT commit cc4f3dc91c0b45d2d08c251d9d95178285c65f1c, colbert/modeling/colbert.py colbert_score_reduce (L132) takes scores_padded.max(1).values and returns scores.sum(-1); colbert_score is at L158 and ColBERT.score (L117-121) also offers a negative squared-L2 variant."
+    provenance: VERIFIED_FACT
+    domain: late_interaction
+    concepts: [late_interaction, maxsim, query_augmentation]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT", authors: "Omar Khattab, Matei Zaharia", year: "2020", url: "https://arxiv.org/abs/2004.12832", section: "Section 1; Section 3 (SIGIR 2020 per arXiv comment)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "ColBERT scoring"
+        repository: "https://github.com/stanford-futuredata/ColBERT"
+        commit: "cc4f3dc91c0b45d2d08c251d9d95178285c65f1c"
+        verification_date: "2026-12-22"
+        file: "colbert/modeling/colbert.py"
+        symbol: "colbert_score_reduce (L132); colbert_score (L158); ColBERT.score (L117-121)"
+        url: "https://github.com/stanford-futuredata/ColBERT/blob/cc4f3dc91c0b45d2d08c251d9d95178285c65f1c/colbert/modeling/colbert.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Speed figures are for passage re-ranking on the paper's hardware; text ColBERT engineering is core Module 09."]
+    applicability: "Understanding the scoring rule ColPali inherits."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-021
+    claim: "ColPali (ICLR 2025) feeds a page image to PaliGemma-3B, projects each output token to D = 128, and scores a query against a page with late interaction LI(q,d) = sum_i max_j <E_q(i)|E_d(j)> (Eq. 1); it is trained with the softplus of the hardest in-batch negative score minus the positive score (Eq. 2, no temperature written). A page yields 1024 image-patch vectors plus 6 text-token vectors. Training: 118,695 query-page pairs (63% academic, 37% synthetic with VLM-generated questions), LoRA alpha 32 and r 32, batch 32, learning rate 5e-5, 1 epoch, 8 GPUs. Query augmentation in the paper: 5 <unused0> tokens appended to the query as a soft, differentiable query expansion or re-weighting mechanism."
+    provenance: VERIFIED_FACT
+    domain: late_interaction
+    concepts: [colpali, maxsim, query_augmentation, visual_document_retrieval]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "ColPali: Efficient Document Retrieval with Vision Language Models", authors: "Manuel Faysse, Hugues Sibille, Tony Wu, Bilel Omrani, Gautier Viaud, Céline Hudelot, Pierre Colombo", year: "2024", url: "https://arxiv.org/abs/2407.01449", section: "Section 4.1 Eq. 1-2; Section 4.2; Section 5.2 footnote 10 (ICLR 2025 per PDF header)", accessed_at: "2026-12-22" }]
+    limitations: ["Describes the paper's ColPali; the current colpali-engine code differs in query padding and loss temperature (CLM-023)."]
+    applicability: "Reasoning about visual document retrieval with multi-vector page embeddings."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-022
+    claim: "ColPali reports ViDoRe average nDCG@5 of 51.4 for SigLIP, 58.6 for BiSigLIP, 58.8 for BiPali, 81.3 for ColPali and 67.0 for an Unstructured + captioning + BGE-M3 pipeline (Table 2); query encoding about 30 ms versus about 22 ms for BGE-M3, late-interaction scoring about 1 ms per 1000 pages, and offline indexing 0.39 s per page versus 7.22 s for the parsing pipeline on an L4 (Section 5.2, Table 5); 257.5 KB per page in float16 versus 8.60 KB for BGE-M3 and 3.00 for BM25 (Table 4); hierarchical token pooling with pool factor 3 cuts vectors by 66.7% while keeping 97.8% of performance, with text-dense Shift the outlier (Figure 3); 512 instead of 1024 patches costs 24.8 nDCG@5, ColQwen2 (768 patches) adds 5.3, and removing query augmentation causes no significant change in English (Section 6, Table 7) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: late_interaction
+    concepts: [colpali, multi_vector_storage, token_pooling, ndcg_at_k, visual_document_retrieval]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "ColPali: Efficient Document Retrieval with Vision Language Models", authors: "Manuel Faysse et al.", year: "2024", url: "https://arxiv.org/abs/2407.01449", section: "Table 2; Section 5.2; Tables 4-5; Figure 3; Section 6; Table 7", accessed_at: "2026-12-22" }]
+    limitations: ["ViDoRe (v1) results; newer benchmarks are harder (CLM-019 lists ViDoRe V3 by title only).", "Latency on the paper's hardware and corpus sizes."]
+    applicability: "Choosing between OCR pipelines, single-vector and late-interaction page retrieval."
+    curriculum_usage: { lessons: ["4.6", "4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-023
+    claim: "At illuin-tech/colpali commit 97487f8871ff4d5d2284411fe61bdcd2cfe99894: modeling_colpali.py sets self.dim = 128, L2-normalizes projections and multiplies them by the attention mask (optional mask_non_image_embeddings); utils/maxsim.py _torch_maxsim (L29-31) computes torch.einsum('bnd,csd->bcns', query, doc).amax(dim=3).sum(dim=2); utils/processing_utils.py score_multi_vector (L134) pads with padding_value=0 and batch_size=128, and process_queries (L56) appends query_augmentation_token * 10; processing_colpali.py sets visual_prompt_prefix '<image><bos>Describe the image.' and query_augmentation_token returns tokenizer.pad_token; compression/token_pooling/hierarchical_token_pooling.py HierarchicalTokenPooler (L122, L138) clusters with Ward linkage on 1 - cosine, max_clusters = max(token_length // pool_factor, 1), takes cluster means and L2-normalizes; loss/late_interaction_losses.py ColbertPairwiseCELoss (L274) computes softplus((neg_scores - pos_scores) / self.temperature) with temperature defaulting to 0.02. The 10 pad tokens differ from the paper's 5 <unused0> tokens and the temperature is absent from the paper's Eq. 2."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [colpali, maxsim, query_augmentation, token_pooling, padding_mask]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "colpali-engine model, scoring, processing, pooling and loss"
+        repository: "https://github.com/illuin-tech/colpali"
+        commit: "97487f8871ff4d5d2284411fe61bdcd2cfe99894"
+        verification_date: "2026-12-22"
+        file: "colpali_engine/models/paligemma/colpali/modeling_colpali.py; colpali_engine/models/paligemma/colpali/processing_colpali.py; colpali_engine/utils/maxsim.py; colpali_engine/utils/processing_utils.py; colpali_engine/compression/token_pooling/hierarchical_token_pooling.py; colpali_engine/loss/late_interaction_losses.py"
+        symbol: "ColPali.forward (dim, normalize, mask); _torch_maxsim (L29-31); score_multi_vector (L134); process_queries (L56); query_augmentation_token; HierarchicalTokenPooler (L122, L138); ColbertPairwiseCELoss (L274)"
+        execution_path: "process_queries -> model forward (project to 128, L2-normalize, mask) -> score_multi_vector (pad 0, batch 128) -> maxsim backend selected by COLPALI_SCORES_BACKEND, _torch_maxsim reference"
+        url: "https://github.com/illuin-tech/colpali/tree/97487f8871ff4d5d2284411fe61bdcd2cfe99894/colpali_engine"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; version-pinned: padding and temperature defaults can change between releases."]
+    applicability: "Tracing and reproducing ColPali scoring at a pinned version."
+    curriculum_usage: { lessons: ["4.6", "4.7"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-04.1"] }
+  - id: CLM-024
+    claim: "colpali issue reports: #64 (closed), a repository collaborator explains that the late-interaction score depends on query length because it sums over query tokens and that padding must be removed when normalizing by length; #79 (closed), zero vectors in ColQwen2 document embeddings are batch padding (ColPali has a fixed 1024 patches, ColQwen2 about 768 varying with the image), which wastes index space if stored; #239 (closed), a user's image-to-text Top-1 of 0.0022 against text-to-image 0.4708, with a contributor stating s(q,d) != s(d,q) by design, and the user's data also containing duplicate images with different texts."
+    provenance: VERIFIED_FACT
+    domain: late_interaction
+    concepts: [maxsim, score_calibration, padding_mask, maxsim_asymmetry]
+    confidence: medium
+    currentness_status: "CURRENT (issue states checked 2026-12-22)"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "illuin-tech/colpali issue #64 (closed): score normalization and query length", url: "https://github.com/illuin-tech/colpali/issues/64", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "illuin-tech/colpali issue #79 (closed): zero vectors in ColQwen2 embeddings", url: "https://github.com/illuin-tech/colpali/issues/79", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "illuin-tech/colpali issue #239 (closed): image-to-text vs text-to-image retrieval", url: "https://github.com/illuin-tech/colpali/issues/239", accessed_at: "2026-12-22" }
+    limitations: ["User data in #239 is not public; numbers are illustrative of asymmetry, not a benchmark."]
+    applicability: "Operating late-interaction indexes and thresholds."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Incident-04.1"] }
+  - id: CLM-025
+    claim: "For query vectors q = [(1,0), (0,1)] and document vectors d = [(1,0), (0.6,0.8), (0,-1)], MaxSim gives per-token maxima [1, 0.8] and score 1.8; swapping roles gives d->q per-token maxima [1, 0.8, 0] and score 1.8 only by coincidence of this example, while a two-vector document [(1,0),(1,0)] scored as the query against q gives 2.0 versus 1.0 in the q->d direction, so MaxSim is asymmetric. Adding a document vector can never lower the score (each max is over a superset), and for unit vectors the score lies in [-N_q, N_q], so raw scores grow with query length; zero-vector padding contributes 0 to a max only when every real similarity is negative, so padding changes scores in that case. With the unit-vector bound, an 8-token query scores at most 13 with the paper's 5 augmentation tokens and at most 18 with the pinned code's 10, so raw scores from the two versions are not comparable; brute-force scoring of one such 18-vector query against a 1030-vector, 128-d page costs 18 x 1030 x 128 = 2,373,120 multiply-adds."
+    provenance: DERIVED
+    domain: late_interaction
+    concepts: [maxsim, maxsim_asymmetry, score_calibration, padding_mask]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["MaxSim as in CLM-020/CLM-021 with dot-product similarity.", "Synthetic 2-D vectors."]
+    derivation: "q1=(1,0): max(1, 0.6, 0) = 1; q2=(0,1): max(0, 0.8, -1) = 0.8; sum 1.8. Reverse: each d_j takes max over q: (1,0)->1, (0.6,0.8)->0.8, (0,-1)->max(0,-1)=0. Asymmetry: d'=[(1,0),(1,0)] as query vs q: 1+1 = 2; q vs d': 1 + 0 = 1. Superset monotonicity: max over S union {v} >= max over S. Padding: a zero vector has similarity 0, which wins the max only if all real similarities are below 0. Bound: 8+5 = 13, 8+10 = 18 (ignoring any prompt-prefix tokens). Cost: 18*1030*128 = 2373120. Checked in the README python block."
+    limitations: ["Toy vectors; real embeddings are 128-d."]
+    applicability: "Interpreting and normalizing late-interaction scores."
+    curriculum_usage: { lessons: ["4.6"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-026
+    claim: "A ColPali page of 1030 vectors x 128 dims x 2 bytes (float16) is 263,680 B = 257.5 KiB, matching the paper's 257.5 KB figure as binary kilobytes; 1M pages are about 245.6 GiB; 1-bit codes would be 16,480 B per page (arithmetic only); pooling all 1030 vectors with factor 3 leaves 343 (-66.7%). At Nemotron ColEmbed V2's 773 vectors per page and 1M pages in fp16, 4096 dims need 5897.5 GiB and 128 dims 184.3 GiB (32x smaller, 3.125%), so the paper's 'GB' values are GiB arithmetic."
+    provenance: DERIVED
+    domain: multi_vector_storage
+    concepts: [multi_vector_storage, token_pooling, embedding_dimension]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["1024 patch + 6 text vectors per page (CLM-021); 773 vectors per page for Nemotron (CLM-027).", "No index overhead (IDs, centroids, residuals) is counted.", "The paper pools image embeddings only; pooling all 1030 is an illustration."]
+    derivation: "1030*128*2 = 263680; /1024 = 257.5; *1e6/2^30 = 245.57. 1030*128/8 = 16480. 1030//3 = 343; 1 - 343/1030 = 0.667. 773*4096*2*1e6/2^30 = 5897.5; 773*128*2*1e6/2^30 = 184.3; 128/4096 = 0.03125. Checked in the README python block."
+    limitations: ["Real index sizes add metadata and compression structures."]
+    applicability: "Capacity-planning a multi-vector page index."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-027
+    claim: "Nemotron ColEmbed V2 (LIR workshop at ECIR 2026) Table 7, for 1M pages in fp16 with 773 vectors per page, lists the 8B model at 4096 dims 5897.5 GB with NDCG@10 62.29, 512 dims 737.2 GB with 59.81 and 128 dims 184.3 GB with 59.40 (a 4-seed ablation average; the 63.42 headline is a merged model and must not be mixed with it) (author-reported). MetaEmbed (ICLR 2026 Oral) appends a fixed number of learnable Meta Tokens whose last-layer states form a multi-vector embedding and trains them Matryoshka-style so that the number of query and candidate vectors can be chosen at test time (budgets from (1,1) to (16,64)). MUVERA builds fixed-dimensional encodings whose inner product approximates multi-vector similarity, so off-the-shelf single-vector MIPS can retrieve candidates (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: multi_vector_storage
+    concepts: [multi_vector_storage, embedding_dimension, test_time_vector_budget, fixed_dimensional_encoding]
+    confidence: high
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Nemotron ColEmbed V2: Top-Performing Late Interaction Embedding Models for Visual Document Retrieval", authors: "Gabriel de Souza P. Moreira et al.", year: "2026", url: "https://arxiv.org/abs/2602.03992", section: "Table 7 (LIR workshop @ ECIR 2026 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "MetaEmbed: Scaling Multimodal Retrieval at Test-Time with Flexible Late Interaction", authors: "Zilin Xiao et al.", year: "2025", url: "https://arxiv.org/abs/2509.18095", section: "Abstract; budget settings (ICLR 2026 Oral per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "MUVERA: Multi-Vector Retrieval via Fixed Dimensional Encodings", authors: "Laxman Dhulipala et al.", year: "2024", url: "https://arxiv.org/abs/2405.19504", section: "Abstract (venue not confirmed here)", accessed_at: "2026-12-22" }
+    limitations: ["MetaEmbed leaderboard numbers were not extracted and are not used.", "MUVERA venue not confirmed here."]
+    applicability: "Choosing vector count and dimension for a page index."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-028
+    claim: "Ma et al. (ACL 2025 Findings) report that for ColPali/ColQwen2 page embeddings random pruning beats more sophisticated pruning yet is still unsatisfactory, argue pruning is unsuitable without query information, and report that their merging approach Light-ColPali/ColQwen2 keeps 98.2% of retrieval performance at 11.8% of memory and 94.6% at 2.8%; Liu et al. (Structural Anchor Pruning, EMNLP 2026 Main) challenge the view that high-compression pruning needs query-dependent training with training-free, query-agnostic middle-layer scoring that keeps 93-96% of NDCG@5 on ViDoRe v1 while pruning 90% of visual tokens; Yan et al. (ACL 2026 Findings) propose prune-then-merge (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: multi_vector_storage
+    concepts: [token_pooling, token_pruning, multi_vector_storage]
+    confidence: medium
+    currentness_status: "FRONTIER / CONTESTED"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Towards Storage-Efficient Visual Document Retrieval: An Empirical Study on Reducing Patch-Level Embeddings", authors: "Yubo Ma et al.", year: "2025", url: "https://arxiv.org/abs/2506.04997", section: "Abstract (ACL 2025 Findings per arXiv abs page)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Structural Anchor Pruning: Training-Free Multi-Vector Compression for Visual Document Retrieval", authors: "Zhuchenyang Liu et al.", year: "2026", url: "https://arxiv.org/abs/2601.20107", section: "Abstract (EMNLP 2026 Main per arXiv abs page)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Sculpting the Vector Space: Prune-then-Merge Framework", authors: "Yibo Yan et al.", year: "2026", url: "https://arxiv.org/abs/2602.19549", section: "Abstract (ACL 2026 Findings per arXiv abs page)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level; retention percentages are relative to each paper's own baseline and benchmark split.", "The Yan et al. title is abbreviated in the dossier."]
+    applicability: "Choosing a page-vector compression method."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }
+  - id: CLM-029
+    claim: "On a fixed checkpoint and a 10-class evaluation set, the embedding-space ensemble of the 7 SIMPLE_IMAGENET_TEMPLATES improves top-1 over the single default template, and replacing class descriptors with random-word descriptors (WaffleCLIP-style) recovers most of the descriptor gain."
+    provenance: HYPOTHESIS
+    domain: zero_shot_transfer
+    concepts: [prompt_ensemble, descriptor_classification, random_descriptor_control]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Top-1(7-template ensemble) > Top-1(single default template) > Top-1(bare label), and Top-1(random descriptors) is within the confidence interval of Top-1(LLM descriptors)."
+      measurement_target: "Paired top-1 with bootstrap intervals over images for bare label, default template, 7-template embedding-space ensemble, 7-template probability-space ensemble, LLM descriptors and random descriptors, with checkpoint, preprocessing and template lists pinned."
+      falsifying_observation: "The ensemble does not beat the default template beyond the paired interval, or random descriptors fall clearly below LLM descriptors."
+    limitations: ["Results are specific to the checkpoint, classes and images."]
+    applicability: "Deciding whether descriptor generation is worth its cost."
+    curriculum_usage: { lessons: ["4.2"], labs: ["LAB-A"], assessments: ["Mastery-04"] }
+  - id: CLM-030
+    claim: "For a fixed retrieval set, an embedding-contract break (different preprocessing crop, missing normalization on one side, or corpus and query encoded by different checkpoints) lowers Recall@K more than any choice among reasonable prompt templates, and a checkpoint mismatch drives Recall@K toward the random baseline K/N."
+    provenance: HYPOTHESIS
+    domain: retrieval_metrics
+    concepts: [embedding_contract, recall_at_k, prompt_template]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Delta R@10 from a checkpoint mismatch is near the gap to K/N; preprocessing and normalization breaks cost more than the spread across templates."
+      measurement_target: "R@1/5/10 in both directions with open_clip's metric code on a fixed set, under one changed contract field at a time, with paired bootstrap intervals."
+      falsifying_observation: "Template spread exceeds the drop from a preprocessing break, or a checkpoint mismatch leaves R@10 well above K/N."
+    limitations: ["Missing normalization does not change rankings for one query if only the query side is unnormalized; it does for the corpus side. The lab must record which side."]
+    applicability: "Release checks for image search."
+    curriculum_usage: { lessons: ["4.3"], labs: ["LAB-B"], assessments: ["Incident-04.1"] }
+  - id: CLM-031
+    claim: "On a team-built probe set of swap, replace and negation pairs, a dual encoder scores near chance on swap pairs and well above chance on replace pairs, and a text-only plausibility baseline scores above chance on at least one probe type, revealing that probe type as hackable."
+    provenance: HYPOTHESIS
+    domain: compositionality
+    concepts: [compositionality_probe, text_only_baseline, negation_failure]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Swap accuracy within the 95% interval of 50% for two-way choices; replace accuracy far above it; text-only baseline above chance on some probe type."
+      measurement_target: "Per-probe-type accuracy with Wilson intervals for the dual encoder and a text-only language-model scorer on identical caption pairs."
+      falsifying_observation: "Swap accuracy clearly above chance, or the text-only baseline at chance on every probe type."
+    limitations: ["Probe construction can leak plausibility cues; the text-only control exists to detect them."]
+    applicability: "Building a regression suite for dual-encoder limits."
+    curriculum_usage: { lessons: ["4.4", "4.5"], labs: ["LAB-C"], assessments: ["Mastery-04"] }
+  - id: CLM-032
+    claim: "Hierarchical token pooling of ColPali page embeddings at pool factor 3 keeps most nDCG@5 on visually sparse pages but loses more on text-dense pages, and storing padding vectors inflates index size without changing scores when real similarities are positive."
+    provenance: HYPOTHESIS
+    domain: multi_vector_storage
+    concepts: [token_pooling, multi_vector_storage, padding_mask]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Relative nDCG@5 retention at pool factor 3 is lower on the text-dense slice than on the figure-heavy slice; removing zero padding vectors leaves scores unchanged and cuts stored bytes."
+      measurement_target: "nDCG@5 per slice for pool factors 1, 2, 3, 5 with paired intervals; stored bytes per page before and after padding removal; score differences after padding removal."
+      falsifying_observation: "Retention is equal across slices within uncertainty, or padding removal changes rankings."
+    limitations: ["Slice labels (text-dense vs sparse) must be fixed before measuring."]
+    applicability: "Compressing a page index."
+    curriculum_usage: { lessons: ["4.7"], labs: ["LAB-D"], assessments: ["Mastery-04"] }

@@ -1,0 +1,252 @@
+module: "04-zero-shot-transfer-multimodal-retrieval"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "zero_shot_classification"
+  - "text_classifier_weights"
+  - "logit_scale"
+  - "candidate_set_softmax"
+  - "embedding_contract"
+  - "prompt_template"
+  - "prompt_ensemble"
+  - "embedding_space_ensemble"
+  - "prompt_learning"
+  - "descriptor_classification"
+  - "random_descriptor_control"
+  - "retrieval_rank"
+  - "recall_at_k"
+  - "median_rank"
+  - "tie_rule"
+  - "multi_positive_protocol"
+  - "modality_gap"
+  - "cosine_threshold"
+  - "compositionality_probe"
+  - "winoground_scores"
+  - "order_probe"
+  - "hard_negative_finetuning"
+  - "benchmark_hackability"
+  - "text_only_baseline"
+  - "bag_of_words_behavior"
+  - "counting_failure"
+  - "negation_failure"
+  - "top_k_representability"
+  - "embedding_dimension"
+  - "late_interaction"
+  - "maxsim"
+  - "maxsim_asymmetry"
+  - "query_augmentation"
+  - "colpali"
+  - "visual_document_retrieval"
+  - "score_calibration"
+  - "padding_mask"
+  - "multi_vector_storage"
+  - "token_pooling"
+  - "token_pruning"
+  - "test_time_vector_budget"
+  - "fixed_dimensional_encoding"
+  - "ndcg_at_k"
+
+prerequisite_concepts:
+  - "contrastive_dual_encoder"
+  - "cosine_similarity"
+  - "l2_normalization"
+  - "softmax"
+  - "vision_transformer"
+  - "ann_search"
+  - "experimental_units"
+  - "bootstrap_interval"
+
+first_occurrence_concepts:
+  - "text_classifier_weights"
+  - "candidate_set_softmax"
+  - "prompt_ensemble"
+  - "embedding_space_ensemble"
+  - "descriptor_classification"
+  - "random_descriptor_control"
+  - "retrieval_rank"
+  - "tie_rule"
+  - "multi_positive_protocol"
+  - "modality_gap"
+  - "winoground_scores"
+  - "order_probe"
+  - "benchmark_hackability"
+  - "text_only_baseline"
+  - "bag_of_words_behavior"
+  - "counting_failure"
+  - "negation_failure"
+  - "top_k_representability"
+  - "maxsim_asymmetry"
+  - "colpali"
+  - "visual_document_retrieval"
+  - "multi_vector_storage"
+  - "token_pooling"
+  - "test_time_vector_budget"
+  - "fixed_dimensional_encoding"
+
+concept_dependencies:
+  - { concept: "zero_shot_classification", depends_on: ["contrastive_dual_encoder", "text_classifier_weights", "cosine_similarity"] }
+  - { concept: "text_classifier_weights", depends_on: ["prompt_template", "l2_normalization"] }
+  - { concept: "candidate_set_softmax", depends_on: ["softmax", "logit_scale", "zero_shot_classification"] }
+  - { concept: "embedding_contract", depends_on: ["vision_transformer", "l2_normalization"] }
+  - { concept: "prompt_ensemble", depends_on: ["prompt_template", "text_classifier_weights"] }
+  - { concept: "embedding_space_ensemble", depends_on: ["prompt_ensemble", "l2_normalization"] }
+  - { concept: "prompt_learning", depends_on: ["prompt_template"] }
+  - { concept: "descriptor_classification", depends_on: ["prompt_ensemble"] }
+  - { concept: "random_descriptor_control", depends_on: ["descriptor_classification", "experimental_units"] }
+  - { concept: "retrieval_rank", depends_on: ["cosine_similarity", "tie_rule"] }
+  - { concept: "recall_at_k", depends_on: ["retrieval_rank"] }
+  - { concept: "median_rank", depends_on: ["retrieval_rank"] }
+  - { concept: "multi_positive_protocol", depends_on: ["retrieval_rank", "recall_at_k"] }
+  - { concept: "cosine_threshold", depends_on: ["modality_gap", "cosine_similarity"] }
+  - { concept: "winoground_scores", depends_on: ["compositionality_probe"] }
+  - { concept: "order_probe", depends_on: ["compositionality_probe"] }
+  - { concept: "hard_negative_finetuning", depends_on: ["order_probe", "contrastive_dual_encoder"] }
+  - { concept: "benchmark_hackability", depends_on: ["compositionality_probe", "text_only_baseline"] }
+  - { concept: "bag_of_words_behavior", depends_on: ["compositionality_probe", "contrastive_dual_encoder"] }
+  - { concept: "counting_failure", depends_on: ["zero_shot_classification"] }
+  - { concept: "negation_failure", depends_on: ["recall_at_k"] }
+  - { concept: "top_k_representability", depends_on: ["embedding_dimension", "recall_at_k"] }
+  - { concept: "late_interaction", depends_on: ["contrastive_dual_encoder", "maxsim"] }
+  - { concept: "maxsim_asymmetry", depends_on: ["maxsim"] }
+  - { concept: "query_augmentation", depends_on: ["late_interaction"] }
+  - { concept: "colpali", depends_on: ["late_interaction", "vision_transformer", "query_augmentation"] }
+  - { concept: "visual_document_retrieval", depends_on: ["colpali", "ndcg_at_k"] }
+  - { concept: "score_calibration", depends_on: ["maxsim", "candidate_set_softmax"] }
+  - { concept: "padding_mask", depends_on: ["maxsim"] }
+  - { concept: "multi_vector_storage", depends_on: ["colpali", "embedding_dimension"] }
+  - { concept: "token_pooling", depends_on: ["multi_vector_storage", "cosine_similarity"] }
+  - { concept: "token_pruning", depends_on: ["multi_vector_storage"] }
+  - { concept: "test_time_vector_budget", depends_on: ["multi_vector_storage", "late_interaction"] }
+  - { concept: "fixed_dimensional_encoding", depends_on: ["late_interaction", "ann_search"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Zero-shot classification turns class prompts into text embeddings that act as classifier weights; the argmax depends on cosine ranks, the probabilities on the logit scale and the candidate set."
+    evidence_ids: ["CLM-001", "CLM-003", "CLM-005", "CLM-006"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Prompt templates and ensembles change the class vectors; CLIP averages normalized template embeddings and re-normalizes (embedding space), while descriptor and learned-prompt methods are alternatives that need random-descriptor controls."
+    evidence_ids: ["CLM-002", "CLM-003", "CLM-004", "CLM-007"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Image-text retrieval ranks a corpus by cosine; Recall@K, median rank and nDCG depend on the rank definition, tie rule and positives protocol, and absolute cross-modal cosines are not comparable because of the modality gap."
+    evidence_ids: ["CLM-009", "CLM-011", "CLM-012"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "A single pooled vector per side often fails to separate captions that share words but differ in order or binding; probes measure this, but text-only baselines show which probes are hackable, and the cause (lost vs misaligned information, pooling, objective) is contested."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-05"
+    description: "Counting, negation and combinatorial top-k sets are further limits of single-vector retrieval; LIMIT argues embedding dimension bounds representable top-k sets, a claim with an unread counterpoint."
+    evidence_ids: ["CLM-001", "CLM-016", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-03", "MECH-04"]
+  - id: "MECH-06"
+    description: "Late interaction keeps one vector per query token and page patch and scores with MaxSim; ColPali applies it to page images through a VLM, removing the OCR pipeline but making scores asymmetric, length-dependent and padding-sensitive."
+    evidence_ids: ["CLM-020", "CLM-021", "CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-07"
+    description: "Multi-vector page indexes trade storage against quality through vector count (pooling, pruning, meta tokens), dimension and precision."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-027", "CLM-028"]
+    derived_from: ["MECH-06"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Zero-shot softmax p(c|x) = exp(lambda cos) / sum over candidates; scale and candidate-set sensitivity."
+    evidence_ids: ["CLM-005"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Embedding-space ensemble w_c = normalize(mean of normalized template embeddings) versus mean without re-normalization versus probability-space averaging, and a case where they disagree."
+    evidence_ids: ["CLM-008"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "0-based rank with a tie rule, R@K = mean(rank < K), median rank floor(median) + 1, best-positive rank for multi-caption protocols."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MECH-03"]
+  - id: "MATH-04"
+    description: "Chance levels for Winoground scores (1/4, 1/4, 1/6) and C(n,k) counts of top-k sets for LIMIT-style probes."
+    evidence_ids: ["CLM-018"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "MATH-05"
+    description: "MaxSim LI(q,d) = sum_i max_j <q_i, d_j>: monotone in document vectors, bounded by query length, asymmetric."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-06"]
+  - id: "MATH-06"
+    description: "Page-index storage = pages x vectors x dims x bytes; KiB/GiB conversions; pooling and dimension reductions."
+    evidence_ids: ["CLM-026"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "openai/CLIP notebook zeroshot_classifier (normalize, mean, re-normalize), README scale-100 softmax, tokenize context 77 and bicubic resize + center-crop preprocessing."
+    evidence_ids: ["CLM-003"]
+    derived_from: ["MECH-01", "MECH-02"]
+  - id: "IMPL-02"
+    description: "open_clip build_zero_shot_classifier, 80 and 7 ImageNet templates, zero_shot_eval, and retrieval metrics with a one-positive shape check and index tie rule."
+    evidence_ids: ["CLM-004", "CLM-009"]
+    derived_from: ["MECH-02", "MECH-03"]
+  - id: "IMPL-03"
+    description: "colpali-engine: 128-d normalized masked projections, einsum MaxSim, zero-padded batched scoring, 10 pad-token query suffix (paper: 5 <unused0>), hierarchical token pooler, pairwise CE loss with temperature 0.02; ColBERT colbert_score_reduce."
+    evidence_ids: ["CLM-020", "CLM-023"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Softmax zero-shot outputs read as presence probabilities or thresholded across candidate sets and checkpoints."
+    evidence_ids: ["CLM-005", "CLM-006", "CLM-011"]
+    derived_from: ["MATH-01"]
+  - id: "FAIL-02"
+    description: "Template, preprocessing or embedding-version changes move accuracy and recall more than the model choice being evaluated."
+    evidence_ids: ["CLM-003", "CLM-006", "CLM-030"]
+    derived_from: ["IMPL-01", "MECH-03"]
+  - id: "FAIL-03"
+    description: "Retrieval numbers that are not comparable because of rank base, tie rule, positives protocol or direction."
+    evidence_ids: ["CLM-009", "CLM-010"]
+    derived_from: ["MATH-03"]
+  - id: "FAIL-04"
+    description: "Dual encoders trusted with word order, binding, counts or negation; compositional benchmark gains that come from text-only cues."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-016", "CLM-031"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "FAIL-05"
+    description: "Late-interaction scores thresholded as calibrated, compared across query lengths or directions, or polluted by stored padding."
+    evidence_ids: ["CLM-024", "CLM-025", "CLM-032"]
+    derived_from: ["MATH-05", "IMPL-03"]
+  - id: "FAIL-06"
+    description: "Page indexes sized without a storage ledger, or compressed without slice-level quality checks."
+    evidence_ids: ["CLM-022", "CLM-026", "CLM-032"]
+    derived_from: ["MATH-06"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Zero-shot tagging ships as a cached text-embedding classifier with pinned templates, preprocessing and in-domain evaluation; multi-label tags use per-class thresholds, not softmax."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-029"]
+    derived_from: ["MECH-01", "FAIL-01"]
+  - id: "PROD-02"
+    description: "Visual document retrieval with ColPali-family models replaces OCR pipelines at a storage cost managed by pooling, dimension and vector-count budgets."
+    evidence_ids: ["CLM-022", "CLM-026", "CLM-027"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Open question on the cause of bag-of-words behaviour (misaligned but present binding, pooling and captions, objective-level limits) and on embedding-dimension limits for top-k sets."
+    evidence_ids: ["CLM-015", "CLM-017", "CLM-019"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "RESEARCH-02"
+    description: "Multi-vector efficiency frontier: fixed-dimensional encodings, test-time vector budgets, and the pruning-versus-merging debate."
+    evidence_ids: ["CLM-027", "CLM-028"]
+    derived_from: ["MECH-07"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Extract modality-gap cosine distributions (matched vs random pairs) from a primary source or measure them in LAB B."
+    evidence_ids: ["CLM-012"]
+    derived_from: ["MECH-03"]
+  - id: "TODO-02"
+    description: "Read 2601.20844 (R^{2k} counterpoint to LIMIT), 2602.24264 and ViDoRe V3 before citing any of their content."
+    evidence_ids: ["CLM-019"]
+    derived_from: ["MECH-05", "MECH-07"]
+
+candidate_capabilities:
+  - { capability: "Build, ensemble and read zero-shot classifiers with pinned templates and preprocessing.", mapped_mechanisms: ["MECH-01", "MECH-02", "MATH-01", "MATH-02", "IMPL-01", "IMPL-02", "FAIL-01", "PROD-01"] }
+  - { capability: "Compute and audit image-text retrieval metrics under a stated protocol.", mapped_mechanisms: ["MECH-03", "MATH-03", "IMPL-02", "FAIL-02", "FAIL-03"] }
+  - { capability: "Probe and scope dual-encoder limits with controlled, chance-calibrated probes.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-04", "FAIL-04", "RESEARCH-01"] }
+  - { capability: "Operate late-interaction page retrieval and size and compress its index.", mapped_mechanisms: ["MECH-06", "MECH-07", "MATH-05", "MATH-06", "IMPL-03", "FAIL-05", "FAIL-06", "PROD-02", "RESEARCH-02"] }
