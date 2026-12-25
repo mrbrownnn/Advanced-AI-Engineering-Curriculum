@@ -165,6 +165,10 @@ This is a living curriculum, so here is what is and isn't done:
 
 Found a mistake? [Open an issue](https://github.com/mrbrownnn/Advanced-AI-Engineering-Curriculum/issues) with a source or a counterexample. To add content, read [CONTRIBUTING.md](advanced-ai-engineering/CONTRIBUTING.md) first.
 
+## License
+
+Free to use, share, and adapt with credit. Written content is under [CC BY 4.0](LICENSE); code is under [MIT](LICENSE-CODE).
+
 ---
 
 <div align="center">
