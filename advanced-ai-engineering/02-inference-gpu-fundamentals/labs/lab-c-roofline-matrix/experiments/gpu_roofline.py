@@ -8,6 +8,7 @@
 
     python experiments/gpu_roofline.py --out /content/drive/MyDrive/aie-labs/02/lab-c
 """
+# REQUIRES: GPU
 import argparse
 import re
 import sys

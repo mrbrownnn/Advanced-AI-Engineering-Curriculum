@@ -50,12 +50,13 @@ def test_logical_flops_match_runtime_flop_counter():
     with FlopCounterMode(display=False) as fc, torch.no_grad(): m(ids)
     measured=fc.get_total_flops(); expected=A.logical_flops(c,2,7)
     assert expected["fma_convention"]==2, "HINT: state beside every number that one fused multiply-add counts as 2 FLOPs."
-    # PyTorch 2.14 FlopCounterMode does not register CPU aten::_scaled_dot_product_flash_attention_for_cpu.
-    # Reconcile all registered projection/MLP/head matmuls, and name the missing fused-attention term.
-    assert measured==expected["total"]-expected["attention_flops"], (
-        f"HINT: logical non-attention matmuls {expected['total']-expected['attention_flops']} != profiler {measured}. "
-        "Include Q,K,V,O, 3 SwiGLU projections and LM head. The CPU fused SDPA op is unregistered here; its "
-        "nominal QK+AV term remains an analytical row rather than silently disappearing.")
+    # Some PyTorch versions (2.14) do not register the CPU fused SDPA op in FlopCounterMode; others (2.16) do.
+    # Every other matmul must reconcile exactly either way, and the attention term must be all or nothing.
+    without_attention=expected["total"]-expected["attention_flops"]
+    assert measured in (without_attention,expected["total"]), (
+        f"HINT: profiler {measured} matches neither the full logical count {expected['total']} nor the count without "
+        f"attention {without_attention}. Include Q,K,V,O, 3 SwiGLU projections and LM head. If your PyTorch does not "
+        "register the CPU fused SDPA op, the nominal QK+AV term is an analytical row, not a silent omission.")
 
 
 def test_gqa_reduces_projection_work_not_attention_term():

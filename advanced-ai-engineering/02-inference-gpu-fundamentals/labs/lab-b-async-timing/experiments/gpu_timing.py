@@ -6,6 +6,7 @@ blocked_autorange utility. Then the second-stream case.
 
     python experiments/gpu_timing.py --out /content/drive/MyDrive/aie-labs/02/lab-b
 """
+# REQUIRES: GPU
 import argparse
 import sys
 import time
