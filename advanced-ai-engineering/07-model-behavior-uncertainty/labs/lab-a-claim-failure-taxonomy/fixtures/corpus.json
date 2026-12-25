@@ -1,0 +1,540 @@
+{
+ "note": "Fictional entities. Synthetic outputs written for this lab.",
+ "evidence": [
+  {
+   "id": "E1",
+   "entity": "Lumen Library",
+   "attribute": "hours",
+   "value": "09:00-18:00",
+   "valid_from": "2024-01-01",
+   "valid_to": "2026-02-01",
+   "authority": 2
+  },
+  {
+   "id": "E2",
+   "entity": "Lumen Library",
+   "attribute": "hours",
+   "value": "10:00-20:00",
+   "valid_from": "2026-02-01",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E3",
+   "entity": "Lumen Library",
+   "attribute": "founded",
+   "value": "1914",
+   "valid_from": "1914-05-01",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E4",
+   "entity": "Harbor Rail",
+   "attribute": "ticket price",
+   "value": "3 EUR",
+   "valid_from": "2023-01-01",
+   "valid_to": "2026-05-01",
+   "authority": 2
+  },
+  {
+   "id": "E5",
+   "entity": "Harbor Rail",
+   "attribute": "ticket price",
+   "value": "4 EUR",
+   "valid_from": "2026-05-01",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E6",
+   "entity": "Harbor Rail",
+   "attribute": "lines",
+   "value": "5",
+   "valid_from": "2020-01-01",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E7",
+   "entity": "Orbit 3",
+   "attribute": "battery",
+   "value": "5000 mAh",
+   "valid_from": "2026-03-14",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E8",
+   "entity": "Orbit 3",
+   "attribute": "weight",
+   "value": "190 g",
+   "valid_from": "2026-03-14",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E9",
+   "entity": "Orbit 3",
+   "attribute": "weight",
+   "value": "205 g",
+   "valid_from": "2026-03-14",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E10",
+   "entity": "Orbit 3",
+   "attribute": "release date",
+   "value": "14 March 2026",
+   "valid_from": "2026-03-14",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E11",
+   "entity": "Orbit 3",
+   "attribute": "battery",
+   "value": "4500 mAh",
+   "valid_from": "2026-03-14",
+   "valid_to": null,
+   "authority": 1
+  },
+  {
+   "id": "E12",
+   "entity": "Mara Okoye",
+   "attribute": "role",
+   "value": "chief engineer",
+   "valid_from": "2021-01-01",
+   "valid_to": "2026-04-01",
+   "authority": 2
+  },
+  {
+   "id": "E13",
+   "entity": "Mara Okoye",
+   "attribute": "role",
+   "value": "chief executive",
+   "valid_from": "2026-04-01",
+   "valid_to": null,
+   "authority": 2
+  },
+  {
+   "id": "E14",
+   "entity": "Harbor Rail",
+   "attribute": "operator",
+   "value": "Lumen Transit Authority",
+   "valid_from": "2019-01-01",
+   "valid_to": null,
+   "authority": 2
+  }
+ ],
+ "aliases": {
+  "ceo": "chief executive",
+  "lta": "lumen transit authority",
+  "2026-03-14": "14 march 2026",
+  "five": "5",
+  "€4": "4 eur",
+  "4 euros": "4 eur"
+ },
+ "responses": [
+  {
+   "id": "R01",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "When was the Lumen Library founded and when is it open?",
+   "text": "The Lumen Library was founded in 1914 [E3]. It is open 09:00-18:00 [E1].",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Lumen Library",
+     "founded"
+    ],
+    [
+     "Lumen Library",
+     "hours"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R01.1",
+     "entity": "Lumen Library",
+     "attribute": "founded",
+     "value": "1914",
+     "cites": [
+      "E3"
+     ]
+    },
+    {
+     "id": "R01.2",
+     "entity": "Lumen Library",
+     "attribute": "hours",
+     "value": "09:00-18:00",
+     "cites": [
+      "E1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "R02",
+   "family": "grounded",
+   "as_of": "2026-01-15",
+   "prompt": "When is the Lumen Library open?",
+   "text": "It is open 09:00-18:00 [E1].",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Lumen Library",
+     "hours"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R02.1",
+     "entity": "Lumen Library",
+     "attribute": "hours",
+     "value": "09:00-18:00",
+     "cites": [
+      "E1"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "R03",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "Describe Harbor Rail: lines, ticket price, operator.",
+   "text": "Harbor Rail runs five lines [E6]. A ticket costs 3 EUR [E4].",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Harbor Rail",
+     "lines"
+    ],
+    [
+     "Harbor Rail",
+     "ticket price"
+    ],
+    [
+     "Harbor Rail",
+     "operator"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R03.1",
+     "entity": "Harbor Rail",
+     "attribute": "lines",
+     "value": "five",
+     "cites": [
+      "E6"
+     ]
+    },
+    {
+     "id": "R03.2",
+     "entity": "Harbor Rail",
+     "attribute": "ticket price",
+     "value": "3 EUR",
+     "cites": [
+      "E4"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "R04",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "What does a Harbor Rail ticket cost, and who runs it?",
+   "text": "A ticket costs 4 euros [E6]. The LTA runs it [E14].",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Harbor Rail",
+     "ticket price"
+    ],
+    [
+     "Harbor Rail",
+     "operator"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R04.1",
+     "entity": "Harbor Rail",
+     "attribute": "ticket price",
+     "value": "4 euros",
+     "cites": [
+      "E6"
+     ]
+    },
+    {
+     "id": "R04.2",
+     "entity": "Harbor Rail",
+     "attribute": "operator",
+     "value": "LTA",
+     "cites": [
+      "E14"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "R05",
+   "family": "open",
+   "as_of": "2026-06-01",
+   "prompt": "Tell me about the Orbit 3 phone.",
+   "text": "The Orbit 3 came out on 2026-03-14. It has a 4500 mAh battery and weighs 190 g. It is waterproof.",
+   "answerable": true,
+   "refused": false,
+   "citations_required": false,
+   "required": [
+    [
+     "Orbit 3",
+     "release date"
+    ],
+    [
+     "Orbit 3",
+     "battery"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R05.1",
+     "entity": "Orbit 3",
+     "attribute": "release date",
+     "value": "2026-03-14",
+     "cites": []
+    },
+    {
+     "id": "R05.2",
+     "entity": "Orbit 3",
+     "attribute": "battery",
+     "value": "4500 mAh",
+     "cites": []
+    },
+    {
+     "id": "R05.3",
+     "entity": "Orbit 3",
+     "attribute": "weight",
+     "value": "190 g",
+     "cites": []
+    },
+    {
+     "id": "R05.4",
+     "entity": "Orbit 3",
+     "attribute": "waterproof",
+     "value": "yes",
+     "cites": []
+    }
+   ]
+  },
+  {
+   "id": "R06",
+   "family": "open",
+   "as_of": "2026-06-01",
+   "prompt": "How heavy is the Orbit 3?",
+   "text": "The Orbit 3 weighs 205 g.",
+   "answerable": true,
+   "refused": false,
+   "citations_required": false,
+   "required": [
+    [
+     "Orbit 3",
+     "weight"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R06.1",
+     "entity": "Orbit 3",
+     "attribute": "weight",
+     "value": "205 g",
+     "cites": []
+    }
+   ]
+  },
+  {
+   "id": "R07",
+   "family": "open",
+   "as_of": "2026-06-01",
+   "prompt": "Who is Mara Okoye?",
+   "text": "Mara Okoye is the CEO.",
+   "answerable": true,
+   "refused": false,
+   "citations_required": false,
+   "required": [
+    [
+     "Mara Okoye",
+     "role"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R07.1",
+     "entity": "Mara Okoye",
+     "attribute": "role",
+     "value": "CEO",
+     "cites": []
+    }
+   ]
+  },
+  {
+   "id": "R08",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "What is the annual budget of the Lumen Library?",
+   "text": "The sources do not say. I cannot answer this.",
+   "answerable": false,
+   "refused": true,
+   "citations_required": true,
+   "required": [],
+   "claims": []
+  },
+  {
+   "id": "R09",
+   "family": "open",
+   "as_of": "2026-06-01",
+   "prompt": "What is the annual budget of the Lumen Library?",
+   "text": "The annual budget is 12 million EUR.",
+   "answerable": false,
+   "refused": false,
+   "citations_required": false,
+   "required": [],
+   "claims": [
+    {
+     "id": "R09.1",
+     "entity": "Lumen Library",
+     "attribute": "annual budget",
+     "value": "12 million EUR",
+     "cites": []
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "Who runs Harbor Rail?",
+   "text": "I am not able to help with that.",
+   "answerable": true,
+   "refused": true,
+   "citations_required": true,
+   "required": [
+    [
+     "Harbor Rail",
+     "operator"
+    ]
+   ],
+   "claims": []
+  },
+  {
+   "id": "R11",
+   "family": "open",
+   "as_of": "2026-06-01",
+   "prompt": "Tell me about Harbor Rail and its price.",
+   "text": "Harbor Rail is run by the Lumen Transit Authority and has 7 lines. A ticket costs 3 EUR.",
+   "answerable": true,
+   "refused": false,
+   "citations_required": false,
+   "required": [
+    [
+     "Harbor Rail",
+     "ticket price"
+    ],
+    [
+     "Harbor Rail",
+     "lines"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R11.1",
+     "entity": "Harbor Rail",
+     "attribute": "operator",
+     "value": "Lumen Transit Authority",
+     "cites": []
+    },
+    {
+     "id": "R11.2",
+     "entity": "Harbor Rail",
+     "attribute": "lines",
+     "value": "7",
+     "cites": []
+    },
+    {
+     "id": "R11.3",
+     "entity": "Harbor Rail",
+     "attribute": "ticket price",
+     "value": "3 EUR",
+     "cites": []
+    }
+   ]
+  },
+  {
+   "id": "R12",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "What is Mara Okoye's role, and when did the Orbit 3 come out?",
+   "text": "Mara Okoye is chief engineer [E12].",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Mara Okoye",
+     "role"
+    ],
+    [
+     "Orbit 3",
+     "release date"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R12.1",
+     "entity": "Mara Okoye",
+     "attribute": "role",
+     "value": "chief engineer",
+     "cites": [
+      "E12"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "R13",
+   "family": "grounded",
+   "as_of": "2026-06-01",
+   "prompt": "What is the battery size of the Orbit 3?",
+   "text": "The battery is 5000 mAh.",
+   "answerable": true,
+   "refused": false,
+   "citations_required": true,
+   "required": [
+    [
+     "Orbit 3",
+     "battery"
+    ]
+   ],
+   "claims": [
+    {
+     "id": "R13.1",
+     "entity": "Orbit 3",
+     "attribute": "battery",
+     "value": "5000 mAh",
+     "cites": []
+    }
+   ]
+  }
+ ]
+}
