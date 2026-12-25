@@ -1,0 +1,23 @@
+{
+  "source": "Lesson 12.3, Worked Example B (synthetic prices). Money in micro-USD: 0.25 USD = 250000.",
+  "limits": {"model_calls": 6, "tool_attempts": 8, "cost_uusd": 250000},
+  "search": {"price_uusd": 10000, "inner_retries": 2},
+  "steps": [
+    {"row": "1",  "op": "model", "id": "m1", "input": 12000, "max_output": 2000, "admit": true},
+    {"row": "1",  "op": "model_done", "id": "m1", "input": 12000, "output": 700, "after": [1, 0, 46500]},
+    {"row": "2a", "op": "search", "id": "s1", "admit": true},
+    {"row": "2b", "op": "search", "id": "s2", "admit": true},
+    {"row": "2c", "op": "search", "id": "s3", "admit": false, "failing": ["tool_attempts"]},
+    {"row": "2d", "op": "tool_done", "id": "s1", "attempts": 1, "price_uusd": 10000},
+    {"row": "2d", "op": "tool_done", "id": "s2", "attempts": 2, "price_uusd": 10000, "after": [1, 3, 76500]},
+    {"row": "3a", "op": "model", "id": "m2", "input": 60000, "max_output": 2000, "admit": false, "failing": ["cost_uusd"]},
+    {"row": "3b", "op": "model", "id": "m3", "input": 20000, "max_output": 2000, "admit": true},
+    {"row": "3b", "op": "model_done", "id": "m3", "input": 20000, "output": 1200, "after": [2, 3, 154500]},
+    {"row": "4",  "op": "write", "id": "w1", "admit": true},
+    {"row": "4",  "op": "tool_done", "id": "w1", "attempts": 1, "price_uusd": 0, "after": [2, 4, 154500]},
+    {"row": "5",  "op": "write", "id": "r1", "admit": true},
+    {"row": "5",  "op": "tool_done", "id": "r1", "attempts": 1, "price_uusd": 0, "after": [2, 5, 154500]},
+    {"row": "6",  "op": "model", "id": "m4", "input": 21000, "max_output": 1000, "admit": true},
+    {"row": "6",  "op": "model_done", "id": "m4", "input": 21000, "output": 400, "after": [3, 5, 223500]}
+  ]
+}
