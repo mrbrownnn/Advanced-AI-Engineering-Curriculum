@@ -1,0 +1,39 @@
+"""Canary sizing and migration schedule (Lessons 17.5-17.6)."""
+from __future__ import annotations
+
+import math
+
+from scipy.stats import norm
+
+
+def n_per_arm(p1: float, p2: float, alpha: float = 0.05, power: float = 0.80) -> int:
+    """Graded outcomes per arm for equal allocation, rounded up. p1 control success,
+    p2 canary success. Uses unrounded normal quantiles. p1 == p2 raises ValueError.
+    """
+    raise NotImplementedError("HINT: equal allocation is one value of the ratio")
+
+
+def n_canary(p1: float, p2: float, r: float, alpha: float = 0.05, power: float = 0.80) -> int:
+    """Canary outcomes needed when control supplies r times as many, rounded up."""
+    raise NotImplementedError("HINT: Lesson 17.5: control variance is divided by r")
+
+
+def graded_rate(traffic_rps: float, arm_fraction: float, graded_fraction: float) -> float:
+    """Graded outcomes per second in one arm."""
+    raise NotImplementedError("HINT: three factors")
+
+
+def duration_s(n_canary_arm: int, canary_rate: float, n_control_arm: int,
+               control_rate: float) -> float:
+    """Seconds until BOTH arms have their counts."""
+    raise NotImplementedError("HINT: which arm finishes last?")
+
+
+def design_effect(m: int, icc: float) -> float:
+    """1 + (m - 1) * icc for equal sessions of m requests."""
+    raise NotImplementedError("HINT: Lesson 17.5")
+
+
+def latest_safe_start(retire_day: float, durations: list[float]) -> float:
+    """Days after notice by which work must start. Negative means already too late."""
+    raise NotImplementedError("HINT: count backwards from retirement")

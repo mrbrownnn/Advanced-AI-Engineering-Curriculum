@@ -1,0 +1,7 @@
+{
+  "_note": "Synthetic counts from the Lesson 17.2 worked release record. a=both pass, b=regression flips, c=improvement flips, d=both fail.",
+  "global": {"a": 1650, "b": 120, "c": 130, "d": 100},
+  "structured_refund": {"a": 180, "b": 90, "c": 10, "d": 20},
+  "tau_global": 0.01,
+  "tau_slice": 0.02
+}

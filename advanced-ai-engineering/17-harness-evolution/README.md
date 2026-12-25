@@ -331,7 +331,7 @@ Derivation:
 - Why this form: the lower bound is about $\bar d-z_{1-\alpha/2}SE$; for it to clear $-\tau$ with probability $1-\beta$ when the true effect is $\Delta$, the distance $\Delta+\tau$ must cover $(z_{1-\alpha/2}+z_{1-\beta})s_d/\sqrt n$; solve for $n$.
 - Inputs: $z_{0.975}=1.960$, $z_{0.80}=0.842$, distance $0.005+0.01=0.015$.
 - $(1.960+0.842)\times0.3536/0.015 = 2.802\times0.3536/0.015 = 66.05$.
-- $n \ge 66.05^2 = 4{,}362.9 \to 4{,}363$ independent items.
+- $n \ge 66.05^2 = 4{,}362.9 \to 4{,}363$ independent items. Unrounded quantiles ($2.8016$) give $4{,}361.6 \to 4{,}362$; either is fine for planning.
 
 Power is the probability that this predeclared gate passes at that planning effect, not the probability that the new harness is better.
 
