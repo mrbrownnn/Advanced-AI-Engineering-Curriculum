@@ -1,0 +1,48 @@
+{
+ "healthy": {
+  "images": 4,
+  "positions_per_image": 1222,
+  "mixed_shapes": false,
+  "half_patches": false,
+  "us_per_patch": 14.3,
+  "preprocess_ms": 35.0,
+  "cpu_workers": 4,
+  "kv_capacity": 60000,
+  "kv_block": 16,
+  "device_mib": 4096,
+  "aged_entries": 0,
+  "seed": 0
+ },
+ "cases": {
+  "case-1": {
+   "kv_capacity": 25000
+  },
+  "case-2": {
+   "aged_entries": 30
+  },
+  "case-3": {
+   "preprocess_ms": 1200.0,
+   "cpu_workers": 2
+  },
+  "case-4": {
+   "us_per_patch": 57.2
+  },
+  "case-5": {
+   "mixed_shapes": true
+  },
+  "case-6": {
+   "kv_block": 4096
+  },
+  "case-7": {
+   "kv_capacity": 25000,
+   "preprocess_ms": 1200.0,
+   "cpu_workers": 2
+  },
+  "case-8": {
+   "kv_block": 4096,
+   "kv_capacity": 200000,
+   "preprocess_ms": 1200.0,
+   "cpu_workers": 2
+  }
+ }
+}

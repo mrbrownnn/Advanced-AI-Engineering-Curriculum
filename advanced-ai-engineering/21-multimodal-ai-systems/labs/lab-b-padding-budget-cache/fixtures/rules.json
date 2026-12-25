@@ -1,0 +1,3 @@
+{"min_eta_gain": 0.15, "max_throughput_loss": 0.05,
+ "regimes_rps": {"sparse": 0.5, "moderate": 4.0, "heavy": 20.0},
+ "n_requests": 400, "seeds": [1, 2, 3, 4, 5]}
