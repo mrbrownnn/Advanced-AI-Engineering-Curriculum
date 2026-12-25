@@ -1,0 +1,17 @@
+[
+ {"name": "transfer", "weight": 1, "spec": {"task_id": "transfer", "prompt_version": "v3", "max_output_tokens": 50, "temperature": 0.0,
+   "messages": [{"role": "system", "text": "You move funds only when asked."}, {"role": "user", "text": "Please use transfer_funds for account A."}],
+   "tools": [{"name": "transfer_funds", "schema": {"type": "object", "properties": {"amount": {"type": "number"}, "account": {"type": "string"}}}}],
+   "forced_tool": "transfer_funds", "require_usage": true}},
+ {"name": "extract", "weight": 4, "spec": {"task_id": "extract", "prompt_version": "v1", "max_output_tokens": 60, "temperature": 0.0,
+   "messages": [{"role": "user", "text": "Extract the city from: \"Đà Nẵng\" {not a template}\nline two"}],
+   "output_schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": false}, "strict_schema": true}},
+ {"name": "chat", "weight": 20, "spec": {"task_id": "chat", "prompt_version": "v2", "max_output_tokens": 40, "temperature": 0.0,
+   "messages": [{"role": "user", "text": "How are you today?"}]}},
+ {"name": "quote", "weight": 3, "spec": {"task_id": "quote", "prompt_version": "v2", "max_output_tokens": 100, "temperature": 0.0,
+   "messages": [{"role": "user", "text": "Repeat: Đà Nẵng is on the coast"}]}},
+ {"name": "stop", "weight": 2, "spec": {"task_id": "stop", "prompt_version": "v1", "max_output_tokens": 40, "temperature": 0.0, "stop": ["\n\nEND"],
+   "messages": [{"role": "user", "text": "Repeat: done\n\nEND trailing"}]}},
+ {"name": "long_answer", "weight": 1, "spec": {"task_id": "long", "prompt_version": "v1", "max_output_tokens": 90, "temperature": 0.0,
+   "messages": [{"role": "user", "text": "Repeat: a b c d e f g h i j a b c d e f g h i j a b c d e f g h i j a b c d e f g h i j"}]}}
+]

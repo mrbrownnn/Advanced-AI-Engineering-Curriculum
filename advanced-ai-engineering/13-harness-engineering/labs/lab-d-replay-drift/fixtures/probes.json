@@ -1,0 +1,6 @@
+[
+ {"amount": 20, "currency": "EUR", "account": "A"},
+ {"amount": 750, "currency": "VND", "account": "B"},
+ {"amount": 30, "currency": "EUR", "account": "C", "memo": 41},
+ {"amount": 5, "currency": "EUR", "account": "D", "forbidden": true}
+]
