@@ -1,0 +1,14 @@
+{
+  "source": "README Lesson 6.2, Worked Example B and Guided Practice (synthetic)",
+  "example_b": [
+    {"item": 1, "gold": "18", "answers": ["18", "18", "18", "18", "17"]},
+    {"item": 2, "gold": "7", "answers": ["7", "9", "9", "9", "7"]},
+    {"item": 3, "gold": "42", "answers": ["42", "40", "41", "42", "39"]},
+    {"item": 4, "gold": "5", "answers": ["6", "6", "8", "6", "6"]}
+  ],
+  "practice": [
+    {"item": "A", "gold": "x", "answers": ["x", "x", "y", "x"]},
+    {"item": "B", "gold": "x", "answers": ["y", "y", "x", "z"]},
+    {"item": "C", "gold": "x", "answers": ["y", "z", "w", "y"]}
+  ]
+}
