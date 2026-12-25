@@ -1,0 +1,34 @@
+{
+  "_note": "Token counts copied from the module README. Synthetic; not properties of a real model. min_units for history is a lab policy (protect recent groups) that makes the README's drop choices reproducible.",
+  "lesson_11_1": {
+    "combined": 32000, "reserve": 2000,
+    "categories": [
+      {"name": "system", "priority": 0, "cap": 1500, "units": [["sys", 1200]]},
+      {"name": "tools", "priority": 0, "cap": 4000, "units": [["tools", 3400]]},
+      {"name": "input", "priority": 0, "cap": null, "units": [["in", 900]]},
+      {"name": "framing", "priority": 0, "cap": null, "units": [["fr", 180]]},
+      {"name": "state", "priority": 1, "cap": 1000, "units": [["st", 600]]},
+      {"name": "memory", "priority": 2, "cap": 3000, "units": [["mem", 2800]]},
+      {"name": "evidence", "priority": 2, "cap": 12000, "undercount": 0.05, "chunks": [28, 500]},
+      {"name": "history", "priority": 3, "cap": 8000, "drop_from": "first", "min_units": 2,
+       "units": [["g1", 400], ["g2", 3200], ["g3", 350], ["g4", 1050], ["g5", 3500], ["g6", 3000]]}
+    ]
+  },
+  "section_09": {
+    "combined": 24000, "reserve": 1500,
+    "categories": [
+      {"name": "system", "priority": 0, "cap": null, "units": [["sys", 1000]]},
+      {"name": "tools", "priority": 0, "cap": null, "units": [["tools", 3000]]},
+      {"name": "framing", "priority": 0, "cap": null, "units": [["fr", 150]]},
+      {"name": "input", "priority": 0, "cap": null, "units": [["in", 800]]},
+      {"name": "state", "priority": 1, "cap": null, "units": [["st", 500]]},
+      {"name": "memory", "priority": 2, "cap": 3000, "chunks": [7, 500]},
+      {"name": "evidence", "priority": 2, "cap": 8000, "undercount": 0.04, "units": [
+        ["e1", 400], ["e2", 400], ["e3", 400], ["e4", 400], ["e5", 400], ["e6", 400], ["e7", 400], ["e8", 400],
+        ["e9", 400], ["e10", 400], ["e11", 400], ["e12", 400], ["e13", 400], ["e14", 400], ["e15", 400], ["e16", 400],
+        ["e17", 400], ["e18", 400], ["e19", 400], ["e20", 400], ["e21", 400], ["e22", 400], ["e23", 200]]},
+      {"name": "history", "priority": 3, "cap": 6000, "drop_from": "first", "min_units": 4,
+       "units": [["h1", 600], ["h2", 2800], ["h3", 400], ["h4", 1200], ["h5", 3400], ["h6", 1000]]}
+    ]
+  }
+}
