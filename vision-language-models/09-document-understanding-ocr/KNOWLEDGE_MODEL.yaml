@@ -1,0 +1,230 @@
+module: "09-document-understanding-ocr"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "render_resolution"
+  - "x_height"
+  - "processor_pixel_cap"
+  - "smart_resize"
+  - "visual_token_budget"
+  - "legibility_knee"
+  - "tiling_global_view"
+  - "bookkeeping_tokens"
+  - "optical_compression"
+  - "coarse_to_fine_parsing"
+  - "layout_analysis"
+  - "visual_token_compression"
+  - "ocr_pipeline"
+  - "ocr_free_model"
+  - "anchored_prompting"
+  - "field_accuracy"
+  - "exact_match"
+  - "ocr_substring_upper_bound"
+  - "transcription_faithfulness"
+  - "silent_normalization"
+  - "reading_order"
+  - "table_structure"
+  - "chart_understanding"
+  - "composite_metric"
+  - "unit_test_scoring"
+  - "anls"
+  - "normalized_levenshtein"
+  - "relaxed_accuracy"
+  - "containment_scoring"
+  - "scoring_contract"
+  - "test_server_split"
+  - "docvqa"
+  - "chartqa"
+  - "charxiv"
+  - "ocrbench"
+  - "omnidocbench"
+  - "benchmark_version"
+  - "capture_condition_shift"
+  - "repetition_loop"
+  - "blank_page_hallucination"
+  - "decode_guardrails"
+  - "retry_ladder"
+  - "page_fallback_rate"
+
+prerequisite_concepts:
+  - "image_preprocessing_contract"
+  - "patchify"
+  - "dynamic_resolution_tiling"
+  - "coordinate_contract"
+  - "levenshtein_distance"
+  - "autoregressive_decoding"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "x_height"
+  - "processor_pixel_cap"
+  - "legibility_knee"
+  - "bookkeeping_tokens"
+  - "optical_compression"
+  - "coarse_to_fine_parsing"
+  - "ocr_free_model"
+  - "anchored_prompting"
+  - "field_accuracy"
+  - "ocr_substring_upper_bound"
+  - "transcription_faithfulness"
+  - "silent_normalization"
+  - "composite_metric"
+  - "unit_test_scoring"
+  - "anls"
+  - "relaxed_accuracy"
+  - "containment_scoring"
+  - "benchmark_version"
+  - "capture_condition_shift"
+  - "repetition_loop"
+  - "blank_page_hallucination"
+  - "decode_guardrails"
+  - "page_fallback_rate"
+
+concept_dependencies:
+  - { concept: "x_height", depends_on: ["render_resolution", "processor_pixel_cap"] }
+  - { concept: "processor_pixel_cap", depends_on: ["smart_resize", "image_preprocessing_contract"] }
+  - { concept: "visual_token_budget", depends_on: ["patchify", "processor_pixel_cap", "dynamic_resolution_tiling"] }
+  - { concept: "legibility_knee", depends_on: ["x_height", "experimental_units"] }
+  - { concept: "bookkeeping_tokens", depends_on: ["tiling_global_view"] }
+  - { concept: "tiling_global_view", depends_on: ["dynamic_resolution_tiling"] }
+  - { concept: "coarse_to_fine_parsing", depends_on: ["layout_analysis", "visual_token_budget"] }
+  - { concept: "visual_token_compression", depends_on: ["visual_token_budget", "optical_compression"] }
+  - { concept: "field_accuracy", depends_on: ["exact_match", "ocr_pipeline"] }
+  - { concept: "anchored_prompting", depends_on: ["ocr_pipeline", "ocr_free_model"] }
+  - { concept: "transcription_faithfulness", depends_on: ["ocr_free_model", "silent_normalization"] }
+  - { concept: "composite_metric", depends_on: ["reading_order", "table_structure", "levenshtein_distance"] }
+  - { concept: "unit_test_scoring", depends_on: ["reading_order", "table_structure"] }
+  - { concept: "normalized_levenshtein", depends_on: ["levenshtein_distance"] }
+  - { concept: "anls", depends_on: ["normalized_levenshtein", "scoring_contract"] }
+  - { concept: "relaxed_accuracy", depends_on: ["scoring_contract", "chartqa"] }
+  - { concept: "containment_scoring", depends_on: ["scoring_contract", "ocrbench"] }
+  - { concept: "benchmark_version", depends_on: ["omnidocbench", "test_server_split"] }
+  - { concept: "capture_condition_shift", depends_on: ["benchmark_version", "experimental_units"] }
+  - { concept: "repetition_loop", depends_on: ["autoregressive_decoding"] }
+  - { concept: "blank_page_hallucination", depends_on: ["autoregressive_decoding"] }
+  - { concept: "decode_guardrails", depends_on: ["repetition_loop", "blank_page_hallucination", "retry_ladder", "page_fallback_rate"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "Render size and the processor's pixel cap together set glyph height in the pixels the encoder receives; tokens grow with area, glyph height with linear scale."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-010", "CLM-011", "CLM-017"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Tiled document models spend tokens on local tiles, a global view and bookkeeping tokens; coarse-to-fine parsers spend high-resolution tokens only on detected regions."
+    evidence_ids: ["CLM-012", "CLM-013", "CLM-014", "CLM-015", "CLM-024"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "OCR pipelines compound visible, locatable errors and lose layout; OCR-free models keep pixels but can emit unsupported or normalized text; anchoring combines both. Classic engine accuracy is dated and corpus-specific (Tesseract 2.0 on UNLV 1995; OmniDocBench v1.0 OCR subset edit distance)."
+    evidence_ids: ["CLM-003", "CLM-010", "CLM-016", "CLM-023", "CLM-031"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "Structure quality is measured by component metrics (text edit distance, table, formula) and by narrow binary unit tests; composites can mask component regressions, and each component sees only what its normalization and category filter keep."
+    evidence_ids: ["CLM-004", "CLM-016", "CLM-017", "CLM-019", "CLM-020", "CLM-032"]
+    derived_from: ["MECH-03"]
+  - id: "MECH-05"
+    description: "Document QA metrics encode leniency: ANLS partial credit below a 0.5 distance threshold, relaxed accuracy's 5% relative tolerance, and OCRBench substring containment."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-003", "CLM-004", "CLM-005", "CLM-006"]
+    derived_from: []
+  - id: "MECH-06"
+    description: "Benchmarks change versions under the same name and are mostly clean renders; real captures lower scores more than most model-to-model gaps."
+    evidence_ids: ["CLM-003", "CLM-006", "CLM-007", "CLM-020", "CLM-022"]
+    derived_from: ["MECH-05"]
+  - id: "MECH-07"
+    description: "Autoregressive OCR decoders loop on repetitive layouts, invent text on blank pages and normalize spellings toward their prior; retries with checks and fallback limits bound the damage."
+    evidence_ids: ["CLM-011", "CLM-014", "CLM-016", "CLM-018", "CLM-019", "CLM-023"]
+    derived_from: ["MECH-03"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "dpi = L / long side in inches; x-height = (pt/2)/72 * dpi; tokens = (H'/28)(W'/28) after smart_resize; received x-height scales by H'/H."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "DeepSeek-OCR emitted tokens (q_b+1)q_b + 1 + (q w + 1)(q h) versus paper shorthand w h q^2 + q_b^2; excess q_b + 1 + q h."
+    evidence_ids: ["CLM-013", "CLM-026"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Field exactness (1-e)^k under independent character errors, and ANLS versus exact match on near-miss IDs."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["MECH-03", "MECH-05"]
+  - id: "MATH-04"
+    description: "ANLS with threshold and boundary rule, relaxed accuracy |o-a|/|a| <= 0.05 with gold-0 fallback, containment a in o; OmniDocBench Overall composite with text edit = sum(edits)/sum(max len) per page after stripping all non-word characters, averaged over pages."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-005", "CLM-006", "CLM-020", "CLM-027", "CLM-032"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "MATH-05"
+    description: "Repeat count threshold (30) and document discard when fallback pages / pages > 0.004."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-027"]
+    derived_from: ["MECH-07"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "transformers Qwen2-VL processor (1,280-token cap, deprecated min/max_pixels) versus qwen-vl-utils (16,384-token budget); Donut processor defaults."
+    evidence_ids: ["CLM-008", "CLM-009", "CLM-010"]
+    derived_from: ["MECH-01"]
+  - id: "IMPL-02"
+    description: "DeepSeek-OCR vLLM config and tokenize_with_images: crop limits, grid choice, row-end and separator tokens."
+    evidence_ids: ["CLM-013"]
+    derived_from: ["MECH-02"]
+  - id: "IMPL-03"
+    description: "lmms-eval anls, chartqa relaxed_correctness, ocrbench_process_results and DocVQA test submission at a pinned commit; OmniDocBench clean_string, call_Edit_dist and the text category filter."
+    evidence_ids: ["CLM-002", "CLM-005", "CLM-006", "CLM-032"]
+    derived_from: ["MECH-05"]
+  - id: "IMPL-04"
+    description: "olmocr pipeline retry ladder, page-fallback limit and render size; olmOCR-Bench unit-test classes."
+    evidence_ids: ["CLM-018", "CLM-019"]
+    derived_from: ["MECH-04", "MECH-07"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Processor caps or low render sizes shrink small print below legibility while the stated resolution looks adequate (Tesseract's own guidance: little chance below a 10 px x-height; no VLM constant is sourced)."
+    evidence_ids: ["CLM-008", "CLM-025", "CLM-029", "CLM-030"]
+    derived_from: ["MATH-01", "IMPL-01"]
+  - id: "FAIL-02"
+    description: "Token budgets taken from paper shorthand under-count emitted tokens; salience-based compression drops fine print."
+    evidence_ids: ["CLM-024", "CLM-026"]
+    derived_from: ["MATH-02"]
+  - id: "FAIL-03"
+    description: "Lenient metrics accept wrong years, wrong amounts and superstring answers; composites hide component regressions."
+    evidence_ids: ["CLM-027", "CLM-028"]
+    derived_from: ["MATH-03", "MATH-04", "IMPL-03"]
+  - id: "FAIL-04"
+    description: "Scores from different benchmark versions or capture conditions are compared as if equal."
+    evidence_ids: ["CLM-020", "CLM-022", "CLM-027"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-05"
+    description: "Repetition loops, blank-page hallucination and silent normalization pass CER-only checks."
+    evidence_ids: ["CLM-011", "CLM-014", "CLM-021", "CLM-023"]
+    derived_from: ["MECH-07", "MATH-05"]
+  - id: "FAIL-06"
+    description: "OmniDocBench text edit distance cannot see decimal-point, sign, thousands-separator or spacing errors (all non-word characters are stripped) nor any error in footnotes, captions, headers, footers or page numbers (excluded from text scoring)."
+    evidence_ids: ["CLM-032"]
+    derived_from: ["MATH-04", "IMPL-03"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Document extraction services pin render size and processor budget, count emitted tokens for cost, and keep an OCR baseline as provenance checker."
+    evidence_ids: ["CLM-009", "CLM-016", "CLM-025", "CLM-026"]
+    derived_from: ["FAIL-01", "FAIL-02"]
+  - id: "PROD-02"
+    description: "Production OCR runs with retry ladders, repeat and blank-page checks and page-fallback limits, scored by field exact match with pinned scorers and benchmark versions."
+    evidence_ids: ["CLM-018", "CLM-019", "CLM-021", "CLM-027"]
+    derived_from: ["FAIL-03", "FAIL-05"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Token-efficiency frontier for documents: optical compression, variable global-plus-local budgets, coarse-to-fine processing and budget-aware compression."
+    evidence_ids: ["CLM-012", "CLM-014", "CLM-015", "CLM-024"]
+    derived_from: ["MECH-02"]
+  - id: "RESEARCH-02"
+    description: "Faithfulness and robustness frontier: unit-test rewards, transcription faithfulness studies and capture-condition benchmarks."
+    evidence_ids: ["CLM-017", "CLM-022", "CLM-023"]
+    derived_from: ["MECH-06", "MECH-07"]
+
+todo_verify: []
+
+candidate_capabilities:
+  - { capability: "Predict received x-height and visual tokens for a page under any render setting and processor cap.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "FAIL-01", "PROD-01"] }
+  - { capability: "Count tiled-model tokens from pinned code and allocate tokens by layout.", mapped_mechanisms: ["MECH-02", "MATH-02", "IMPL-02", "FAIL-02", "RESEARCH-01"] }
+  - { capability: "Choose pipeline, OCR-free or hybrid reading with provenance and faithfulness evidence.", mapped_mechanisms: ["MECH-03", "MATH-03", "RESEARCH-02"] }
+  - { capability: "Score structure and document QA with stated leniency and pinned benchmark versions.", mapped_mechanisms: ["MECH-04", "MECH-05", "MECH-06", "MATH-04", "IMPL-03", "FAIL-03", "FAIL-04", "FAIL-06"] }
+  - { capability: "Detect and bound generative OCR failures with decode guardrails.", mapped_mechanisms: ["MECH-07", "MATH-05", "IMPL-04", "FAIL-05", "PROD-02"] }

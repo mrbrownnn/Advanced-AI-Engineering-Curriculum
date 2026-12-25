@@ -1,0 +1,226 @@
+module: "06-multimodal-instruction-tuning"
+registry_version: "1.0.0"
+
+required_concepts:
+  - "stage_plan"
+  - "feature_alignment"
+  - "visual_instruction_tuning"
+  - "parameter_freezing"
+  - "per_group_learning_rate"
+  - "learning_rate_schedule"
+  - "trainable_fraction"
+  - "optimizer_memory"
+  - "training_flops"
+  - "lora"
+  - "single_stage_training"
+  - "native_multimodal_pretraining"
+  - "stage_order"
+  - "chat_template"
+  - "image_placeholder"
+  - "placeholder_expansion"
+  - "feature_splice"
+  - "prefix_lm_mask"
+  - "post_splice_truncation"
+  - "loss_mask"
+  - "ignore_index"
+  - "stop_token"
+  - "assistant_mask"
+  - "framework_defaults"
+  - "supervised_token_share"
+  - "loss_averaging"
+  - "silent_zeroing"
+  - "loss_curve_validity"
+  - "visual_information_gain"
+  - "encoder_unfreezing"
+  - "resolution_dependence"
+  - "checkpoint_contract"
+  - "visual_knowledge_forgetting"
+
+prerequisite_concepts:
+  - "cross_entropy"
+  - "next_token_prediction"
+  - "adam_optimizer"
+  - "mixed_precision"
+  - "vision_transformer"
+  - "visual_token_count"
+  - "encoder_projector_lm"
+  - "experimental_units"
+
+first_occurrence_concepts:
+  - "stage_plan"
+  - "feature_alignment"
+  - "visual_instruction_tuning"
+  - "single_stage_training"
+  - "native_multimodal_pretraining"
+  - "stage_order"
+  - "image_placeholder"
+  - "placeholder_expansion"
+  - "feature_splice"
+  - "post_splice_truncation"
+  - "assistant_mask"
+  - "supervised_token_share"
+  - "loss_averaging"
+  - "silent_zeroing"
+  - "visual_information_gain"
+  - "encoder_unfreezing"
+  - "checkpoint_contract"
+
+concept_dependencies:
+  - { concept: "stage_plan", depends_on: ["encoder_projector_lm", "parameter_freezing", "per_group_learning_rate"] }
+  - { concept: "feature_alignment", depends_on: ["stage_plan"] }
+  - { concept: "visual_instruction_tuning", depends_on: ["feature_alignment", "chat_template", "loss_mask"] }
+  - { concept: "learning_rate_schedule", depends_on: ["per_group_learning_rate"] }
+  - { concept: "optimizer_memory", depends_on: ["adam_optimizer", "mixed_precision", "trainable_fraction"] }
+  - { concept: "training_flops", depends_on: ["parameter_freezing", "next_token_prediction"] }
+  - { concept: "lora", depends_on: ["parameter_freezing", "optimizer_memory"] }
+  - { concept: "single_stage_training", depends_on: ["feature_alignment", "training_flops", "experimental_units"] }
+  - { concept: "native_multimodal_pretraining", depends_on: ["single_stage_training"] }
+  - { concept: "stage_order", depends_on: ["stage_plan"] }
+  - { concept: "image_placeholder", depends_on: ["chat_template", "visual_token_count"] }
+  - { concept: "placeholder_expansion", depends_on: ["image_placeholder", "vision_transformer"] }
+  - { concept: "feature_splice", depends_on: ["placeholder_expansion", "encoder_projector_lm"] }
+  - { concept: "prefix_lm_mask", depends_on: ["image_placeholder", "next_token_prediction"] }
+  - { concept: "post_splice_truncation", depends_on: ["feature_splice"] }
+  - { concept: "loss_mask", depends_on: ["cross_entropy", "ignore_index"] }
+  - { concept: "stop_token", depends_on: ["loss_mask", "chat_template"] }
+  - { concept: "assistant_mask", depends_on: ["loss_mask", "chat_template"] }
+  - { concept: "framework_defaults", depends_on: ["assistant_mask", "loss_mask"] }
+  - { concept: "supervised_token_share", depends_on: ["loss_mask", "placeholder_expansion"] }
+  - { concept: "loss_averaging", depends_on: ["supervised_token_share", "cross_entropy"] }
+  - { concept: "silent_zeroing", depends_on: ["loss_mask", "chat_template"] }
+  - { concept: "loss_curve_validity", depends_on: ["silent_zeroing", "post_splice_truncation"] }
+  - { concept: "visual_information_gain", depends_on: ["loss_curve_validity"] }
+  - { concept: "encoder_unfreezing", depends_on: ["per_group_learning_rate", "learning_rate_schedule", "vision_transformer"] }
+  - { concept: "resolution_dependence", depends_on: ["encoder_unfreezing", "visual_token_count"] }
+  - { concept: "checkpoint_contract", depends_on: ["stage_plan", "lora"] }
+  - { concept: "visual_knowledge_forgetting", depends_on: ["encoder_unfreezing", "visual_instruction_tuning"] }
+
+mechanisms:
+  - id: "MECH-01"
+    description: "A staged recipe assigns each stage a trainable set (encoder, projector, LLM), data, template and LR; LLaVA aligns the projector with both backbones frozen, then trains projector + LLM with the encoder frozen; later recipes keep a short alignment stage or move the encoder first."
+    evidence_ids: ["CLM-001", "CLM-002", "CLM-005", "CLM-019", "CLM-021"]
+    derived_from: []
+  - id: "MECH-02"
+    description: "Freezing removes optimizer state and weight gradients but not activation gradients through frozen layers that sit after a trainable module; LoRA adds trainable capacity at near-frozen memory."
+    evidence_ids: ["CLM-016", "CLM-028"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-03"
+    description: "Whether a projector-only stage helps is contested: Prismatic reports single-stage better and cheaper, Cambrian-1 reports connector pretraining helps; frontier work shortens or replaces the stage."
+    evidence_ids: ["CLM-014", "CLM-015", "CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-01"]
+  - id: "MECH-04"
+    description: "An image enters as a placeholder expanded to the patch-grid count and replaced by features (masked_scatter in HF, a -200 slot in the LLaVA repo); counts must match and truncation acts after or on the expanded sequence; prefix-LM models attend bidirectionally over image and prefix."
+    evidence_ids: ["CLM-004", "CLM-006", "CLM-008", "CLM-009", "CLM-018"]
+    derived_from: []
+  - id: "MECH-05"
+    description: "The loss mask decides which positions teach: LLaVA supervises answers and the stop token and masks image positions; TRL's conversational/text collate path labels every non-padding position unless an assistant mask from a {% generation %} template is used, while prompt-completion data has its prompt masked by default (completion_only_loss)."
+    evidence_ids: ["CLM-001", "CLM-004", "CLM-006", "CLM-008", "CLM-009", "CLM-010", "CLM-016", "CLM-022"]
+    derived_from: ["MECH-04"]
+  - id: "MECH-06"
+    description: "Unfreezing the encoder helps or diverges depending on LR ratio, warm-up, architecture and resolution; decoder-only VLMs need the LLM trained in SFT."
+    evidence_ids: ["CLM-015", "CLM-016", "CLM-017", "CLM-018", "CLM-019", "CLM-020"]
+    derived_from: ["MECH-01", "MECH-02"]
+
+mathematical_models:
+  - id: "MATH-01"
+    description: "Per-stage masked objective over a trainable subset; optimizer steps, warm-up steps and LR ratios per stage; reported wall-clock and device count."
+    evidence_ids: ["CLM-030", "CLM-033"]
+    derived_from: ["MECH-01"]
+  - id: "MATH-02"
+    description: "Weight-and-optimizer bytes 2 P_frozen + 16 P_train; LLM FLOPs 6N/4N/2N per token; projector and LoRA parameter counts; unfreezing delta 14 P_V."
+    evidence_ids: ["CLM-028"]
+    derived_from: ["MECH-02"]
+  - id: "MATH-03"
+    description: "Compute-saving consistency check f = 4T1/(4T1 + 6T2) and the budget-matched one-stage arm."
+    evidence_ids: ["CLM-030"]
+    derived_from: ["MECH-03", "MATH-02"]
+  - id: "MATH-04"
+    description: "Placeholder count (H/p)(W/p) + a - b, sequence length and overflow against the maximum length."
+    evidence_ids: ["CLM-009", "CLM-029"]
+    derived_from: ["MECH-04"]
+  - id: "MATH-05"
+    description: "Supervised-token share, per-token versus per-sample averaging weights, zeroed-sample rate and the shuffled-image loss gap."
+    evidence_ids: ["CLM-029"]
+    derived_from: ["MECH-05"]
+
+implementation_mechanisms:
+  - id: "IMPL-01"
+    description: "LLaVA repo: constants, preprocess_v1 mismatch guard, tune_mm_mlp_adapter freeze, v1.5 scripts, post-splice truncation, mm_projector.bin checkpointing and mm_projector_lr."
+    evidence_ids: ["CLM-004", "CLM-005", "CLM-006", "CLM-007"]
+    derived_from: ["MECH-01", "MECH-04", "MECH-05"]
+  - id: "IMPL-02"
+    description: "HF transformers LLaVA processor expansion, count-mismatch error, masked_scatter splice, unmasked labels to loss_function, and the {% generation %} assistant mask."
+    evidence_ids: ["CLM-008", "CLM-009"]
+    derived_from: ["MECH-04", "MECH-05"]
+  - id: "IMPL-03"
+    description: "TRL VLM collator labels by dataset format (clone and padding -100; optional assistant mask defaulting off for messages/text; prompt masked by default for prompt-completion), truncation rules, and the runtime placeholder-label hypothesis for the conversational path."
+    evidence_ids: ["CLM-010", "CLM-011"]
+    derived_from: ["MECH-05", "IMPL-02"]
+  - id: "IMPL-04"
+    description: "nanoVLM per-group LRs with LR 0 freezing and collator label padding; Prismatic stage configs."
+    evidence_ids: ["CLM-012", "CLM-013"]
+    derived_from: ["MECH-01", "MECH-03"]
+
+failure_modes:
+  - id: "FAIL-01"
+    description: "Template/tokenizer mismatch silently masks whole samples (loss 0), and loss 0 can also come from distributed-training configuration."
+    evidence_ids: ["CLM-004", "CLM-027"]
+    derived_from: ["IMPL-01", "MATH-05"]
+  - id: "FAIL-02"
+    description: "Placeholders and prompts carry loss under framework defaults, lowering the loss with easy targets."
+    evidence_ids: ["CLM-010", "CLM-011", "CLM-029"]
+    derived_from: ["IMPL-03", "MATH-05"]
+  - id: "FAIL-03"
+    description: "Truncation after splicing or at max_length removes answers, end-of-turn tokens or images without a warning."
+    evidence_ids: ["CLM-006", "CLM-010", "CLM-029"]
+    derived_from: ["MATH-04"]
+  - id: "FAIL-04"
+    description: "Loss falls while the image pathway is unused."
+    evidence_ids: ["CLM-025"]
+    derived_from: ["MECH-05"]
+  - id: "FAIL-05"
+    description: "Unfreezing at the wrong LR or without warm-up diverges; frozen/unfrozen conclusions flip with resolution."
+    evidence_ids: ["CLM-016", "CLM-017", "CLM-032"]
+    derived_from: ["MECH-06"]
+  - id: "FAIL-06"
+    description: "Stage checkpoints omit the projector or adapters, so the next stage restarts components from initialisation."
+    evidence_ids: ["CLM-007"]
+    derived_from: ["IMPL-01"]
+  - id: "FAIL-07"
+    description: "Staging conclusions drawn from one paper or one unmatched-budget run."
+    evidence_ids: ["CLM-013", "CLM-014", "CLM-015", "CLM-031"]
+    derived_from: ["MECH-03", "MATH-03"]
+
+production_connections:
+  - id: "PROD-01"
+    description: "Current open recipes keep a short projector/merger alignment stage, then train the full model with a lower encoder LR."
+    evidence_ids: ["CLM-019", "CLM-021", "CLM-024"]
+    derived_from: ["MECH-01", "MECH-06"]
+  - id: "PROD-02"
+    description: "Training telemetry logs zeroed-sample rate, supervised tokens, placeholder-label count and checkpoint manifests per stage."
+    evidence_ids: ["CLM-004", "CLM-007", "CLM-011", "CLM-025"]
+    derived_from: ["FAIL-01", "FAIL-02", "FAIL-04", "FAIL-06"]
+
+research_connections:
+  - id: "RESEARCH-01"
+    description: "Replacing or shortening alignment: native multimodal pretraining, partial-data and training-free projector initialisation, stage-order curricula."
+    evidence_ids: ["CLM-022", "CLM-023", "CLM-024"]
+    derived_from: ["MECH-03"]
+  - id: "RESEARCH-02"
+    description: "Diagnosing what tuning teaches and forgets: visual information gain and visual-knowledge forgetting (forgetting taught in Module 07)."
+    evidence_ids: ["CLM-025", "CLM-026"]
+    derived_from: ["FAIL-04", "MECH-06"]
+
+todo_verify:
+  - id: "TODO-01"
+    description: "Venues of seven papers cited as arXiv preprints or technical reports (PaliGemma, NVLM, Qwen2.5-VL, LLaVA-OneVision-1.5, Qwen3-VL, 2603.27744, 2611.26917)."
+    evidence_ids: ["CLM-003"]
+    derived_from: []
+
+candidate_capabilities:
+  - { capability: "Write a stage plan as trainable sets, data, templates and LRs and trace it to flags.", mapped_mechanisms: ["MECH-01", "MATH-01", "IMPL-01", "IMPL-04"] }
+  - { capability: "Predict per-stage memory and compute and reconcile with measurement.", mapped_mechanisms: ["MECH-02", "MATH-02"] }
+  - { capability: "Decide on the projector-only stage from contested evidence and a budget-matched ablation.", mapped_mechanisms: ["MECH-03", "MATH-03", "FAIL-07", "RESEARCH-01"] }
+  - { capability: "Compute placeholder counts and truncation and audit labels across codebases.", mapped_mechanisms: ["MECH-04", "MECH-05", "MATH-04", "MATH-05", "IMPL-02", "IMPL-03", "FAIL-02", "FAIL-03"] }
+  - { capability: "Detect silently zeroed samples and unused image pathways.", mapped_mechanisms: ["FAIL-01", "FAIL-04", "PROD-02", "RESEARCH-02"] }
+  - { capability: "Choose unfreezing schemes and assert checkpoint contents per stage.", mapped_mechanisms: ["MECH-06", "FAIL-05", "FAIL-06", "PROD-01"] }

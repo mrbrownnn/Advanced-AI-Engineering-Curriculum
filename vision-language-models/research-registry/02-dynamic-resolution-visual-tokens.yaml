@@ -1,0 +1,597 @@
+module: "02-dynamic-resolution-visual-tokens"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of dynamic-resolution visual tokens, split from vision-language-models/01-vision-representation (Lesson VL1.4) and 03-vlm-architectures (Lesson VL3.4), both audited 2026-11-28. Written from the 2026-12-22 dossier: arXiv ids, titles and dates from the arXiv API; NaViT, LLaVA-UHD, InternVL 1.5, Qwen2-VL, Qwen2.5-VL, SigLIP 2, InternVL3, Qwen3-VL and DPT read in the PDF text at the sections named per claim, other papers at abstract level; transformers, LLaVA, InternVL, Qwen3-VL (qwen-vl-utils), LLaVA-UHD, vit-pytorch and ToMe read statically at pinned commits; Hugging Face checkpoint configs read at pinned revisions; GitHub issues read on 2026-12-22. Changes against the old lessons: Qwen-style smart_resize and the class-versus-checkpoint pixel-cap gap are taught (CLM-015, CLM-016, CLM-017); InternVL's tie-break and thumbnail rule replace the claim that tiling always adds a global view (CLM-011); the merge formula now depends on patch order (CLM-015, CLM-031); DeepStack is corrected to add features at existing visual positions, so it does not lengthen the sequence (CLM-024). Worked numbers are checked by the README python block. One TODO_VERIFY claim remains (CLM-032)."
+out_of_scope_candidates:
+  - "Fixed-resolution preprocessing contract, patchify, ViT blocks, absolute position-embedding basics and fixed-resolution FLOPs: Vision-Language Module 01."
+  - "Projector, Q-Former, Perceiver resampler and cross-attention connectors as architecture (the LLaVA-UHD resampler is used here only as a token count): Vision-Language Module 05."
+  - "Box and point coordinate conventions after resizing: Vision-Language Module 08."
+  - "Pixel budgets for legibility and OCR benchmarks: Vision-Language Module 09."
+  - "Inference-time visual token pruning, encoder caching and the KV ledger: Vision-Language Module 12."
+  - "vLLM modality-scoped size kwargs (vllm-project/vllm issue 56363): title read only, fix not inspected; not cited."
+claims:
+  - id: CLM-001
+    claim: "NaViT (Patch n' Pack) packs patch sequences from several images of different resolutions and aspect ratios into one sequence; it uses masked self-attention so tokens attend only within their own image, masked pooling to get one representation per image, and factorized (optionally fractional) position embeddings whose x and y parts are summed; greedy packing leaves little padding (the authors state that typically less than 2% of tokens are padding)."
+    provenance: VERIFIED_FACT
+    domain: native_resolution_packing
+    concepts: [navit_packing, attention_mask_packing, factorized_position_embedding]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Patch n' Pack: NaViT, a Vision Transformer for any Aspect Ratio and Resolution", authors: "Mostafa Dehghani et al.", year: "2023", url: "https://arxiv.org/abs/2307.06304", section: "Section 2.1 (architectural changes), Section 2.2 (packing); NeurIPS 2023 per proceedings", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 2
+        title: "lucidrains vit-pytorch NaViT (teaching implementation, not the authors' code)"
+        repository: "https://github.com/lucidrains/vit-pytorch"
+        commit: "8b81f69e583023cf13010dcd3c1c3833f09505ef"
+        verification_date: "2026-12-22"
+        file: "vit_pytorch/na_vit.py"
+        symbol: "group_images_by_max_seq_len; class NaViT (pos_embed_height, pos_embed_width)"
+        url: "https://github.com/lucidrains/vit-pytorch/blob/8b81f69e583023cf13010dcd3c1c3833f09505ef/vit_pytorch/na_vit.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The padding figure is the authors' statement for their data and sequence length.", "The vit-pytorch file is a third-party reimplementation used to read the mechanism."]
+    applicability: "Training or serving an encoder on variable-resolution images in one batch."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-002
+    claim: "SigLIP 2 NaFlex resizes an image so both sides are multiples of the patch size and the patch count is at most a target sequence length, keeping the aspect ratio up to a distortion of at most (patch - 1)/width; it resizes the 16x16 learned position-embedding grid to the patch grid and masks padding tokens; training samples sequence lengths from {128, 256, 576, 784, 1024}."
+    provenance: VERIFIED_FACT
+    domain: native_resolution_packing
+    concepts: [naflex, position_embedding_interpolation]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features", authors: "Michael Tschannen et al.", year: "2025", url: "https://arxiv.org/abs/2502.14786", section: "Section 2.4.2 (NaFlex)", accessed_at: "2026-12-22" }]
+    limitations: ["Training details of the contrastive objective belong to Vision-Language Module 03."]
+    applicability: "Choosing a patch budget for a native-aspect encoder."
+    curriculum_usage: { lessons: ["2.3", "2.4"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-003
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, Siglip2ImageProcessor defaults to patch_size 16 and max_num_patches 256; get_image_size_for_max_num_patches binary-searches a scale and rounds each side up with math.ceil(scaled_size / patch_size) * patch_size; Siglip2VisionEmbeddings.resize_positional_embeddings interpolates the position grid with mode='bilinear', align_corners=False, antialias=True."
+    provenance: VERIFIED_FACT
+    domain: native_resolution_packing
+    concepts: [naflex, position_embedding_interpolation]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers SigLIP 2 image processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/siglip2/image_processing_siglip2.py"
+        symbol: "get_image_size_for_max_num_patches; Siglip2ImageProcessor (patch_size, max_num_patches)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/siglip2/image_processing_siglip2.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "transformers SigLIP 2 vision embeddings"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/siglip2/modeling_siglip2.py"
+        symbol: "Siglip2VisionEmbeddings.resize_positional_embeddings"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/siglip2/modeling_siglip2.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; processor defaults may be overridden by a checkpoint's preprocessor_config.json."]
+    applicability: "Reproducing NaFlex token counts and position-embedding resizing."
+    curriculum_usage: { lessons: ["2.3", "2.4"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-004
+    claim: "With NaFlex rounding (patch 16) a 1080x1920 image becomes 192x336 (12x21 = 252 patches) under a 256-patch budget and 384x672 (24x42 = 1,008 patches) under a 1,024-patch budget. Packing three images of 252, 1,008 and 576 tokens into one 2,048-token sequence leaves 212 padding tokens (10.4%), and block-diagonal attention computes 1,411,344 score pairs instead of 1,836^2 = 3,370,896 (41.9%)."
+    provenance: DERIVED
+    domain: native_resolution_packing
+    concepts: [naflex, navit_packing, attention_mask_packing]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["The binary search of CLM-003 with tolerance 1e-5 and ceil rounding to multiples of 16.", "The 2,048-token packed length and the three-image mix are illustrative choices.", "Attention cost counted as query-key pairs per head and layer."]
+    derivation: "Binary search on scale s keeps ceil(1080 s/16)*16 x ceil(1920 s/16)*16 within the budget: 256 -> 192x336, 12*21 = 252; 1024 -> 384x672, 24*42 = 1008. Packing: 252+1008+576 = 1836; 2048-1836 = 212; 212/2048 = 10.4%. Pairs: 252^2+1008^2+576^2 = 63,504+1,016,064+331,776 = 1,411,344; 1836^2 = 3,370,896; ratio 0.419."
+    limitations: ["NaViT's own greedy packing over large datasets reaches lower padding (CLM-001); three images are a small example."]
+    applicability: "Estimating patch counts and packed-attention cost before running an encoder."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-A", "LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-005
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, LlavaNextImageProcessor defaults image_grid_pinpoints to [[336, 672], [672, 336], [672, 672], [1008, 336], [336, 1008]] as (height, width); select_best_resolution picks the pinpoint with the largest effective (downscaled, unpadded) resolution and breaks ties by least wasted area; LlavaNextModel.pack_image_features takes the first view as the base image, reshapes the tile features into one grid, removes padding rows or columns with unpad_image, appends one image_newline vector per feature row, and concatenates base then grid; with vision_feature_select_strategy 'default' the CLS position is dropped (selected_image_feature[:, 1:]). At haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, process_anyres_image puts a square-resized whole image before the tiles (image_patches = [image_original_resize] + patches) and its sizes are (width, height)."
+    provenance: VERIFIED_FACT
+    domain: tiling_anyres
+    concepts: [anyres_tiling, select_best_resolution, unpad, image_newline, global_thumbnail]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers LLaVA-NeXT modeling"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/llava_next/modeling_llava_next.py"
+        symbol: "unpad_image; LlavaNextModel.pack_image_features; get_image_features (selected_image_feature[:, 1:])"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/llava_next/modeling_llava_next.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "transformers LLaVA-NeXT image processor and select_best_resolution"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/llava_next/image_processing_llava_next.py; src/transformers/image_utils.py"
+        symbol: "LlavaNextImageProcessor.image_grid_pinpoints; select_best_resolution"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/llava_next/image_processing_llava_next.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA anyres preprocessing"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/mm_utils.py"
+        symbol: "select_best_resolution; process_anyres_image"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/mm_utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The pinpoints are the processor-class default; a checkpoint may ship another list (see CLM-032 for the llava-v1.6 config revision)."]
+    applicability: "Counting AnyRes visual tokens exactly and catching (height, width) versus (width, height) bugs."
+    curriculum_usage: { lessons: ["2.1", "2.7"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Mastery-02"] }
+  - id: CLM-006
+    claim: "Under the CLM-005 rules a 1080x1920 (height x width) image selects the 672x672 pinpoint (effective 378x672 = 254,016 pixels, a 2x2 grid of 336 tiles); the tile-count bound (4 + 1) x 576 = 2,880 overstates the sequence: after unpad the 48x48 feature grid keeps 28 rows (integer padding (48 - 27) // 2 = 10 per side), giving 576 + 28 x 48 + 28 = 1,948 visual positions. A square 672x672 image keeps all rows: 576 + 48 x 48 + 48 = 2,928."
+    provenance: DERIVED
+    domain: tiling_anyres
+    concepts: [anyres_tiling, unpad, image_newline, visual_token_count]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["CLIP ViT-L/14 at 336 px: 24x24 = 576 patch features per view after dropping CLS.", "Default pinpoints of CLM-005 and image_newline present."]
+    derivation: "Effective resolution per pinpoint (h, w): scale = min(w/1920, h/1080); 336x672 -> 200,592; 672x336 -> 63,504; 672x672 -> scale 0.35 -> 672x378 = 254,016 (max); 1008x336 -> 63,504; 336x1008 -> 200,592. Grid 2x2 -> feature map 48x48. unpad: aspect 1920/1080 > 1, new_height = round(1080 * 48/1920) = 27, padding = (48-27)//2 = 10, rows 10..37 = 28. Tokens 576 + 28*48 + 28 = 1,948. Square: 576 + 2,304 + 48 = 2,928."
+    limitations: ["Counts visual positions only; chat-template image tokens are counted by the processor's placeholder expansion."]
+    applicability: "Predicting the LLaVA-NeXT sequence length per image before serving."
+    curriculum_usage: { lessons: ["2.1"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-007
+    claim: "LLaVA-UHD computes an ideal slice number N = ceil(W_I H_I / (W_v H_v)), considers factorizations m columns x n rows of N - 1, N and N + 1, and picks the partition maximizing S = -|log(W_I n / (H_I m)) - log(W_v / H_v)| (Eq. 1-2); slices keep their own aspect ratio with 2D-interpolated position embeddings, a low-resolution overview image is added, a shared perceiver resampler compresses each slice from 576 to 64 tokens so the LLM receives 64 x (N + 1) tokens, ',' separates slices in a row and '\\n' separates rows; N is capped at 6 in the experiments, which the paper says supports up to 672x1008, while its abstract and introduction state 672x1088. The paper also notes that LLaVA-1.5 would need 3,456 tokens for a 672x1008 image."
+    provenance: VERIFIED_FACT
+    domain: tiling_anyres
+    concepts: [variable_slice_partition, global_thumbnail, slice_separator_tokens]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "LLaVA-UHD: an LMM Perceiving Any Aspect Ratio and High-Resolution Images", authors: "Ruyi Xu et al.", year: "2024", url: "https://arxiv.org/abs/2403.11703", section: "Section 3.1 Eq. 1-2, Section 3.2, Section 3.3, Section 4.1; abstract", accessed_at: "2026-12-22" }]
+    limitations: ["Eq. 1 brackets are garbled in the PDF text extraction; the form above follows the slice aspect (W_I/m)/(H_I/n) and should be compared with the typeset PDF.", "Venue not confirmed (CLM-032)."]
+    applicability: "Designing variable-shape slicing for a fixed-resolution encoder."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-008
+    claim: "For a 1008x672 (W x H) image and a 336x336 encoder, LLaVA-UHD's rule gives N = 6, the partition (m, n) = (3, 2) with score 0 (every slice exactly 336x336), and 64 x (6 + 1) = 448 LLM tokens against 3,456 = 6 x 576 for LLaVA-1.5-style tiles without compression; a 1088x672 image needs ceil(6.48) = 7 slices, above the cap of 6."
+    provenance: DERIVED
+    domain: tiling_anyres
+    concepts: [variable_slice_partition, visual_token_count]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Eq. 1-2 as written in CLM-007 with natural log.", "64 resampler queries per slice and one overview image."]
+    derivation: "1008*672 = 677,376; /112,896 = 6.0 -> N = 6. Candidates with m*n in {5,6,7}; W/H = 1.5; (3,2): 1008*2/(672*3) = 1.0 -> log 1 = 0 -> S = 0, the maximum. Tokens 64*7 = 448. 6*576 = 3,456. 1088*672 = 731,136; /112,896 = 6.476 -> 7 > 6."
+    limitations: ["What the released code does above the cap was not traced; the repo's slicer is a MiniCPM-style variant (CLM-009)."]
+    applicability: "Checking slice choice and token count for a given image."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-009
+    claim: "At thunlp/LLaVA-UHD commit aa2dac531cd96b0102318884ccf4ef0f3206d5eb, llava/slice_process.py slice_image_minicpm computes multiple = min(math.ceil(ratio), max_slice_nums), tries slice counts multiple - 1, multiple and multiple + 1, and scores grids by error = abs(log_ratio - math.log(grid[0] / grid[1])): a MiniCPM-style variant, not literally the paper's Eq. 1."
+    provenance: VERIFIED_FACT
+    domain: tiling_anyres
+    concepts: [variable_slice_partition]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA-UHD slice_process"
+        repository: "https://github.com/thunlp/LLaVA-UHD"
+        commit: "aa2dac531cd96b0102318884ccf4ef0f3206d5eb"
+        verification_date: "2026-12-22"
+        file: "llava/slice_process.py"
+        symbol: "slice_image_minicpm"
+        url: "https://github.com/thunlp/LLaVA-UHD/blob/aa2dac531cd96b0102318884ccf4ef0f3206d5eb/llava/slice_process.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; which function the released checkpoints used was not traced."]
+    applicability: "Not assuming that a paper's equation equals the shipped preprocessing."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-010
+    claim: "InternVL 1.5 splits images into 448x448 tiles with a grid chosen from predefined aspect ratios, using 1 to 12 tiles in training and scaling zero-shot to 40 tiles at test time, adds a thumbnail of the whole image, and applies pixel shuffle so each 448 tile yields 256 visual tokens; InternVL3 restates the pixel unshuffle as reducing tokens to one quarter (256 per 448 tile)."
+    provenance: VERIFIED_FACT
+    domain: tiling_anyres
+    concepts: [dynamic_tiling_internvl, global_thumbnail, pixel_shuffle]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "How Far Are We to GPT-4V? Closing the Gap to Commercial Multimodal Models with Open-Source Suites", authors: "Zhe Chen et al.", year: "2024", url: "https://arxiv.org/abs/2404.16821", section: "Section 3 (dynamic high-resolution, pixel shuffle); tech report", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "InternVL3: Exploring Advanced Training and Test-Time Recipes for Open-Source Multimodal Models", authors: "Jinguo Zhu et al.", year: "2025", url: "https://arxiv.org/abs/2504.10479", section: "Section 2.1", accessed_at: "2026-12-22" }
+    limitations: ["Benchmark results of these reports are not used here."]
+    applicability: "Tiling a fixed-resolution encoder with a capped tile count."
+    curriculum_usage: { lessons: ["2.2", "2.6"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-011
+    claim: "At OpenGVLab/InternVL commit 2410d1dbf208f0e799459aff9376e5747dbf41a2, internvl_chat/internvl/train/dataset.py dynamic_preprocess defaults to min_num=1, max_num=6, image_size=448, use_thumbnail=False; it enumerates grids (i, j) with i*j between min_num and max_num sorted by tile count, and find_closest_aspect_ratio keeps the smallest aspect-ratio difference but on an exact tie switches to the later (larger) grid if area > 0.5 * image_size * image_size * ratio[0] * ratio[1]; the thumbnail is appended only if use_thumbnail and len(processed_images) != 1."
+    provenance: VERIFIED_FACT
+    domain: tiling_anyres
+    concepts: [dynamic_tiling_internvl, global_thumbnail]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "InternVL dynamic_preprocess"
+        repository: "https://github.com/OpenGVLab/InternVL"
+        commit: "2410d1dbf208f0e799459aff9376e5747dbf41a2"
+        verification_date: "2026-12-22"
+        file: "internvl_chat/internvl/train/dataset.py"
+        symbol: "dynamic_preprocess; find_closest_aspect_ratio"
+        url: "https://github.com/OpenGVLab/InternVL/blob/2410d1dbf208f0e799459aff9376e5747dbf41a2/internvl_chat/internvl/train/dataset.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Function defaults differ from the paper's 12-tile setting; training and inference scripts pass their own max_num."]
+    applicability: "Reproducing InternVL tile counts and their edge cases."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-02.1"] }
+  - id: CLM-012
+    claim: "With max_num = 12 and use_thumbnail = True, InternVL tiling maps a 1920x1080 (W x H) image to grid (4, 2): the (2, 1) and (4, 2) grids tie on aspect difference and the area test picks the larger, giving 8 tiles + thumbnail = 9 views and 2,304 tokens; an 800x2400 image ties (1, 3) with (2, 6) and gets 12 tiles + thumbnail = 13 views and 3,328 tokens, not the 4 views of the 1x3 grid."
+    provenance: DERIVED
+    domain: tiling_anyres
+    concepts: [dynamic_tiling_internvl, visual_token_count]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["CLM-011 code with max_num=12, image_size=448, use_thumbnail=True.", "256 tokens per view (CLM-010)."]
+    derivation: "1920/1080 = 1.778; |1.778-2| = 0.222 for (2,1) and (4,2); 2,073,600 > 0.5*448^2*8 = 802,816 -> (4,2); 8+1 = 9; 9*256 = 2,304. 800/2400 = 1/3; (1,3) and (2,6) tie at 0; 1,920,000 > 0.5*448^2*12 = 1,204,224 -> (2,6); 12+1 = 13; 13*256 = 3,328."
+    limitations: ["Floating-point equality decides the tie; other implementations may compare with a tolerance."]
+    applicability: "Predicting InternVL cost on tall screenshots and documents."
+    curriculum_usage: { lessons: ["2.2"], labs: ["LAB-A"], assessments: ["Incident-02.1", "Mastery-02"] }
+  - id: CLM-013
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, InternVLModel.pixel_shuffle reshapes features so channels become int(channels / (scale_factor**2)) with InternVLConfig downsample_ratio 0.5 (channels x4, spatial positions /4) and vision_feature_layer default -1; at OpenGVLab/InternVL commit 2410d1dbf208f0e799459aff9376e5747dbf41a2 the chat model computes num_image_token = int((image_size // patch_size) ** 2 * (config.downsample_ratio ** 2)) and drops the CLS position with vit_embeds[:, 1:, :]."
+    provenance: VERIFIED_FACT
+    domain: encoder_token_merging
+    concepts: [pixel_shuffle, feature_layer_selection]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers InternVL modeling and config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/internvl/modeling_internvl.py; src/transformers/models/internvl/configuration_internvl.py"
+        symbol: "InternVLModel.pixel_shuffle; InternVLModel.get_image_features; InternVLConfig (downsample_ratio, vision_feature_layer)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/internvl/modeling_internvl.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "InternVL chat model pixel_shuffle"
+        repository: "https://github.com/OpenGVLab/InternVL"
+        commit: "2410d1dbf208f0e799459aff9376e5747dbf41a2"
+        verification_date: "2026-12-22"
+        file: "internvl_chat/internvl/model/internvl_chat/modeling_internvl_chat.py"
+        symbol: "InternVLChatModel.pixel_shuffle; num_image_token; extract_feature (vit_embeds[:, 1:, :])"
+        url: "https://github.com/OpenGVLab/InternVL/blob/2410d1dbf208f0e799459aff9376e5747dbf41a2/internvl_chat/internvl/model/internvl_chat/modeling_internvl_chat.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; layer defaults can be overridden per checkpoint."]
+    applicability: "Tracing where InternVL's 4x token reduction happens."
+    curriculum_usage: { lessons: ["2.6", "2.7"], labs: ["LAB-C", "LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-014
+    claim: "Qwen2-VL removes the ViT's absolute position embeddings and uses 2D-RoPE, packs images of different resolutions into one sequence at inference with the packed length limited for memory, and compresses adjacent 2x2 tokens with an MLP; a 224x224 image with patch 14 becomes 66 tokens including vision_start and vision_end. M-RoPE splits the rotary embedding into temporal, height and width parts: text uses identical ids in all three (functionally equivalent to 1D-RoPE), image tokens keep a constant temporal id with height and width ids from their position, and each modality's ids start at the previous maximum id plus one."
+    provenance: VERIFIED_FACT
+    domain: multimodal_positions
+    concepts: [rope_2d, mrope, spatial_merge_2x2, navit_packing]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution", authors: "Peng Wang et al.", year: "2024", url: "https://arxiv.org/abs/2409.12191", section: "Section 2.1 (naive dynamic resolution, M-RoPE), Figure 3", accessed_at: "2026-12-22" }]
+    limitations: ["Venue not confirmed; cited as an arXiv technical report."]
+    applicability: "Reasoning about variable visual token counts and position ids in Qwen-family models."
+    curriculum_usage: { lessons: ["2.3", "2.4", "2.6"], labs: ["LAB-A", "LAB-C"], assessments: ["Mastery-02"] }
+  - id: CLM-015
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, qwen2_vl/image_processing_qwen2_vl.py smart_resize has defaults factor 28, min_pixels 56*56, max_pixels 14*14*4*1280, raises ValueError if the aspect ratio exceeds 200, rounds each side to the nearest multiple of factor, and if the area exceeds max_pixels rescales by beta = sqrt(height*width/max_pixels) and floors to multiples of factor (ceil after upscaling below min_pixels); Qwen2VLImageProcessor.size defaults to {'shortest_edge': 56*56, 'longest_edge': 28*28*1280}; its patchify step orders patches as [batch, grid_h/merge, grid_w/merge, merge, merge, channel, patch, patch] so the four patches of each 2x2 block are contiguous, and PatchMerger sets hidden_size = context_dim * spatial_merge_size**2 and applies mlp(ln_q(x).view(-1, hidden_size)), which is only a spatial 2x2 merge because of that order."
+    provenance: VERIFIED_FACT
+    domain: encoder_token_merging
+    concepts: [smart_resize, max_pixels, spatial_merge_2x2, patch_order]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL image processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        symbol: "smart_resize; Qwen2VLImageProcessor.size; patch reordering before flatten"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL PatchMerger"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        symbol: "PatchMerger.__init__; PatchMerger.forward"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The class default is not what a released checkpoint loads (CLM-016)."]
+    applicability: "Predicting Qwen2/2.5-VL resize and token counts; writing a correct custom preprocessor."
+    curriculum_usage: { lessons: ["2.3", "2.6"], labs: ["LAB-A", "LAB-B", "LAB-C"], assessments: ["Production-Source-Trace", "Incident-02.1"] }
+  - id: CLM-016
+    claim: "The released preprocessor_config.json of Qwen/Qwen2-VL-7B-Instruct (revision eed13092ef92e448dd6875b2a00151bd3f7db0ac) and Qwen/Qwen2.5-VL-7B-Instruct (revision cc594898137f460bfe9f0759e9844b3ce807cfb5) set min_pixels 3136 and max_pixels 12845056 (= 16384 x 28^2), 12.8x the processor-class default of 1280 x 28^2; Qwen/Qwen3-VL-8B-Instruct (revision 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b) sets patch 16 with merge 2, shortest_edge 65536 and longest_edge 16777216 (= 16384 x 32^2), mean/std 0.5; at QwenLM/Qwen3-VL commit 96588727e44c78b25ba03ea03b8e12f7e64fd0da, qwen-vl-utils vision_process.py defines IMAGE_MIN_TOKEN_NUM = 4, IMAGE_MAX_TOKEN_NUM = 16384, MAX_RATIO = 200 and patch_factor = int(image_patch_size * SPATIAL_MERGE_SIZE)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [max_pixels, smart_resize, config_precedence]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (version-pinned)"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "Qwen/Qwen2-VL-7B-Instruct preprocessor_config.json", version: "eed13092ef92e448dd6875b2a00151bd3f7db0ac", url: "https://huggingface.co/Qwen/Qwen2-VL-7B-Instruct/tree/eed13092ef92e448dd6875b2a00151bd3f7db0ac", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "Qwen/Qwen2.5-VL-7B-Instruct preprocessor_config.json", version: "cc594898137f460bfe9f0759e9844b3ce807cfb5", url: "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/tree/cc594898137f460bfe9f0759e9844b3ce807cfb5", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "Qwen/Qwen3-VL-8B-Instruct preprocessor_config.json", version: "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", url: "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct/tree/0c351dd01ed87e9c1b53cbc748cba10e6187ff3b", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "qwen-vl-utils vision_process"
+        repository: "https://github.com/QwenLM/Qwen3-VL"
+        commit: "96588727e44c78b25ba03ea03b8e12f7e64fd0da"
+        verification_date: "2026-12-22"
+        file: "qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        symbol: "smart_resize; IMAGE_MIN_TOKEN_NUM; IMAGE_MAX_TOKEN_NUM; MAX_RATIO"
+        url: "https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Checkpoint configs can change between revisions; read the deployed revision.", "Which value wins depends on the loading path (from_pretrained reads the checkpoint; constructing the class directly uses the class default)."]
+    applicability: "Pinning the pixel cap that actually governs token count and cost."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Incident-02.1", "Mastery-02"] }
+  - id: CLM-017
+    claim: "smart_resize at factor 28 and the class cap 1,003,520 maps 224x224 to 224x224 (256 patches, 64 merged tokens, 66 with the two boundary tokens), 1080x1920 to 728x1316 (4,888 patches, 1,222 tokens) and 2000x3000 to 812x1204 (1,247 tokens); under the checkpoint cap 12,845,056 a 1080x1920 image is not downscaled: 1092x1932 and 2,691 tokens, 2.2x more. At factor 32 with cap 16,777,216 (Qwen3-VL) 1080x1920 becomes 1088x1920 and 2,040 tokens. A 40x40 icon becomes 56x56 (4 tokens) at min_pixels 3,136 but 280x280 (100 tokens, a 7x upscale) at the paper's ablation setting min_pixels 100 x 28^2."
+    provenance: DERIVED
+    domain: visual_token_budget
+    concepts: [smart_resize, max_pixels, visual_token_count]
+    confidence: high
+    currentness_status: "REFERENCE / VERSION-PINNED"
+    assumptions: ["smart_resize as in CLM-015 (transformers) and CLM-016 (qwen-vl-utils, same rounding with patch_factor 32).", "Tokens = (H/factor) x (W/factor) after the 2x2 merge, boundary tokens excluded unless stated."]
+    derivation: "224: round(8)*28 = 224, 16x16 = 256 patches, 8x8 = 64, +2 = 66. 1080x1920: 1092x1932 = 2,109,744 > 1,003,520 -> beta = sqrt(2,073,600/1,003,520) = 1.4375 -> floor(26.8)*28 = 728, floor(47.7)*28 = 1316 -> 26*47 = 1,222; 52*94 = 4,888 patches. 2000x3000 -> 29*43 = 1,247. Checkpoint cap: 2,109,744 < 12,845,056 -> 39*69 = 2,691; 2,691/1,222 = 2.2. Factor 32: round(33.75) = 34 -> 1088, 1920 -> 34*60 = 2,040. 40x40: 28x28 = 784 < 3,136 -> beta = 1.4 -> 56x56 -> 2*2 = 4; min 78,400 -> beta = 7 -> 280x280 -> 10*10 = 100."
+    limitations: ["Token counts exclude chat-template tokens other than vision_start/vision_end."]
+    applicability: "Budgeting visual tokens per image for Qwen-family models."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Incident-02.1", "Mastery-02"] }
+  - id: CLM-018
+    claim: "In Qwen2-VL's resolution ablation (Qwen2-VL-7B), fixed token budgets of 64 / 576 / 1600 / 3136 give InfoVQA val 28.85 / 65.72 / 74.99 / 77.27 and OCRBench 572 / 828 / 824 / 786, while dynamic resolution (min_pixels 100 x 28^2, max_pixels 16384 x 28^2) averages 1,924 image tokens with InfoVQA 75.89 and OCRBench 866; upscaling small images past a higher min_pixels helps perception tasks but a too-high min_pixels causes a severe decline on OCRBench, which the authors attribute to its many very small images becoming out-of-distribution (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: visual_token_budget
+    concepts: [max_pixels, min_pixels_upscaling, visual_token_count]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution", authors: "Peng Wang et al.", year: "2024", url: "https://arxiv.org/abs/2409.12191", section: "Section 3.3.1, Table 7, Figure 4", table: "Table 7", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported, one model and benchmark set, no uncertainty intervals."]
+    applicability: "Arguing that the pixel budget is a tuned, task-dependent parameter."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-B"], assessments: ["Incident-02.1", "Mastery-02"] }
+  - id: CLM-019
+    claim: "Qwen2.5-VL resizes images to multiples of 28 and uses a 32-layer native-resolution ViT with 2D-RoPE in which only four layers use full self-attention and the rest use window attention with a maximum window of 112x112 pixels (8x8 patches), regions smaller than 112x112 being processed without padding; at transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea the vision config defaults to window_size 112 and fullatt_block_indexes (7, 15, 23, 31) (its docstring says window_size defaults to 11), the vision model permutes tokens into window order with get_window_index, chooses full or windowed cu_seqlens with if layer_num in self.fullatt_block_indexes, and restores the order with torch.argsort(window_index)."
+    provenance: VERIFIED_FACT
+    domain: native_resolution_attention
+    concepts: [window_attention, attention_mask_packing, rope_2d]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Qwen2.5-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2502.13923", section: "Section 2.1, Section 2.1.1, Table 1", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2.5-VL vision model and config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_5_vl/modeling_qwen2_5_vl.py; src/transformers/models/qwen2_5_vl/configuration_qwen2_5_vl.py"
+        symbol: "Qwen2_5_VisionTransformerPretrainedModel.forward (fullatt_block_indexes, window_index, argsort); Qwen2_5_VLVisionConfig (window_size, fullatt_block_indexes)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_5_vl/modeling_qwen2_5_vl.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the docstring/field disagreement shows that docstrings are not a source of truth."]
+    applicability: "Estimating native-resolution encoder attention cost and debugging token order."
+    curriculum_usage: { lessons: ["2.5"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Mastery-02"] }
+  - id: CLM-020
+    claim: "At 1008x1008 with patch 14 the encoder sees N = 5,184 patches; full attention scores N^2 = 26,873,856 pairs per layer, 64-patch windows score 81 x 64^2 = 331,776 (81x fewer); a 32-layer encoder with 4 full layers computes (4N^2 + 28 x 64N)/(32N^2) = 13.6% of the all-global pairs."
+    provenance: DERIVED
+    domain: native_resolution_attention
+    concepts: [window_attention]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Window of 8x8 = 64 patches (CLM-019) and a grid divisible into whole windows.", "Cost counted as query-key pairs; projections and MLP, which are linear in N, are excluded."]
+    derivation: "1008/14 = 72; 72^2 = 5,184; windows (72/8)^2 = 81; 81*64^2 = 64N = 331,776; N^2/(64N) = 5184/64 = 81. (4*5184 + 28*64)/(32*5184) = 22,528/165,888 = 0.136."
+    limitations: ["Pair counts are not wall-clock; kernel efficiency and the linear terms change the realized speed-up."]
+    applicability: "Predicting where native-resolution encoder compute goes."
+    curriculum_usage: { lessons: ["2.5"], labs: ["LAB-D"], assessments: ["Mastery-02"] }
+  - id: CLM-021
+    claim: "At transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, Qwen2-VL's rotary embedding splits frequencies into contiguous temporal/height/width chunks with mrope_section default [16, 24, 24], and the Qwen3-VL rotary embedding interleaves them (idx = slice(offset, length, 3); freqs_thw[..., idx] = freq[dim, ..., idx]) with mrope_section default [24, 20, 20]; the Qwen3-VL report motivates interleaving by the imbalanced frequency spectrum of chunked t/h/w allocation, and replaces ViT position handling with interpolated absolute embeddings plus 2D-RoPE (interpolation_mode 'bilinear' in the HF vision model)."
+    provenance: VERIFIED_FACT
+    domain: multimodal_positions
+    concepts: [mrope, interleaved_mrope, position_embedding_interpolation]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen2-VL rotary embedding"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        symbol: "Qwen2VLRotaryEmbedding (mrope_section); recomposition_frequencies"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen2_vl/modeling_qwen2_vl.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen3-VL modeling"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen3_vl/modeling_qwen3_vl.py"
+        symbol: "Qwen3VLTextRotaryEmbedding interleaved frequencies (mrope_section); vision position interpolation (interpolation_mode)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen3_vl/modeling_qwen3_vl.py"
+        accessed_at: "2026-12-22"
+      - { source_type: paper, tier: 1, title: "Qwen3-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2511.21631", section: "Section 2, Section 2.1 (Interleaved MRoPE)", accessed_at: "2026-12-22" }
+    limitations: ["The symbol names inside modeling_qwen3_vl.py are given at class level; line numbers were not recorded."]
+    applicability: "Debugging position ids and frequency allocation for multimodal RoPE."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-022
+    claim: "Under the M-RoPE rules (CLM-014), three text tokens at ids 0-2, vision_start at 3 and a 224x224 image (8x8 merged grid) get temporal id 4 and height/width ids 4..11, vision_end 12 and the next text token 13: the 66-token image block spans 10 position values instead of 66, and a 26x47 grid (1,222 tokens) advances the position by 47 instead of 1,222. With head_dim 128 (64 rotary frequency pairs), chunked [16, 24, 24] gives width only the 24 lowest frequencies, while Qwen3's interleave gives height indices 1, 4, ..., 58 and width 2, 5, ..., 59 (20 each) and temporal the other 24, so each axis spans the whole frequency range."
+    provenance: DERIVED
+    domain: multimodal_positions
+    concepts: [mrope, interleaved_mrope]
+    confidence: medium
+    currentness_status: "REFERENCE / VERSION-PINNED"
+    assumptions: ["Image start index = previous maximum id + 1, image temporal id constant at the start index and height/width ids offset from it (CLM-014; transformers get_rope_index adds start_position to arange(grid_h) and arange(grid_w)).", "RoPE frequency index i has inverse frequency base^(-2i/d), so higher i is lower frequency.", "Head dim 128 so that sum(mrope_section) = 64."]
+    derivation: "Ids: text 0,1,2; vision_start 3; st = 4; t = 4; h,w = 4 + 0..7 -> max 11; vision_end 12; text 13. Distinct ids over the 66-token block (3..12) = 10. For a grid g_h x g_w the image advances max(g_h, g_w) ids (t constant): 26x47 -> 47. Chunked: T = 0..15, H = 16..39, W = 40..63. Interleaved: H = range(1, 60, 3) -> 20 ids, W = range(2, 60, 3) -> 20, T = the remaining 64 - 40 = 24."
+    limitations: ["The exact id of boundary tokens follows the text rule; check get_rope_index of the deployed version."]
+    applicability: "Predicting context-position use and frequency coverage of multimodal RoPE."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-023
+    claim: "InternVL3 adopts V2PE: text tokens advance the position by 1 (p_i = p_{i-1} + 1) and visual tokens by a fraction delta < 1 that is constant within an image, sampled during training from {1, 1/2, 1/4, ..., 1/256} (Eq. 3-4); the V2PE paper proposes variable visual position increments to improve long multimodal context handling."
+    provenance: VERIFIED_FACT
+    domain: multimodal_positions
+    concepts: [v2pe]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "InternVL3: Exploring Advanced Training and Test-Time Recipes for Open-Source Multimodal Models", authors: "Jinguo Zhu et al.", year: "2025", url: "https://arxiv.org/abs/2504.10479", section: "Section 2.1, Eq. 3-4", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "V2PE: Improving Multimodal Long-Context Capability of Vision-Language Models with Variable Visual Position Encoding", authors: "Junqi Ge et al.", year: "2024", url: "https://arxiv.org/abs/2412.09616", section: "Abstract", accessed_at: "2026-12-22" }
+    limitations: ["V2PE paper read at abstract level; the equations are InternVL3's restatement."]
+    applicability: "Comparing position-budget strategies for many-image or long-document prompts."
+    curriculum_usage: { lessons: ["2.4"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-024
+    claim: "DeepStack feeds visual tokens from several encoder levels into several LLM layers and reports +2.7 (7B) and +2.9 (13B) average over 9 benchmarks at equal context length (author-reported, NeurIPS 2024); Qwen3-VL's DeepStack takes features from three ViT levels and adds them directly to the hidden states of the first three LLM layers; at transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, _deepstack_process computes hidden_states[visual_pos_masks, :] + visual_embeds, so no positions are added, and the Qwen3-VL vision config defaults to depth 27, deepstack_visual_indexes [8, 16, 24] and a 2,304-entry (48x48) absolute position table."
+    provenance: VERIFIED_FACT
+    domain: feature_layer_selection
+    concepts: [deepstack, feature_layer_selection]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "DeepStack: Deeply Stacking Visual Tokens is Surprisingly Simple and Effective for LMMs", authors: "Lingchen Meng et al.", year: "2024", url: "https://arxiv.org/abs/2406.04334", section: "Abstract (NeurIPS 2024 per proceedings)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Qwen3-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2511.21631", section: "Section 2.2", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Qwen3-VL DeepStack and config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/qwen3_vl/modeling_qwen3_vl.py; src/transformers/models/qwen3_vl/configuration_qwen3_vl.py"
+        symbol: "Qwen3VLTextModel._deepstack_process; Qwen3VLVisionConfig (depth, deepstack_visual_indexes, num_position_embeddings)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/qwen3_vl/modeling_qwen3_vl.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Config values are class defaults; whether released checkpoints use other indexes is TODO_VERIFY (CLM-032)."]
+    applicability: "Correct token and KV accounting for multi-level visual injection."
+    curriculum_usage: { lessons: ["2.7"], labs: ["LAB-E"], assessments: ["Production-Source-Trace", "Mastery-02"] }
+  - id: CLM-025
+    claim: "Feature-layer choice differs by model: at transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea LlavaConfig defaults vision_feature_layer to -2 with the 'default' strategy dropping CLS, while InternVLConfig defaults to -1 (CLM-013); DPT reassembles features from several ViT layers (l = {5, 12, 18, 24} for ViT-L, {3, 6, 9, 12} for ViT-B) for dense prediction; Perception Encoder reports that the best visual embeddings of its contrastive encoder are in intermediate layers, not at the output (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: feature_layer_selection
+    concepts: [feature_layer_selection, multi_layer_features]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT / REFERENCE"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers LLaVA config"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/llava/configuration_llava.py"
+        symbol: "LlavaConfig (vision_feature_layer, vision_feature_select_strategy)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/llava/configuration_llava.py"
+        accessed_at: "2026-12-22"
+      - { source_type: paper, tier: 1, title: "Vision Transformers for Dense Prediction", authors: "René Ranftl et al.", year: "2021", url: "https://arxiv.org/abs/2103.13413", section: "Section 3 (reassemble layers)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Perception Encoder: The best visual embeddings are not at the output of the network", authors: "Daniel Bolya et al.", year: "2025", url: "https://arxiv.org/abs/2504.13181", section: "Abstract", accessed_at: "2026-12-22" }
+    limitations: ["DPT venue not confirmed (CLM-032).", "Perception Encoder read at abstract level."]
+    applicability: "Treating the exported layer as a tuned, model-specific parameter."
+    curriculum_usage: { lessons: ["2.7"], labs: ["LAB-E"], assessments: ["Mastery-02"] }
+  - id: CLM-026
+    claim: "Token Merging (ToMe) merges similar tokens inside a ViT with bipartite soft matching to speed it up; at facebookresearch/ToMe commit af95e4b1befa172dadccd8c81e223b10090f9579, bipartite_soft_matching caps the merge count per layer with r = min(r, (t - protected) // 2). FlexiViT treats patch size as a variable a single model supports (CVPR 2023); ToMe is ICLR 2023."
+    provenance: VERIFIED_FACT
+    domain: encoder_token_merging
+    concepts: [tome, flexivit]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Token Merging: Your ViT But Faster", authors: "Daniel Bolya et al.", year: "2022", url: "https://arxiv.org/abs/2210.09461", section: "Abstract (ICLR 2023 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "FlexiViT: One Model for All Patch Sizes", authors: "Lucas Beyer et al.", year: "2022", url: "https://arxiv.org/abs/2212.08013", section: "Abstract (CVPR 2023 per arXiv comment)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "ToMe bipartite_soft_matching"
+        repository: "https://github.com/facebookresearch/ToMe"
+        commit: "af95e4b1befa172dadccd8c81e223b10090f9579"
+        verification_date: "2026-12-22"
+        file: "tome/merge.py"
+        symbol: "bipartite_soft_matching"
+        url: "https://github.com/facebookresearch/ToMe/blob/af95e4b1befa172dadccd8c81e223b10090f9579/tome/merge.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Abstract-level paper reads; no accuracy figures are used."]
+    applicability: "Comparing content-dependent merging with fixed 2x2 merges inside the encoder."
+    curriculum_usage: { lessons: ["2.6"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-027
+    claim: "Reported failures of dynamic-resolution plumbing (GitHub issues read 2026-12-22): transformers issue 41955 (closed, completed) reports max_pixels passed to from_pretrained being ignored by Qwen2/3-VL fast processors, falling back to 16,777,216; issues 32395 and 39839 (closed) involve vision_feature_select_strategy with LLaVA-NeXT feature reassembly; issues 34625 and 35775 (closed) report image-token versus image-feature count mismatches with LLaVA-OneVision (one error reads tokens: 1022, features: 1152); issue 39067 (closed) reports Qwen2.5-VL image logits differing strongly across attention backends while text agrees, which a maintainer attributed to precision sensitivity; QwenLM/Qwen3-VL issue 1062 (closed) reports grounding boxes off after fine-tuning with a trainer that did not use qwen_vl_utils resizing."
+    provenance: VERIFIED_FACT
+    domain: failure_reports
+    concepts: [config_precedence, feature_layer_selection, visual_token_count, patch_order]
+    confidence: medium
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 41955 (closed)", url: "https://github.com/huggingface/transformers/issues/41955", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 32395 (closed)", url: "https://github.com/huggingface/transformers/issues/32395", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 39839 (closed)", url: "https://github.com/huggingface/transformers/issues/39839", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 34625 (closed)", url: "https://github.com/huggingface/transformers/issues/34625", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 35775 (closed)", url: "https://github.com/huggingface/transformers/issues/35775", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue 39067 (closed)", url: "https://github.com/huggingface/transformers/issues/39067", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "QwenLM/Qwen3-VL issue 1062 (closed)", url: "https://github.com/QwenLM/Qwen3-VL/issues/1062", accessed_at: "2026-12-22" }
+    limitations: ["Issue reports are reporter observations, not reproduced here; the proposed PR 41954 for issue 41955 was closed unmerged, though today's source maps min/max_pixels into size.", "QwenLM/Qwen3-VL issue 1780 (open, click coordinates off) has no established root cause and is not used as evidence."]
+    applicability: "Building assertions that catch silent token-count and layout changes."
+    curriculum_usage: { lessons: ["2.3", "2.5", "2.7"], labs: ["LAB-B", "LAB-D", "LAB-E"], assessments: ["Incident-02.1"] }
+  - id: CLM-028
+    claim: "2025-2026 frontier (author-reported; abstract or introduction level): FastVLM (CVPR 2025) decomposes TTFT into vision latency plus LLM prefill and uses a hybrid encoder that emits fewer tokens (reported 4x fewer than FastViT and 16x fewer than ViT-L/14 at 336); NativeRes-LLaVA (2506.12776) introduces RC-Bench and reports that native-resolution encoding improves resolution-centric benchmarks; Revisiting Multimodal Positional Encoding (2510.23095) proposes three guidelines (positional coherence, full frequency use, preserving text RoPE) with MRoPE-Interleave and Multi-Head RoPE; Circle-RoPE (2505.16416, ICML 2026 per arXiv comment) argues that RoPE couples text and image indices into a spurious cross-modal bias; NEO (2510.14979, ICLR 2026 per arXiv comment) studies native vision-language primitives; RIG-RoPE (2608.05154) is a preliminary preprint noting that cross-image displacement depends on the preprocessing chart."
+    provenance: VERIFIED_FACT
+    domain: frontier
+    concepts: [mrope, interleaved_mrope, visual_token_count]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "FastVLM: Efficient Vision Encoding for Vision Language Models", authors: "Pavan Kumar Anasosalu Vasu et al.", year: "2024", url: "https://arxiv.org/abs/2412.13303", section: "Section 1 (CVPR 2025 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Native Visual Understanding: Resolving Resolution Dilemmas in Vision-Language Models", authors: "Junbo Niu et al.", year: "2025", url: "https://arxiv.org/abs/2506.12776", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Revisiting Multimodal Positional Encoding in Vision-Language Models", authors: "Jie Huang et al.", year: "2025", url: "https://arxiv.org/abs/2510.23095", section: "Section 1", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Circle-RoPE: Cone-like Decoupled Rotary Positional Embedding for Large Vision-Language Models", authors: "Chengcheng Wang et al.", year: "2025", url: "https://arxiv.org/abs/2505.16416", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "From Pixels to Words -- Towards Native Vision-Language Primitives at Scale", authors: "Haiwen Diao et al.", year: "2025", url: "https://arxiv.org/abs/2510.14979", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "RIG-RoPE: Relation-Stratified Multimodal Attention with Instance-Local Rotary Geometry and Representation-Aware Traversal Coordinates", authors: "Donggen Li et al.", year: "2026", url: "https://arxiv.org/abs/2608.05154", section: "Abstract", accessed_at: "2026-12-22" }
+    limitations: ["Abstract or introduction level; no benchmark numbers from these papers are used.", "None of these replaces a measured baseline on your workload."]
+    applicability: "Knowing where dynamic-resolution design is moving."
+    curriculum_usage: { lessons: ["2.4", "2.5"], labs: [], assessments: [] }
+  - id: CLM-029
+    claim: "For a fixed checkpoint and processor version, the visual-token count predicted from the resize/tiling rules of this module (smart_resize, InternVL tiling, LLaVA-NeXT select/unpad/newline, NaFlex) equals the count the processor emits for every image in a mixed-aspect test set, and any mismatch traces to a config value (pixel cap, max_num, thumbnail, pinpoints, feature-select strategy) rather than to the formula."
+    provenance: HYPOTHESIS
+    domain: visual_token_budget
+    concepts: [visual_token_count, config_precedence]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / VERSION-PINNED"
+    hypothesis:
+      prediction: "Zero mismatches between predicted and emitted counts once the loaded config values are fed to the predictor; non-zero mismatches when the class defaults are used instead."
+      measurement_target: "Per image: predicted count, emitted count (image_grid_thw, pixel_values shape or placeholder expansion), loaded config values, processor version, for 50 images spanning aspect ratios 1:10 to 10:1 and sizes 32 px to 4K."
+      falsifying_observation: "A mismatch that persists after the loaded config values are used, which would mean a rule in this module is incomplete."
+    limitations: ["Model-family coverage is limited to the four processors traced here."]
+    applicability: "A pre-deployment token-budget oracle."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.3"], labs: ["LAB-A"], assessments: ["Mastery-02"] }
+  - id: CLM-030
+    claim: "On a screenshot and document workload, raising the Qwen2.5-VL max_pixels from 1280 x 28^2 to 16384 x 28^2 increases accuracy on small-text questions with diminishing returns while visual tokens and prefill time grow roughly linearly with pixels up to the cap; raising min_pixels so tiny images are upscaled lowers accuracy on those images."
+    provenance: HYPOTHESIS
+    domain: visual_token_budget
+    concepts: [max_pixels, min_pixels_upscaling, visual_token_count]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Accuracy rises from the class cap to the checkpoint cap with most of the gain in the first doubling; tokens track pixels/784; accuracy on images under 100x100 px drops when min_pixels is raised to 100 x 28^2."
+      measurement_target: "Accuracy with bootstrap intervals, mean visual tokens, encoder and prefill time per image, at max_pixels in {256, 1280, 4096, 16384} x 28^2 and min_pixels in {4, 100, 400} x 28^2, binned by original image area."
+      falsifying_observation: "No accuracy change across caps within uncertainty, or no drop for upscaled tiny images."
+    limitations: ["Results are specific to the checkpoint and workload; Qwen2-VL's Table 7 (CLM-018) is the author-reported analogue."]
+    applicability: "Setting the pixel cap as a measured cost-quality trade-off."
+    curriculum_usage: { lessons: ["2.3"], labs: ["LAB-B"], assessments: ["Incident-02.1", "Mastery-02"] }
+  - id: CLM-031
+    claim: "Feeding a Qwen2-style PatchMerger patches in raster order instead of merge-block order raises no error (the view(-1, 4C) still succeeds when the patch count is divisible by 4) but merges one-row-by-four-column strips instead of 2x2 squares, and degrades spatially sensitive tasks (counting, grounding, OCR) more than global captioning."
+    provenance: HYPOTHESIS
+    domain: encoder_token_merging
+    concepts: [patch_order, spatial_merge_2x2]
+    confidence: medium
+    currentness_status: "HYPOTHESIS"
+    hypothesis:
+      prediction: "No exception; the merged groups in raster order are 1x4 strips (verified on index arrays); task accuracy drops most on grounding and OCR."
+      measurement_target: "Merged index groups on a labelled 4x4 grid, and accuracy on a small grounding/OCR set versus a captioning set with correct and raster patch order on one checkpoint."
+      falsifying_observation: "An exception is raised, or accuracy is unchanged within uncertainty on spatial tasks."
+    limitations: ["Requires a custom preprocessor path; the official processor emits the correct order."]
+    applicability: "Reviewing custom or ported preprocessors for merge-order bugs."
+    curriculum_usage: { lessons: ["2.6"], labs: ["LAB-C"], assessments: ["Incident-02.1"] }
+  - id: CLM-032
+    claim: "TODO_VERIFY: (a) publication venues of LLaVA-UHD (arXiv 2403.11703) and DPT (arXiv 2103.13413); (b) the LLaVA-NeXT blog's own description of AnyRes (not re-read; grids here come from transformers source, CLM-005) and the llava-hf/llava-v1.6-mistral-7b-hf config revision 2424fdd47412fccc66d91719126b420e9fbd7065 quoted by the old module (not re-fetched); (c) whether released Qwen3-VL checkpoints use deepstack_visual_indexes other than the class default [8, 16, 24]; (d) the typeset form of LLaVA-UHD Eq. 1 against the PDF (text extraction garbles the fraction)."
+    provenance: TODO_VERIFY
+    domain: bibliography
+    concepts: [anyres_tiling, deepstack, variable_slice_partition]
+    confidence: low
+    limitations: ["No worked number depends on (a)-(c); (d) does not change the 1008x672 example because its score is exactly 0 for any reading that compares slice aspect with encoder aspect."]
+    applicability: "Follow-up verification pass."
+    curriculum_usage: { lessons: ["2.1", "2.2", "2.7"], labs: [], assessments: [] }

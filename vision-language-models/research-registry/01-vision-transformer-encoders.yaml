@@ -1,0 +1,513 @@
+module: "01-vision-transformer-encoders"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the ViT encoder module, split from vision-language-models/01-vision-representation. Papers were read at the sections named per claim (PDF text, first 30 pages) and arXiv metadata from the export.arxiv.org API on 2026-12-22. Source files were read at the pinned commits on 2026-12-22; the transformers pin moves from e5bbd1d6 to 0012fdd57534259b2415c32ae0b7430bdf6bc4ea. Tiling, NaViT/NaFlex, 2D RoPE and feature-layer selection move to Module 02. Worked numbers are checked by the README python block. Review on 2026-12-23: CLM-031 (checkpoint config, parameter counts, venues) and CLM-032 (Pillow vs torchvision tolerance) resolved; CLM-008 corrected for the ViTEmbeddings.forward order (size check after patchify and CLS, early return in interpolate_pos_encoding); CLM-020 no longer ties the +0.3%/+0.9% pair to attention pooling; DINOv3 and SigLIP 2 venues moved to CLM-033."
+out_of_scope_candidates:
+  - "Tiling/AnyRes, NaViT packing (arXiv 2307.06304), SigLIP 2 NaFlex, 2D RoPE (arXiv 2403.13298) and M-RoPE, pixel shuffle, feature-layer selection: Vision-Language Module 02."
+  - "NativeRes-LLaVA / RC-Bench (arXiv 2506.12776): Module 02."
+  - "VariViT (arXiv 2602.14615): variable image sizes with fixed patch size; evaluated on 3D brain MRI only; PDF header says 'Under Review for MIDL 2024'; not used."
+  - "CLIP and SigLIP contrastive losses: Vision-Language Module 03."
+claims:
+  - id: CLM-001
+    claim: "ViT reshapes an image into N = HW/P^2 flattened P x P patches ('the resulting number of patches'), maps them with a trainable linear projection E to D dimensions, prepends a learnable [class] embedding, adds learnable 1D position embeddings E_pos in R^{(N+1) x D} (Eq. 1), and applies L blocks of multi-head self-attention and an MLP, each preceded by LayerNorm and followed by a residual connection (Eq. 2-3); the MLP has two layers with a GELU non-linearity; the class token output after LayerNorm is the image representation (Eq. 4)."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [patchify, patch_embedding, class_token, learned_position_embedding, vit_block, pre_layernorm]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale", authors: "Alexey Dosovitskiy et al.", year: "2020", url: "https://arxiv.org/abs/2010.11929", section: "Section 3.1, Eq. 1-4 (ICLR 2021)", accessed_at: "2026-12-22" }]
+    limitations: ["Describes the 2020 ViT block; later encoders change pooling, normalization and positions (CLM-016, CLM-017, CLM-020)."]
+    applicability: "Any ViT-family image encoder used by a VLM."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-002
+    claim: "ViT Table 1 lists ViT-Base/Large/Huge with 12/24/32 layers, hidden size 768/1024/1280, MLP size 3072/4096/5120, 12/16/16 heads and 86M/307M/632M parameters."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [vit_block, encoder_flops]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale", authors: "Alexey Dosovitskiy et al.", year: "2020", url: "https://arxiv.org/abs/2010.11929", section: "Table 1", accessed_at: "2026-12-22" }]
+    limitations: ["These are the paper's model definitions; a released checkpoint must be checked against its own config; openai/clip-vit-large-patch14-336 matches ViT-L geometry (CLM-031)."]
+    applicability: "Estimating parameters and FLOPs from D and L."
+    curriculum_usage: { lessons: ["1.4", "1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
+  - id: CLM-003
+    claim: "When fine-tuning at higher resolution ViT keeps the patch size, which increases the sequence length, and performs 2D interpolation of the pre-trained position embeddings according to their location in the original image (Section 3.2). Appendix D.4 Table 8 reports ImageNet 5-shot linear accuracy 0.61382 with no positional embedding, 0.64206 with 1-D and 0.64001 with 2-D positional embeddings (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [learned_position_embedding, position_interpolation]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale", authors: "Alexey Dosovitskiy et al.", year: "2020", url: "https://arxiv.org/abs/2010.11929", section: "Section 3.2; Appendix D.4, Table 8", accessed_at: "2026-12-22" }]
+    limitations: ["Table 8 is one ablation setting (5-shot linear on ImageNet); it does not show how interpolated tables behave without fine-tuning."]
+    applicability: "Choosing and resizing position embeddings for fixed-resolution encoders."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-004
+    claim: "CLIP's paper states that 'a random square crop from resized images is the only data augmentation' used in training (Section 2.4), and that ViT-L/14 was pre-trained for one additional epoch at 336 pixel resolution (Section 2.5)."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [center_crop, preprocessing_contract]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision", authors: "Alec Radford et al.", year: "2021", url: "https://arxiv.org/abs/2103.00020", section: "Sections 2.4 and 2.5", accessed_at: "2026-12-22" }]
+    limitations: ["Training augmentation is a random crop; the released inference transform is a center crop (CLM-005)."]
+    applicability: "Explaining why CLIP-family encoders expect square crops."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-01"] }
+  - id: CLM-005
+    claim: "At openai/CLIP commit d05afc436d78f1c48dc0dbf8e5980a9d471f35f6, clip/clip.py::_transform composes Resize(n_px, interpolation=BICUBIC), CenterCrop(n_px), _convert_image_to_rgb, ToTensor() and Normalize((0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711)); RGB conversion comes after resize and crop."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [preprocessing_contract, resize_interpolation, center_crop, normalization_constants, color_mode_conversion]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP image transform"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "clip/clip.py"
+        symbol: "_transform (L79)"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/clip.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; not executed."]
+    applicability: "Reproducing CLIP preprocessing exactly."
+    curriculum_usage: { lessons: ["1.1", "1.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Mastery-01"] }
+  - id: CLM-006
+    claim: "At openai/CLIP commit d05afc436d78f1c48dc0dbf8e5980a9d471f35f6, clip/model.py::VisionTransformer uses nn.Conv2d(..., kernel_size=patch_size, stride=patch_size, bias=False) for patch embedding, a positional_embedding with (input_resolution // patch_size) ** 2 + 1 rows, and applies x = self.ln_pre(x) (L229) before the transformer; QuickGELU computes x * sigmoid(1.702 * x)."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [patch_embedding, learned_position_embedding, pre_layernorm, vit_block]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "openai/CLIP VisionTransformer"
+        repository: "https://github.com/openai/CLIP"
+        commit: "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+        verification_date: "2026-12-22"
+        file: "clip/model.py"
+        symbol: "VisionTransformer.__init__/forward (ln_pre at L229); QuickGELU"
+        url: "https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/model.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading of the model code; checkpoint widths are in CLM-031."]
+    applicability: "Reimplementing or porting CLIP image encoders."
+    curriculum_usage: { lessons: ["1.3", "1.4"], labs: ["LAB-C"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-007
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, utils/constants.py defines OPENAI_CLIP_MEAN/STD (the CLIP constants), IMAGENET_DEFAULT_MEAN/STD = (0.485, 0.456, 0.406)/(0.229, 0.224, 0.225) and IMAGENET_STANDARD_MEAN/STD = [0.5, 0.5, 0.5]; CLIPImageProcessor defaults to resample=BICUBIC, size={'shortest_edge': 224}, crop_size 224x224 and do_center_crop=True; SiglipImageProcessor defaults to size={'height': 224, 'width': 224} with IMAGENET_STANDARD mean/std and no center crop."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [normalization_constants, center_crop, aspect_squash, resize_interpolation]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers constants and CLIP/SigLIP image processors"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/utils/constants.py; src/transformers/models/clip/image_processing_clip.py; src/transformers/models/siglip/image_processing_siglip.py"
+        symbol: "OPENAI_CLIP_MEAN/STD, IMAGENET_DEFAULT_*, IMAGENET_STANDARD_*; CLIPImageProcessor; SiglipImageProcessor"
+        url: "https://github.com/huggingface/transformers/tree/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers"
+        accessed_at: "2026-12-22"
+    limitations: ["Class defaults; a checkpoint's preprocessor_config.json can override size and crop."]
+    applicability: "Stating crop versus squash contracts and constants for CLIP and SigLIP encoders."
+    curriculum_usage: { lessons: ["1.1", "1.2"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Mastery-01"] }
+  - id: CLM-008
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, models/vit/modeling_vit.py builds patch embedding with nn.Conv2d(kernel_size=patch_size, stride=patch_size) with bias (L60); ViTEmbeddings.interpolate_pos_encoding (L89) resizes the patch position grid with mode='bicubic', align_corners=False and no antialias argument, leaving the CLS entry untouched; ViTEmbeddings.forward runs the patch conv and flatten (L136), optional mask tokens (L138-143) and CLS concatenation (L146-147) first, then either adds interpolate_pos_encoding(...) (L149-150) or, in the else branch, raises 'Input image size ... doesn't match model' on a size mismatch (L152-156) and adds the trained table (L157); interpolate_pos_encoding returns the trained table unchanged when the patch count equals the table and height == width outside jit tracing (L103-104), and otherwise resizes to (height//P, width//P) (L111-112). CLIPVisionEmbeddings.forward instead checks the size before the patch conv (L204-207). models/clip/modeling_clip.py uses a bias=False patch conv (L153) and the same bicubic interpolation (L161-194). ViTConfig defaults are hidden 768, 12 layers, 12 heads, intermediate 3072, image 224, patch 16; CLIPVisionConfig defaults are 768/12/12/3072, image 224, patch 32."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [position_interpolation, patch_embedding, learned_position_embedding]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers ViT and CLIP vision embeddings"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/vit/modeling_vit.py; src/transformers/models/clip/modeling_clip.py; configuration_vit.py; configuration_clip.py"
+        symbol: "ViTPatchEmbeddings (L60, L64, L69); ViTEmbeddings.interpolate_pos_encoding (L89, early return L103-104, target grid L111-112); ViTEmbeddings.forward (L129-161, size check L152-156); CLIPVisionEmbeddings (L153, L161-194, forward size check L204-207); ViTConfig (L50-60); CLIPVisionConfig (L97-104)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/vit/modeling_vit.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Config defaults are not checkpoint values.", "Line numbers re-read on 2026-12-23 at the same commit."]
+    applicability: "Serving a transformers ViT/CLIP encoder at a non-training resolution."
+    curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-01.1"] }
+  - id: CLM-009
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, image_utils.py::load_image (L514) calls PIL.ImageOps.exif_transpose(image) and then image.convert('RGB'), and load_image_as_tensor passes apply_exif_orientation=True (L547). At python-pillow/Pillow commit ddacb504eb4e1370cc0c66deb713c4d43038be47, ImageOps.exif_transpose (L870) maps orientation values 2-8 to transpose operations (6 -> ROTATE_270), removes the orientation tag, and returns a transposed copy unless in_place=True."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [exif_orientation, color_mode_conversion]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers load_image"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/image_utils.py"
+        symbol: "load_image (L514); load_image_as_tensor (L547)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/image_utils.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "Pillow ImageOps.exif_transpose"
+        repository: "https://github.com/python-pillow/Pillow"
+        commit: "ddacb504eb4e1370cc0c66deb713c4d43038be47"
+        verification_date: "2026-12-22"
+        file: "src/PIL/ImageOps.py"
+        symbol: "exif_transpose (L870)"
+        url: "https://github.com/python-pillow/Pillow/blob/ddacb504eb4e1370cc0c66deb713c4d43038be47/src/PIL/ImageOps.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Other loaders (OpenCV, serving runtimes) must be checked separately."]
+    applicability: "Making orientation and RGB conversion part of the pixel contract."
+    curriculum_usage: { lessons: ["1.1"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-01.1"] }
+  - id: CLM-010
+    claim: "At huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, image_processing_backends.py::TorchvisionBackend.resize has antialias: bool = True by default, and center_crop pads with 0 when the crop size exceeds the image (L388-394)."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [antialiasing, center_crop, resize_interpolation]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "transformers torchvision image-processing backend"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/image_processing_backends.py"
+        symbol: "TorchvisionBackend.resize; TorchvisionBackend.center_crop (L388-394)"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/image_processing_backends.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Not numerically identical to Pillow by guarantee; torchvision tests only a tolerance (CLM-032). No local run."]
+    applicability: "Comparing CPU and GPU preprocessing backends."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B", "LAB-E"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-011
+    claim: "At huggingface/pytorch-image-models commit 3832dfe21084ead36484f368c172be48c8987038, timm/layers/pos_embed.py::resample_abs_pos_embed (L20) defaults to interpolation='bicubic', antialias=True and num_prefix_tokens=1 and reshapes to the old (h, w) so non-square grids work; timm/layers/patch_embed.py PatchEmbed with strict_img_size=True asserts 'Input height ({H}) doesn't match model', dynamic_img_pad defaults to False, and resample_patch_embed (L314) resizes patch-embedding weights (PI-resize family)."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [position_interpolation, antialiasing, pi_resize, valid_padding_remainder]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "timm position and patch embedding resampling"
+        repository: "https://github.com/huggingface/pytorch-image-models"
+        commit: "3832dfe21084ead36484f368c172be48c8987038"
+        verification_date: "2026-12-22"
+        file: "timm/layers/pos_embed.py; timm/layers/patch_embed.py"
+        symbol: "resample_abs_pos_embed (L20); PatchEmbed (strict_img_size, dynamic_img_pad); resample_patch_embed (L314)"
+        url: "https://github.com/huggingface/pytorch-image-models/blob/3832dfe21084ead36484f368c172be48c8987038/timm/layers/pos_embed.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; not executed."]
+    applicability: "Resizing timm encoders to new resolutions or patch sizes."
+    curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-01.1"] }
+  - id: CLM-012
+    claim: "At google-research/big_vision commit 7f662cea36eedf97ec34719202edfe3f1953de5b, big_vision/models/vit.py::resample_posemb (L306) resizes with scipy.ndimage.zoom(grid, zoom, order=1) (linear, not bicubic) for square grids only; _Model.__call__ uses padding='VALID' for the patch conv, so remainder pixels are dropped, adds the position embedding before the CLS token is prepended, and supports posemb 'learn' or 'sincos2d'."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [position_interpolation, valid_padding_remainder, sincos_position_embedding, learned_position_embedding]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "big_vision ViT"
+        repository: "https://github.com/google-research/big_vision"
+        commit: "7f662cea36eedf97ec34719202edfe3f1953de5b"
+        verification_date: "2026-12-22"
+        file: "big_vision/models/vit.py"
+        symbol: "resample_posemb (L306); _Model.__call__"
+        url: "https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/models/vit.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; not executed."]
+    applicability: "SigLIP-family and other big_vision encoders."
+    curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Production-Source-Trace", "Incident-01.1"] }
+  - id: CLM-013
+    claim: "At haotian-liu/LLaVA commit c121f0432da27facab705978f83c4ada465e46fd, llava/mm_utils.py::process_images with image_aspect_ratio == 'pad' calls expand2square with background tuple(int(x*255) for x in image_processor.image_mean) and then runs the image processor; LLaVA-1.5 (CVPR 2024) uses a 336 px CLIP encoder."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [pad_to_square, preprocessing_contract]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT SNAPSHOT (still HEAD of main)"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "LLaVA pad-to-square preprocessing"
+        repository: "https://github.com/haotian-liu/LLaVA"
+        commit: "c121f0432da27facab705978f83c4ada465e46fd"
+        verification_date: "2026-12-22"
+        file: "llava/mm_utils.py"
+        symbol: "expand2square; process_images"
+        url: "https://github.com/haotian-liu/LLaVA/blob/c121f0432da27facab705978f83c4ada465e46fd/llava/mm_utils.py"
+        accessed_at: "2026-12-22"
+      - { source_type: paper, tier: 1, title: "Improved Baselines with Visual Instruction Tuning", authors: "Haotian Liu et al.", year: "2023", url: "https://arxiv.org/abs/2310.03744", section: "336 px CLIP encoder (CVPR 2024)", accessed_at: "2026-12-22" }
+    limitations: ["Feature-layer selection in the same repository belongs to Module 02."]
+    applicability: "Pad-to-square geometry contracts in LLaVA-style VLMs."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Production-Source-Trace", "Mastery-01"] }
+  - id: CLM-014
+    claim: "Parmar et al. show that default image resizers in common libraries (OpenCV, TensorFlow, PyTorch) produce aliasing artifacts, that the antialiasing filter width must follow the downsampling factor, and that resizing choices (and JPEG compression) shift downstream features; their evaluation metric is FID, not VLM accuracy."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [antialiasing, resize_interpolation]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence: [{ source_type: paper, tier: 1, title: "On Aliased Resizing and Surprising Subtleties in GAN Evaluation", authors: "Gaurav Parmar et al.", year: "2021", url: "https://arxiv.org/abs/2104.11222", section: "Section 1, Fig. 1; Section 3.2 Image Resizing", accessed_at: "2026-12-22" }]
+    limitations: ["Published at CVPR 2022 (CLM-031).", "Measured on FID; effect size on VLM encoders must be measured (LAB B)."]
+    applicability: "Choosing resize libraries and flags for encoder preprocessing."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-01"] }
+  - id: CLM-015
+    claim: "FlexiViT resizes patch-embedding weights with a pseudo-inverse ('PI-resize', Eq. 4) so that a resized patch produces the same token as the original; Fig. 4 shows that vanilla resizing of the weights degrades accuracy while PI-resize holds it when the patch size changes."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [pi_resize, patch_embedding]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "FlexiViT: One Model for All Patch Sizes", authors: "Lucas Beyer et al.", year: "2022", url: "https://arxiv.org/abs/2212.08013", section: "Eq. 4; Fig. 4 (CVPR 2023)", accessed_at: "2026-12-22" }]
+    limitations: ["Results are author-reported on the paper's models."]
+    applicability: "Changing patch size on a trained encoder."
+    curriculum_usage: { lessons: ["1.3"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-016
+    claim: "Scaling Vision Transformers (Zhai et al., CVPR 2022) studies how ViT error scales with data and compute and compares a multihead attention pooling (MAP) head with the [class] token; Scaling Vision Transformers to 22 Billion Parameters (Dehghani et al.) uses parallel attention and MLP blocks, QK normalization and omitted biases, so a modern ViT block can differ from the 2020 ViT block."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [pooling_head, vit_block]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Scaling Vision Transformers", authors: "Xiaohua Zhai et al.", year: "2021", url: "https://arxiv.org/abs/2106.04560", section: "Section 1; architecture section (MAP head vs class token) (CVPR 2022)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Scaling Vision Transformers to 22 Billion Parameters", authors: "Mostafa Dehghani et al.", year: "2023", url: "https://arxiv.org/abs/2302.05442", section: "Section 2", accessed_at: "2026-12-22" }
+    limitations: ["Specific accuracy deltas are not repeated here."]
+    applicability: "Identifying which output a consumer must read and which block variant a checkpoint uses."
+    curriculum_usage: { lessons: ["1.4", "1.6"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-017
+    claim: "Darcet et al. report that large ViTs develop outlier tokens with roughly 10x higher norm, about 2% of the sequence, and that appending extra learnable register tokens removes them (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [register_tokens, class_token]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "Vision Transformers Need Registers", authors: "Timothée Darcet et al.", year: "2023", url: "https://arxiv.org/abs/2309.16588", section: "Section 1 (ICLR 2024 per PDF header)", accessed_at: "2026-12-22" }]
+    limitations: ["Proportions are author-reported for the models studied."]
+    applicability: "Counting prefix tokens and interpreting per-token statistics."
+    curriculum_usage: { lessons: ["1.4"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-018
+    claim: "FastVLM Table 1 reports a ViT-L/14 encoder at 336 px producing 576 visual tokens with 127.4 ms encoder latency and a FastViT-based encoder at 768 px also producing 576 tokens with 34.5 ms, on the authors' hardware (author-reported): token count does not determine latency across architectures."
+    provenance: VERIFIED_FACT
+    domain: encoder_cost
+    concepts: [token_count, encoder_flops, encoder_latency]
+    confidence: high
+    currentness_status: "FRONTIER / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "FastVLM: Efficient Vision Encoding for Vision Language Models", authors: "Pavan Kumar Anasosalu Vasu et al.", year: "2024", url: "https://arxiv.org/abs/2412.13303", section: "Section 3.1, Table 1 (CVPR 2025)", accessed_at: "2026-12-22" }]
+    numeric_metadata: { numeric_type: measured_behavior, hardware: "authors' device (see paper)", metric_definition: "encoder latency in ms", measurement_method: "author-reported" }
+    limitations: ["Device-specific; ratios do not transfer to other hardware without measurement."]
+    applicability: "Refusing to predict latency from tokens or FLOPs across encoder families."
+    curriculum_usage: { lessons: ["1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
+  - id: CLM-019
+    claim: "SigLIP 2's fixed-resolution variants are obtained by resizing the position embedding to the target sequence length (and, for patch size 14, PI-resizing the patch-16 embedding) and then continuing training at the new resolution (Section 2.4.1); NaFlex variants resize a 256-entry (16 x 16) position embedding with bilinear anti-aliased interpolation (Section 2.4.2, Module 02)."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [position_interpolation, pi_resize, antialiasing]
+    confidence: high
+    currentness_status: "FRONTIER / CURRENT DEFAULT FAMILY"
+    evidence: [{ source_type: paper, tier: 1, title: "SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features", authors: "Michael Tschannen et al.", year: "2025", url: "https://arxiv.org/abs/2502.14786", section: "Sections 2.4.1 and 2.4.2", accessed_at: "2026-12-22" }]
+    limitations: ["Training-time procedure; does not establish behaviour of cold inference-time interpolation."]
+    applicability: "Choosing a checkpoint trained at the needed resolution instead of interpolating."
+    curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-020
+    claim: "Perception Encoder (Bolya et al., 2025) reports that adding 2D RoPE 'only improves ImageNet val by +0.3% but enhances robustness by +0.9%' (Section 2, RoPE paragraph, author-reported); attention pooling is a separate ablation step with its own reported gains, not part of this pair; DINOv3 (Siméoni et al., 2025) uses 2D RoPE with patch coordinates in [-1, 1] and box jittering s in [0.5, 2], patch size 16 (versus 14 in DINOv2) and 4 register tokens (Table 2)."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [register_tokens, rotary_position_pointer, pooling_head]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Perception Encoder: The best visual embeddings are not at the output of the network", authors: "Daniel Bolya et al.", year: "2025", url: "https://arxiv.org/abs/2504.13181", section: "Section 2, Fig. 2", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "DINOv3", authors: "Oriane Siméoni et al.", year: "2025", url: "https://arxiv.org/abs/2508.10104", section: "Updated Model Architecture; Table 2", accessed_at: "2026-12-22" }
+    limitations: ["RoPE mechanics and intermediate-layer results belong to Module 02."]
+    applicability: "Recognizing that current encoders replace learned absolute positions."
+    curriculum_usage: { lessons: ["1.4", "1.5"], labs: [], assessments: ["Mastery-01"] }
+  - id: CLM-021
+    claim: "QLIP's authors describe an 'interpolation bias' of CLIP encoders with fixed position embeddings (Eq. 1) and report that changing the image resolution by only a few pixels already substantially decreases recognition (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: position_embeddings
+    concepts: [position_interpolation, embedding_drift]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "QLIP: A Dynamic Quadtree Vision Prior Enhances MLLM Performance Without Retraining", authors: "Kyle R. Chickering et al.", year: "2025", url: "https://arxiv.org/abs/2505.23004", section: "Interpolation Bias section, Eq. 1 (ICLR 2026)", accessed_at: "2026-12-22" }]
+    limitations: ["Authors' claim on their evaluation; magnitude not repeated here."]
+    applicability: "Motivating LAB C's off-native resolution sweep."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-022
+    claim: "Res-Bench builds 14,400 samples over 12 resolution levels to test MLLM robustness to input resolution and adds stability metrics beyond accuracy (Li et al., 2025); Wani et al. (2026) report that VLM answers can stay unchanged under perturbations while internal representations drift, and that larger models are not more robust (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_parity
+    concepts: [embedding_drift, preprocessing_parity]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Res-Bench: Benchmarking the Robustness of Multimodal Large Language Models to Dynamic Resolution Input", authors: "Chenxu Li et al.", year: "2025", url: "https://arxiv.org/abs/2510.16926", section: "Abstract", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Same Answer, Different Representations: Hidden instability in VLMs", authors: "Farooq Ahmad Wani et al.", year: "2026", url: "https://arxiv.org/abs/2602.06652", section: "Abstract", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level reading."]
+    applicability: "Comparing embeddings and stability, not only answers."
+    curriculum_usage: { lessons: ["1.7"], labs: ["LAB-E"], assessments: ["Mastery-01"] }
+  - id: CLM-023
+    claim: "huggingface/transformers issue reports document preprocessing divergences: #49701 (closed, completed) - the torchvision backend ignored EXIF orientation for path/URL/base64 inputs while the PIL backend rotated them (reported on 5.20.1); #49003 (closed, completed) - PNGs with a tRNS chunk keep mode RGB/L/P, so mode-only checks skipped alpha compositing (idefics2, mllama, chameleon paths); #50584 (closed, completed) - odd-pixel padding in center_crop landed on opposite sides in torchvision versus numpy/PIL backends. Issue #40136 (closed) reports Qwen2.5-VL accuracy 86.67% -> 73.33% on 30 MMMU-Literature samples after an upgrade, with comments attributing it to several changes including attention, not preprocessing alone."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_parity
+    concepts: [exif_orientation, alpha_compositing, center_crop, preprocessing_parity]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT (issue reports)"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue #49701 (closed, completed): torchvision backend ignores EXIF for path/URL/base64", url: "https://github.com/huggingface/transformers/issues/49701", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue #49003 (closed, completed): tRNS transparency not composited", url: "https://github.com/huggingface/transformers/issues/49003", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue #50584 (closed, completed): center_crop odd-pixel padding differs between backends", url: "https://github.com/huggingface/transformers/issues/50584", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "huggingface/transformers issue #40136 (closed): Qwen2.5-VL accuracy change after upgrade", url: "https://github.com/huggingface/transformers/issues/40136", accessed_at: "2026-12-22" }
+    limitations: ["Issue reports, not controlled experiments; #40136 is evidence for pinning versions, not for a preprocessing cause."]
+    applicability: "Building parity test sets that include EXIF, tRNS and odd sizes."
+    curriculum_usage: { lessons: ["1.1", "1.2", "1.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Incident-01.1"] }
+  - id: CLM-024
+    claim: "vllm-project/vllm issue #71199 (open) reports that GPU-side image normalization with a different operation order from the reference differs by rounding: 96 of 24,576 BF16 image-patch elements differ, and the reporter observed a mean |delta logprob| of 0.1528 on an Ascend run."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_parity
+    concepts: [serving_dtype, preprocessing_parity]
+    confidence: medium
+    currentness_status: "CURRENT SNAPSHOT (open issue)"
+    evidence: [{ source_type: official_docs, tier: 2, title: "vllm-project/vllm issue #71199 (open): GPU normalization differs from reference by rounding", url: "https://github.com/vllm-project/vllm/issues/71199", accessed_at: "2026-12-22" }]
+    limitations: ["Single user report on one platform; not reproduced here."]
+    applicability: "Running parity tests in the serving dtype."
+    curriculum_usage: { lessons: ["1.7"], labs: ["LAB-E"], assessments: ["Incident-01.1"] }
+  - id: CLM-025
+    claim: "Patch counts and embedding sizes: N = floor(H/P) floor(W/P) gives 196 (224, P16), 49 (224, P32), 576 (336, P14 and 384, P16), 4096 (1024, P16) and 256 (224, P14); patch-embed parameters are 590,592 for ViT-B/16 with bias and 602,112 for a bias-free L/14 at D=1024; position tables are 197 x 768 = 151,296 and 577 x 1024 = 590,848 entries; a 230 px input at P=16 under VALID padding keeps 14 patches per side and drops 6 px per axis (5.1% of pixels); serving a 224-trained ViT-B/16 at 384 stretches a 14 x 14 grid to 24 x 24 (1.71x per axis)."
+    provenance: DERIVED
+    domain: vit_architecture
+    concepts: [token_count, patch_embedding, valid_padding_remainder, position_interpolation]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Non-overlapping P x P patches (CLM-001).", "Patch conv bias present for transformers ViT and absent for CLIP (CLM-006, CLM-008).", "One CLS prefix token with its own position (CLM-001, CLM-006).", "VALID padding drops remainder pixels (CLM-012)."]
+    derivation: "N = (H//P)(W//P): 14^2=196, 7^2=49, 24^2=576, 64^2=4096, 16^2=256. Patch params P^2 C D + bD: 16*16*3*768+768=590,592; 14*14*3*1024=602,112. Position rows (N+1): 197*768=151,296; 577*1024=590,848. 230//16=14, 230-224=6, (230^2-224^2)/230^2=0.051. 384/16=24, 24/14=1.71."
+    limitations: ["Checkpoint widths for CLIP ViT-L/14@336 not read (CLM-031)."]
+    applicability: "Predicting token counts and table sizes before loading a model."
+    curriculum_usage: { lessons: ["1.3", "1.5"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-026
+    claim: "Per block, with MLP width 4D and 2 FLOPs per multiply-add, linear work is 24ND^2 and attention work 4N^2D, so attention equals linear work at N = 6D; for ViT-L geometry (D=1024, L=24) this gives 14.50 + 1.36 G per block and 380.5 G total at N=576, 57.98 + 21.74 G and 1,913.4 G at N=2304, 231.93 + 347.89 G and 13,915.7 G at N=9216 (16x tokens -> 36.6x FLOPs); ViT-B/16 at 224 is 34.7 G. Block parameters are about 12 D^2 L, giving 84.9M/302.0M/629.1M against Table 1's 86M/307M/632M."
+    provenance: DERIVED
+    domain: encoder_cost
+    concepts: [encoder_flops, attention_linear_crossover, token_count]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["MLP hidden size 4D (CLM-002).", "A multiply-add counts as 2 FLOPs.", "CLS, registers, softmax, LayerNorm, patch embedding and pooling are ignored.", "ViT-L geometry from ViT Table 1 (CLM-002); the CLIP ViT-L/14@336 checkpoint config is not verified (CLM-031)."]
+    derivation: "QKV 6ND^2 + output 2ND^2 + MLP 16ND^2 = 24ND^2; QK^T 2N^2D + AV 2N^2D = 4N^2D; ratio N/6D. Evaluate at D=1024, L=24 for N in {576, 2304, 9216}; growth (lin+att)(9216)/(lin+att)(576) = 36.57. Params: 4D^2 attention + 8D^2 MLP = 12D^2 per block."
+    limitations: ["FLOPs are not latency (CLM-018, CLM-030)."]
+    applicability: "Predicting encoder compute and its attention share at a fixed resolution."
+    curriculum_usage: { lessons: ["1.4", "1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
+  - id: CLM-027
+    claim: "For a 1080 x 2340 screenshot and a 336 px encoder: short-side resize plus center crop scales by 0.311, makes the long side 728 px and keeps 336/728 = 46.2% of the height; pad-to-square scales by 0.1436 and puts content in 155 of 336 columns; a 20 px glyph becomes 6.2 px (0.44 of a 14 px patch) under crop and 2.9 px (0.21 patch) under pad; squash distorts aspect by 2.17x. For a 4032 x 3024 photo crop keeps 75% of the width and pad content is 252 rows."
+    provenance: DERIVED
+    domain: preprocessing_contract
+    concepts: [center_crop, pad_to_square, aspect_squash]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Geometry rules of CLM-005, CLM-007 and CLM-013.", "Glyph height and image sizes are illustrative, not measured statistics.", "P = 14."]
+    derivation: "Crop: s=336/1080, long=2340*s=728, kept=336/728. Pad: s=336/2340, content=1080*s=155.08. Glyph 20*s; /14 for patches. Squash: 2340/1080=2.17. Photo: 4032*336/3024=448, 336/448=0.75; 3024*336/4032=252."
+    limitations: ["Legibility also depends on the resize kernel and antialiasing (CLM-014)."]
+    applicability: "Choosing or explaining a geometry policy for documents and screenshots."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-B"], assessments: ["Mastery-01"] }
+  - id: CLM-028
+    claim: "For red value 128 under CLIP constants the correct input is 0.0763; normalizing twice gives -1.508; skipping /255 gives about 474.7; SigLIP gives 0.0039 and ImageNet default 0.0741; the CLIP red range is [-1.792, 1.930] against SigLIP's [-1, 1]."
+    provenance: DERIVED
+    domain: preprocessing_contract
+    concepts: [per_channel_normalization, normalization_constants, rescale]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Constants of CLM-005 and CLM-007.", "8-bit input rescaled by /255."]
+    derivation: "x=128/255=0.50196; (x-0.48145466)/0.26862954=0.0763; (0.0763-0.48145466)/0.26862954=-1.508; (128-0.48145466)/0.26862954=474.7; (x-0.5)/0.5=0.0039; (x-0.485)/0.229=0.0741; (0-mu)/sd=-1.792; (1-mu)/sd=1.930."
+    limitations: ["Per-channel; green and blue differ slightly."]
+    applicability: "Recognizing normalization faults from tensor values."
+    curriculum_usage: { lessons: ["1.1"], labs: ["LAB-A"], assessments: ["Mastery-01"] }
+  - id: CLM-029
+    claim: "Serving a fixed-resolution encoder at an off-native resolution with interpolated position embeddings lowers pooled-embedding cosine to the native run, more as the grid stretch grows, and bicubic, bicubic+antialias and linear kernels give measurably different embeddings at the same stretch."
+    provenance: HYPOTHESIS
+    domain: position_embeddings
+    concepts: [position_interpolation, embedding_drift]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Pooled cosine to native < 1 and monotonically decreasing in stretch; kernel-to-kernel cosine differences exceed run-to-run noise."
+      measurement_target: "Pooled and per-patch cosine to native, zero-shot top-1 on a fixed labelled set, for resolutions 0.75x-2x of native and three kernels, fixed checkpoint and dtype."
+      falsifying_observation: "Cosine stays within noise of 1 across stretches, or the three kernels give indistinguishable embeddings."
+    limitations: ["Content resized with the image confounds position effects; LAB C also runs a native-resolution image with only the table resized."]
+    applicability: "Deciding whether to interpolate, retrain or refuse a resolution."
+    curriculum_usage: { lessons: ["1.5"], labs: ["LAB-C"], assessments: ["Mastery-01"] }
+  - id: CLM-030
+    claim: "For one encoder architecture, attention kernel and dtype, measured encoder time tracks the derived FLOP model more closely at large token counts than at small ones, and across architectures equal token counts do not give equal latency."
+    provenance: HYPOTHESIS
+    domain: encoder_cost
+    concepts: [encoder_flops, encoder_latency]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Ratio of measured time to predicted FLOPs falls toward a constant as N grows; two architectures at the same N differ in latency by more than measurement spread."
+      measurement_target: "Median and spread of encoder time over 20 warm runs at three or more resolutions for two encoder families, with device, dtype, batch size and attention backend logged."
+      falsifying_observation: "Time per FLOP is constant across N within uncertainty, or two architectures with equal N have equal latency."
+    limitations: ["Device-specific; backend switches must be held fixed."]
+    applicability: "Budgeting encoder compute from predictions plus measurement."
+    curriculum_usage: { lessons: ["1.6"], labs: ["LAB-D"], assessments: ["Mastery-01"] }
+  - id: CLM-031
+    claim: "The openai/clip-vit-large-patch14-336 vision config has hidden size 1024, 24 layers, 16 heads, intermediate 4096, image 336, patch 14, projection 768 and hidden_act quick_gelu; its preprocessor uses size 336, center crop 336, resample 3 (bicubic) and the CLIP mean/std. Its tensors include a position table [577, 1024] and a bias-free patch conv [1024, 3, 14, 14]. Vision-tower parameters, excluding the int64 position_ids buffer and the visual projection, are 303,507,456 for clip-vit-large-patch14-336 (projection 786,432) and 303,179,776 for clip-vit-large-patch14 (projection 786,432). Venues: arXiv 2104.11222 is CVPR 2022; CLIP (2103.00020) is ICML 2021 (PMLR v139); ViT-22B (2302.05442) is ICML 2023 (PMLR v202); Perception Encoder (2504.13181) is NeurIPS 2025; Res-Bench (2510.16926) is AAAI 2026; Same Answer, Different Representations (2602.06652) is EMNLP 2026 main."
+    provenance: VERIFIED_FACT
+    domain: vit_architecture
+    concepts: [checkpoint_config]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14-336 config.json and preprocessor_config.json", version: "ce19dc912ca5cd21c8a653c79e251e808ccabcd1", url: "https://huggingface.co/openai/clip-vit-large-patch14-336/tree/ce19dc912ca5cd21c8a653c79e251e808ccabcd1", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14-336 safetensors header (PR conversion revision, unmerged)", version: "55ac000197133e202aa4e8bafcd01bf5a7da6e49", url: "https://huggingface.co/openai/clip-vit-large-patch14-336/tree/55ac000197133e202aa4e8bafcd01bf5a7da6e49", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "openai/clip-vit-large-patch14 safetensors header", version: "32bd64288804d66eefd0ccbe215aa642df71cc41", url: "https://huggingface.co/openai/clip-vit-large-patch14/tree/32bd64288804d66eefd0ccbe215aa642df71cc41", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "On Aliased Resizing and Surprising Subtleties in GAN Evaluation (CVPR 2022)", url: "https://openaccess.thecvf.com/content/CVPR2022/html/Parmar_On_Aliased_Resizing_and_Surprising_Subtleties_in_GAN_Evaluation_CVPR_2022_paper.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Learning Transferable Visual Models From Natural Language Supervision (ICML 2021)", url: "https://proceedings.mlr.press/v139/radford21a.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Scaling Vision Transformers to 22 Billion Parameters (ICML 2023)", url: "https://proceedings.mlr.press/v202/dehghani23a.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Perception Encoder (NeurIPS 2025)", url: "https://proceedings.neurips.cc/paper_files/paper/2025/hash/57bc0a850255e2041341bf74c7e2b9fa-Abstract-Conference.html", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Res-Bench (AAAI 2026)", url: "https://doi.org/10.1609/aaai.v40i37.40420", accessed_at: "2026-12-23" }
+      - { source_type: paper, tier: 1, title: "Same Answer, Different Representations: Hidden instability in VLMs (EMNLP 2026)", url: "https://aclanthology.org/2026.emnlp-main.1803/", accessed_at: "2026-12-23" }
+    limitations: ["The OpenAI repos' main revisions ship .bin only; parameter counts come from safetensors headers of conversion revisions (one an unmerged PR).", "Perception Encoder venue is from a search listing of the official proceedings page."]
+    applicability: "Applying ViT-L Table 1 geometry and the 336 px token, parameter and FLOP numbers to the released CLIP checkpoint; citing venues."
+    curriculum_usage: { lessons: ["1.3", "1.6"], labs: [], assessments: ["Mastery-01"] }
+  - id: CLM-032
+    claim: "Pillow and torchvision antialiased bicubic resize are close but not guaranteed numerically identical: torchvision's test_resize_antialias compares them only within a tolerance (mean absolute difference < 0.5 and, for bicubic, max difference <= 15 on the 0-255 scale), with the comment 'we can not exactly match PIL implementation'."
+    provenance: VERIFIED_FACT
+    domain: preprocessing_contract
+    concepts: [resize_interpolation, antialiasing]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "torchvision resize antialias test against PIL"
+        repository: "https://github.com/pytorch/vision"
+        commit: "4174d08e42fb04453a373a1208bb086913347adf"
+        verification_date: "2026-12-22"
+        file: "test/test_functional_tensor.py; test/common_utils.py"
+        symbol: "test_resize_antialias (~L522-558); _assert_approx_equal_tensor_to_pil (L191)"
+        url: "https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/test/test_functional_tensor.py"
+        accessed_at: "2026-12-23"
+    limitations: ["15 is a test bound, not a measured difference.", "torchvision main was read, not a version pinned by this module; nothing was executed. LAB A measures the actual difference."]
+    applicability: "Setting a tolerance for CPU (Pillow) versus GPU (torchvision) resize parity."
+    curriculum_usage: { lessons: ["1.2"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-033
+    claim: "TODO_VERIFY: the publication venues of DINOv3 (arXiv 2508.10104) and SigLIP 2 (arXiv 2502.14786) are not confirmed; both are cited as arXiv. No number or outcome in this module depends on them."
+    provenance: TODO_VERIFY
+    domain: vit_architecture
+    concepts: [checkpoint_config]
+    confidence: low
+    currentness_status: "UNVERIFIED"
+    limitations: ["Placeholder; must not support any required outcome."]
+    applicability: "Verification backlog for the source map."
+    curriculum_usage: { lessons: [], labs: [], assessments: [] }

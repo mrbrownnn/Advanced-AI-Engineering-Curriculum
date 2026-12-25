@@ -1,0 +1,580 @@
+module: "10-multimodal-hallucination"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the multimodal hallucination module, split from vision-language-models/06-vlm-evaluation (Lessons VL6.1, VL6.2, part of VL6.4, LAB A, Incident VL6.1). Papers were read in full (1809.02156, 2305.10355, 2311.16922, 2311.17911 method, 2504.10020, 2504.15707) or at abstract level as stated per claim. Source files were read at pinned commits on 2026-12-22; only the parser comparison was executed. The lmms-eval POPE recall behaviour that the 2026-11-28 revision described as current was fixed on 2026-12-07 (PR #1748) and is taught as a version-pinned incident at b328f2b. Worked numbers are checked by the README python block. Review of 2026-12-23: VCD's POPE noise step corrected to 999 (paper Appendix A); OPERA's patched beam search read (CLM-028), correcting the claim that it cannot act on one-word answers; VCD issue #13 taught as a maintainer-confirmed bug fixed in c637c85, which the pinned d6568ff contains; LRV-Instruction read (CLM-027)."
+out_of_scope_candidates:
+  - "Benchmark scoring contracts in general, confidence intervals, paired tests, contamination and LLM judges: Vision-Language Module 11."
+  - "Preference data construction and mixtures for VLMs: Vision-Language Module 07."
+  - "Grounding coordinates and IoU: Vision-Language Module 08; document/OCR hallucination: Vision-Language Module 09."
+  - "Visual token reduction for serving: Vision-Language Module 12."
+  - "Read in the dossier but not cited: abstracts 2402.15300, 2507.07731, 2605.23344, 2610.11826, 2611.34207 (not needed for this knowledge type)."
+claims:
+  - id: CLM-001
+    claim: "Rohrbach et al. define CHAIR_i as hallucinated objects over all objects mentioned and CHAIR_s as sentences with a hallucinated object over all sentences, restrict the study to the 80 MSCOCO object categories with a synonym mapping, and take ground truth from both MSCOCO segmentation labels and reference-caption objects, stating that considering both sources is important and that one source alone leads to higher (practically incorrect) hallucination rates; with beam size 5, between 7.4% and 17.7% of generated sentences from the captioning models studied include a hallucinated object (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [chair, object_hallucination, chair_ground_truth]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Object Hallucination in Image Captioning", authors: "Anna Rohrbach, Lisa Anne Hendricks, Kaylee Burns, Trevor Darrell, Kate Saenko", year: "2018", url: "https://arxiv.org/abs/1809.02156", section: "Section 2.1; Section 3.2; Table 1 (EMNLP 2018 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["The 7.4-17.7% range is for 2018 captioning models, not modern VLMs.", "Only the 80 MSCOCO categories are visible to the metric."]
+    applicability: "Measuring object hallucination in free-form captions on COCO-like images."
+    curriculum_usage: { lessons: ["10.1"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-002
+    claim: "At LisaAnne/Hallucination commit 6e4d33c4bedf6dfcd24c61bf527f40714717be47 (Python 2), utils/chair.py CHAIR.caption_to_words tokenizes, singularizes, merges two-word names and maps synonyms; get_annotations calls get_annotations_from_segments() then get_annotations_from_captions(); compute_chair sets chair_s = num_hallucinated_caps/num_caps and chair_i = hallucinated_word_count/coco_word_count, counting every mention including repeats, with no guard against zero mentions; data/synonyms.txt has 80 lines, one per MSCOCO category (e.g. 'bicycle, bike, ..., unicycle, minibike, trike')."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [chair, synonym_mapping, chair_ground_truth]
+    confidence: high
+    currentness_status: "REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "CHAIR reference implementation"
+        repository: "https://github.com/LisaAnne/Hallucination"
+        commit: "6e4d33c4bedf6dfcd24c61bf527f40714717be47"
+        verification_date: "2026-12-22"
+        file: "utils/chair.py; data/synonyms.txt"
+        symbol: "CHAIR.caption_to_words (L98); CHAIR.get_annotations (L181-188); CHAIR.compute_chair (L190, L259-260)"
+        url: "https://github.com/LisaAnne/Hallucination/blob/6e4d33c4bedf6dfcd24c61bf527f40714717be47/utils/chair.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the script was not run.", "Issue #4 (open) reports hallucination_idxs misaligned with merged two-word tokens; by our reading it affects highlighting, not the counts."]
+    applicability: "Porting or auditing CHAIR scoring."
+    curriculum_usage: { lessons: ["10.1"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-003
+    claim: "For five captions with 20 mentions and 3 hallucinated (in two captions), CHAIR_i = 0.15 and CHAIR_s = 0.40 with 4.0 mentions per caption; removing one hallucination and 8 correct mentions gives CHAIR_i = 2/11 = 0.182 (worse) and CHAIR_s = 0.20 (better) at 2.2 mentions per caption; a caption naming dining table, plate, fork, fork against ground truth {dining table, plate} has per-mention CHAIR_i 0.50 versus 0.333 when each object is counted once."
+    provenance: DERIVED
+    domain: hallucination_metrics
+    concepts: [chair, mentions_per_caption]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["CHAIR definitions of CLM-001 and per-mention counting of CLM-002.", "Synthetic caption counts chosen for illustration."]
+    derivation: "3/20 = 0.15; 2/5 = 0.40; 20/5 = 4. After change: 20-1-8 = 11 mentions, 2 hallucinated: 2/11 = 0.182; 1/5 = 0.20; 11/5 = 2.2. Repeats: 2 hallucinated of 4 mentions = 0.5; unique objects 1 of 3 = 0.333."
+    limitations: ["Illustrative counts, not model measurements."]
+    applicability: "Showing why CHAIR must be reported with mentions per caption."
+    curriculum_usage: { lessons: ["10.1"], labs: ["LAB-A"], assessments: ["Mastery-10"] }
+  - id: CLM-004
+    claim: "POPE asks 'Is there a {object} in the image?' with a 1:1 ratio between ground-truth and nonexistent objects, samples negatives randomly, from the top-k most frequent dataset objects (popular), or by co-occurrence frequency with the ground-truth objects (adversarial), uses 500 COCO images with 6 questions each (3000 per split), takes F1 as the major metric and reports the yes-ratio as a reference; at RUCAIBox/POPE commit 08d957b917e5a378a2f99d35b6293c536a66298b each output/coco/coco_pope_{random,popular,adversarial}.json has 3000 rows, 1500 yes and 1500 no, over 500 images (counted)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [pope, negative_sampling, yes_ratio]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Evaluating Object Hallucination in Large Vision-Language Models", authors: "Yifan Li, Yifan Du, Kun Zhou, Jinpeng Wang, Wayne Xin Zhao, Ji-Rong Wen", year: "2023", url: "https://arxiv.org/abs/2305.10355", section: "Sections 5.1-5.2 (EMNLP 2023 per arXiv comment)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "POPE released COCO splits"
+        repository: "https://github.com/RUCAIBox/POPE"
+        commit: "08d957b917e5a378a2f99d35b6293c536a66298b"
+        verification_date: "2026-12-22"
+        file: "output/coco/coco_pope_random.json; output/coco/coco_pope_popular.json; output/coco/coco_pope_adversarial.json"
+        symbol: "row and label counts per file"
+        accessed_at: "2026-12-22"
+    limitations: ["The paper says images with more than 3 objects; the code keeps images with len(objects) >= sample_num (3).", "Section 5.1 prose misdescribes precision/recall; the code uses standard TP/FP/FN definitions."]
+    applicability: "Running or interpreting POPE on COCO."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-005
+    claim: "POPE Table 3 reports (Acc/P/R/F1/Yes%) LLaVA on adversarial COCO 50.77/50.39/99.87/66.98/99.10, and InstructBLIP 88.73/85.08/93.93/89.29/55.20 on random falling to 74.37/67.67/93.33/78.45/68.97 on adversarial (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [pope, yes_bias, always_yes_baseline]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Evaluating Object Hallucination in Large Vision-Language Models", authors: "Yifan Li et al.", year: "2023", url: "https://arxiv.org/abs/2305.10355", table: "Table 3", accessed_at: "2026-12-22" }
+    limitations: ["2023 model versions and the paper's parser; not comparable to current harness numbers."]
+    applicability: "Showing that POPE F1 can equal a constant answer."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-006
+    claim: "POPE Table 4 reports, over four prompts for LLaVA, POPE F1 67.43 +/- 0.78 and CHAIR_i 13.88 +/- 3.22 (range 10.5-18.8); Table 5 versus Table 3 shows MiniGPT-4 adversarial F1 of 62.70 with SEEM-generated labels versus 71.37 with ground-truth annotations (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [pope, prompt_sensitivity, label_noise]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Evaluating Object Hallucination in Large Vision-Language Models", authors: "Yifan Li et al.", year: "2023", url: "https://arxiv.org/abs/2305.10355", table: "Table 4; Table 5", accessed_at: "2026-12-22" }
+    limitations: ["Four prompts on one model; the spread is not a general estimate."]
+    applicability: "Arguing that prompt and label source are part of the metric."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-007
+    claim: "At RUCAIBox/POPE commit 08d957b917e5a378a2f99d35b6293c536a66298b, evaluate.py keeps the first sentence, removes commas, splits on spaces and maps the answer to 'no' if the words contain 'No', 'not' or 'no' and to 'yes' otherwise, so any unparsed output counts as yes, and computes yes_ratio = pred_list.count(1)/len(pred_list); utils.py::pope takes positives from image['objects'] and random negatives with random.choice over objects not in the image; main.py defaults --sample_num to 3 with template 'Is there a {} in the image?'."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [answer_parser, pope, yes_ratio]
+    confidence: high
+    currentness_status: "REFERENCE IMPLEMENTATION"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "POPE official evaluation and sampling"
+        repository: "https://github.com/RUCAIBox/POPE"
+        commit: "08d957b917e5a378a2f99d35b6293c536a66298b"
+        verification_date: "2026-12-22"
+        file: "evaluate.py; utils.py; main.py"
+        symbol: "evaluate.py parse loop (L12-21), yes_ratio (L38); utils.pope (L26+); main.py --sample_num"
+        url: "https://github.com/RUCAIBox/POPE/blob/08d957b917e5a378a2f99d35b6293c536a66298b/evaluate.py"
+        accessed_at: "2026-12-22"
+    limitations: ["The parser was run on five strings only."]
+    applicability: "Knowing what the official POPE score counts."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-008
+    claim: "On a balanced POPE split, always answering yes gives Acc 0.5, P 0.5, R 1.0, F1 2/3 and Yes 1.0; the count table TP 1498, FP 1475, TN 25, FN 2 reproduces LLaVA's adversarial Table 3 row (0.5077/0.5039/0.9987/0.6698/0.991); with recall R and false-positive rate f, Acc = (R+1-f)/2, Yes = (R+f)/2 and P = R/(R+f); InstructBLIP's random-to-adversarial precision drop is 17.41 points; Acc 0.87 on N = 3000 has SE 0.0061, rising to 0.0075 with design effect 1.5 (6 questions per image, illustrative rho 0.1)."
+    provenance: DERIVED
+    domain: hallucination_metrics
+    concepts: [pope, always_yes_baseline, yes_ratio]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Balanced split with N/2 positives and N/2 negatives (CLM-004).", "Standard TP/FP/FN definitions with yes as positive (CLM-007).", "rho = 0.1 is illustrative, not measured."]
+    derivation: "Always-yes: TP = FP = N/2, TN = FN = 0. LLaVA: 1498+1475+25+2 = 3000; (1498+25)/3000 = 0.5077; 1498/2973 = 0.5039; 1498/1500 = 0.9987; F1 = 0.6698; 2973/3000 = 0.991. Balanced identities from TP = R N/2, FP = f N/2. 85.08-67.67 = 17.41. SE = sqrt(0.87*0.13/3000) = 0.0061; design effect 1+(6-1)*0.1 = 1.5; 0.0061*sqrt(1.5) = 0.0075."
+    limitations: ["The LLaVA count table is one table consistent with the rounded percentages, not the paper's raw counts."]
+    applicability: "Reading any POPE table against constant baselines."
+    curriculum_usage: { lessons: ["10.2"], labs: ["LAB-B"], assessments: ["Mastery-10"] }
+  - id: CLM-009
+    claim: "At EvolvingLMMs-Lab/lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, lmms_eval/tasks/pope/utils.py::pope_process_results sets pred = extract_yes_no_answer(results[0]) or results[0].lower().strip(); extract_yes_no_answer returns '' unless an answer is stated (container, declaration, lone line, opening Yes,/No.); pope_aggregate_precision counts only exact 'yes' predictions; pope_aggregate_recall counts every non-'yes' prediction on a yes label as a false negative; pope_aggregate_yes_ratio is the share of predictions equal to 'yes'; pope_adv.yaml uses max_new_tokens 128, temperature 0, num_beams 1, do_sample false and post_prompt 'Answer the question using a single word or phrase.'"
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [answer_parser, harness_version, yes_ratio]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval POPE task"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/pope/utils.py; lmms_eval/tasks/pope/pope_adv.yaml; lmms_eval/tasks/_task_utils/yes_no_extract.py"
+        symbol: "pope_process_results (L18); pope_aggregate_precision (L40); pope_aggregate_recall (L54); pope_aggregate_yes_ratio (L75); extract_yes_no_answer"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/pope/utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading plus a five-string run of the extractor."]
+    applicability: "Pinning the harness behind a POPE number."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace", "Incident-10.1"] }
+  - id: CLM-010
+    claim: "At the older lmms-eval commit f95f681fb1ce466ea5892393055b4a4b72bdc59c, pope_aggregate_recall counted a false negative only when gt == 'yes' and pred == 'no', so unparsed positives left the recall denominator; issue #1747 (closed 2026-12-07) reported this and PR #1748 (merged 2026-12-07, merge commit 82df9e8d691e6a7c29bd17dc022f0e4ba3330dba) changed the condition to gt == 'yes'. Issue #1591 reported that the POPE yes-ratio was computed from labels (always 0.5 on a balanced split), fixed by PR #1592 merged 2026-10-22."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [harness_version, answer_parser, yes_ratio]
+    confidence: high
+    currentness_status: "LEGACY (fixed) / INCIDENT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval POPE recall before the fix"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "f95f681fb1ce466ea5892393055b4a4b72bdc59c"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/pope/utils.py"
+        symbol: "pope_aggregate_recall"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval PR #1748 merge commit"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "82df9e8d691e6a7c29bd17dc022f0e4ba3330dba"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/pope/utils.py"
+        symbol: "pope_aggregate_recall"
+        accessed_at: "2026-12-22"
+      - { source_type: official_docs, tier: 2, title: "lmms-eval issue #1747 (closed 2026-12-07): POPE recall drops unparsed positives", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1747", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "lmms-eval issue #1591 (closed; fixed by PR #1592 merged 2026-10-22): POPE yes-ratio computed from labels", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1591", accessed_at: "2026-12-22" }
+    limitations: ["Numbers produced between the affected versions are not comparable with later ones."]
+    applicability: "Diagnosing harness-driven POPE changes."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1"] }
+  - id: CLM-011
+    claim: "At DAMO-NLP-SG/VCD commit d6568ff81b8fd306a49e630df44f2db5c2300191, experiments/eval/eval_pope.py lower-cases and strips the output and scores a yes label as TP if 'yes' is a substring (else FN) and a no label as TN if 'no' is a substring (else FP); at YanNeu/RePOPE commit bcf22e5690d587cce34e1728af3efdcfaf747d29, src/eval_utils.py::compute_answer returns 'yes' if 'yes' is a substring, else 'no' for 'no', else 'no' for 'not', else None, and None answers are left out of TP/FP/TN/FN."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [answer_parser]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VCD POPE evaluation"
+        repository: "https://github.com/DAMO-NLP-SG/VCD"
+        commit: "d6568ff81b8fd306a49e630df44f2db5c2300191"
+        verification_date: "2026-12-22"
+        file: "experiments/eval/eval_pope.py"
+        symbol: "answer comparison loop (L26-53)"
+        url: "https://github.com/DAMO-NLP-SG/VCD/blob/d6568ff81b8fd306a49e630df44f2db5c2300191/experiments/eval/eval_pope.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "RePOPE answer parsing"
+        repository: "https://github.com/YanNeu/RePOPE"
+        commit: "bcf22e5690d587cce34e1728af3efdcfaf747d29"
+        verification_date: "2026-12-22"
+        file: "src/eval_utils.py"
+        symbol: "compute_answer (L5-13)"
+        url: "https://github.com/YanNeu/RePOPE/blob/bcf22e5690d587cce34e1728af3efdcfaf747d29/src/eval_utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the RePOPE parser was not run (its outputs in Lesson 10.3 are derived from source)."]
+    applicability: "Comparing POPE numbers produced by different repositories."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-012
+    claim: "The same five outputs ('I cannot see a dog.', 'There is a dog in the image.', 'Not visible.', 'NO', 'Yes.') are read as yes/yes/yes/yes/yes by the official POPE parser, as no, no-or-yes depending on label, no, no, yes by VCD's substring test, as unparsed/unparsed/unparsed/no/yes by lmms-eval at b328f2b, and as no/None/no/no/yes by RePOPE; for 100 positives with 80 parsed yes, 5 parsed no and 15 unread free-form answers, recall is 0.941 under old lmms-eval, 0.800 under fixed lmms-eval and 0.950 under the official parser."
+    provenance: DERIVED
+    domain: hallucination_metrics
+    concepts: [answer_parser, harness_version]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Parser rules of CLM-007, CLM-009, CLM-010 and CLM-011.", "The 15 unread answers contain none of the words No, not, no (so the official parser reads yes)."]
+    derivation: "Official, VCD and lmms-eval columns were run on the real code; RePOPE applied by its substring rule. Recall: 80/(80+5) = 0.941; 80/(80+5+15) = 0.800; (80+15)/100 = 0.950."
+    limitations: ["Synthetic counts; real spread depends on the model's answer style."]
+    applicability: "Quantifying parser and harness sensitivity with fixed outputs."
+    curriculum_usage: { lessons: ["10.3"], labs: ["LAB-B"], assessments: ["Incident-10.1", "Mastery-10"] }
+  - id: CLM-013
+    claim: "RePOPE re-annotates the POPE COCO questions and reports in Table 1 that 9.3% of 'yes' questions are wrong and 13.8% ambiguous, versus 1.7% wrong and 4.3% ambiguous among 'no' questions, and that model rankings shift on the corrected labels (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [label_noise, pope]
+    confidence: high
+    currentness_status: "FRONTIER / CHANGES CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "RePOPE: Impact of Annotation Errors on the POPE Benchmark", authors: "Yannic Neuhaus, Matthias Hein", year: "2025", url: "https://arxiv.org/abs/2504.15707", table: "Table 1", section: "venue unconfirmed", accessed_at: "2026-12-22" }
+    limitations: ["Re-annotation has its own error; ambiguous items are removed, not resolved."]
+    applicability: "Interpreting POPE FN and rankings."
+    curriculum_usage: { lessons: ["10.4"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-014
+    claim: "Counted from RePOPE annotation files at commit bcf22e5690d587cce34e1728af3efdcfaf747d29, the corrected splits have random 2774 (1159 yes / 1615 no), popular 2727 (1193 / 1534) and adversarial 2684 (1187 / 1497) questions; at shikiw/OPERA commit e1bb7632508bdfaa5cdaf5b69b64419688107da8, pope_coco/coco_pope_random.json has 2910 rows (1500 yes, 1410 no), which OPERA issue #38 (closed) traces to an older copied file."
+    provenance: VERIFIED_FACT
+    domain: hallucination_metrics
+    concepts: [split_file_identity, label_noise]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "RePOPE corrected annotations"
+        repository: "https://github.com/YanNeu/RePOPE"
+        commit: "bcf22e5690d587cce34e1728af3efdcfaf747d29"
+        verification_date: "2026-12-22"
+        file: "annotations/coco_repope_random.json; annotations/coco_repope_popular.json; annotations/coco_repope_adversarial.json"
+        symbol: "row and label counts per file"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "OPERA POPE random split"
+        repository: "https://github.com/shikiw/OPERA"
+        commit: "e1bb7632508bdfaa5cdaf5b69b64419688107da8"
+        verification_date: "2026-12-22"
+        file: "pope_coco/coco_pope_random.json"
+        symbol: "row and label counts"
+        accessed_at: "2026-12-22"
+      - { source_type: official_docs, tier: 2, title: "shikiw/OPERA issue #38 (closed): random split has 2910 rows; maintainer copied an older file", url: "https://github.com/shikiw/OPERA/issues/38", accessed_at: "2026-12-22" }
+    limitations: ["Counts are for these commits; files may be replaced later."]
+    applicability: "Hashing and counting split files before comparing numbers."
+    curriculum_usage: { lessons: ["10.4"], labs: ["LAB-C"], assessments: ["Incident-10.1"] }
+  - id: CLM-015
+    claim: "RePOPE yes-shares are 0.418 (random), 0.437 (popular) and 0.442 (adversarial), so always-'no' scores 0.582 and 0.558 on random and adversarial; on OPERA's 2910-row random file always-yes scores 0.515 versus 0.500 on the official file; if 9.3% of 1500 'yes' labels were wrong (about 140), a perfect perceiver's recall against the original labels would be at most 0.907."
+    provenance: DERIVED
+    domain: hallucination_metrics
+    concepts: [constant_baseline, label_noise, split_file_identity]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    assumptions: ["Counts of CLM-014 and error rates of CLM-013.", "Uniform application of the 9.3% rate to one split is an illustration, not a RePOPE measurement."]
+    derivation: "1159/2774 = 0.418; 1193/2727 = 0.437; 1187/2684 = 0.442; 1-0.418 = 0.582; 1-0.442 = 0.558; 1500/2910 = 0.515; 1500*0.093 = 139.5; 1-0.093 = 0.907."
+    limitations: ["The recall ceiling ignores ambiguous items."]
+    applicability: "Choosing the right constant baseline for a scored file."
+    curriculum_usage: { lessons: ["10.4"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-016
+    claim: "POPE's analysis links hallucinated objects to frequent and co-occurring objects (Section 4), which motivates its popular and adversarial settings; HallusionBench (346 images, 1129 questions) separates language hallucination from visual illusion; VLind-Bench measures language-prior reliance only after perception and commonsense prerequisite tests are passed (abstract level)."
+    provenance: VERIFIED_FACT
+    domain: language_priors
+    concepts: [language_prior, counterfactual_conflict_probe, negative_sampling]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Evaluating Object Hallucination in Large Vision-Language Models", authors: "Yifan Li et al.", year: "2023", url: "https://arxiv.org/abs/2305.10355", section: "Section 4", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "HallusionBench: An Advanced Diagnostic Suite for Entangled Language Hallucination and Visual Illusion in Large Vision-Language Models", authors: "Tianrui Guan et al.", year: "2023", url: "https://arxiv.org/abs/2310.14566", section: "Abstract and page 1 (CVPR 2024 per arXiv comment)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "VLind-Bench: Measuring Language Priors in Large Vision-Language Models", authors: "Kang-il Lee et al.", year: "2024", url: "https://arxiv.org/abs/2406.08702", section: "Abstract (NAACL Findings 2025 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["HallusionBench and VLind-Bench read at abstract level."]
+    applicability: "Designing prior-measurement probes."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-017
+    claim: "MIRAGE (2603.21687) reports that four frontier models retain 70-80% of their accuracy on average across six benchmarks when no image is sent and describe images they never received; Lan et al. (2605.22903) report that dropping 75% of image tokens costs about 3% POPE accuracy for Qwen3-4B and LLaVA-1.5-7B (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: language_priors
+    concepts: [blind_control, degraded_image_control, language_prior]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "MIRAGE: The Illusion of Visual Understanding", authors: "Mohammad Asadi et al.", year: "2026", url: "https://arxiv.org/abs/2603.21687", section: "Abstract and results section (venue unconfirmed)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Seeing without Looking: Do Vision-Language Benchmarks Really Test Vision?", authors: "Zixuan Lan et al.", year: "2026", url: "https://arxiv.org/abs/2605.22903", figure: "Figure 2", section: "Abstract (CVPR 2026 GRAIL-V workshop per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["Model sets and benchmarks are the authors'; retention depends on benchmark design."]
+    applicability: "Justifying blind and degraded controls in every hallucination report."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-018
+    claim: "At abstract level: DO-Bench (2604.22822) separates prior override from perception limits in object hallucination; Chen et al. (2607.29240) report that wrong answers on counterfactual images often equal the image-free preference and that suppressing the prior everywhere hurts normal images; VTK-Bench (2611.33725) reports the language prior dominates text-modal and knowledge bias and shrinks little with scale; NoLan (2602.22144) reports object hallucinations predominantly associated with strong priors from the language decoder in its experiments (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: language_priors
+    concepts: [prior_override_rate, counterfactual_conflict_probe, language_prior]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "DO-Bench: An Attributable Benchmark for Diagnosing Object Hallucination in Vision-Language Models", authors: "JiYang Wang et al.", year: "2026", url: "https://arxiv.org/abs/2604.22822", section: "Abstract (venue unconfirmed)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "When Model Priors Conflict with Visual Evidence: Mitigating Commonsense-Driven Hallucinations by Selective Prior Calibration", authors: "Kesheng Chen et al.", year: "2026", url: "https://arxiv.org/abs/2607.29240", section: "Abstract (venue unconfirmed)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "VTK-Bench: A Diagnostic Benchmark for Distinguishing Language Priors and Text Modal Bias in Visual Language Models", authors: "Yao Lu et al.", year: "2026", url: "https://arxiv.org/abs/2611.33725", section: "Abstract (venue unconfirmed)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "NoLan: Mitigating Object Hallucinations in Large Vision-Language Models via Dynamic Suppression of Language Priors", authors: "Lingfeng Ren et al.", year: "2026", url: "https://arxiv.org/abs/2602.22144", section: "Abstract (venue unconfirmed)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level reading only; the 'predominantly language decoder' attribution is one paper's experiment."]
+    applicability: "Designing conflict probes and judging prior-suppression methods on normal images too."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-019
+    claim: "VCD (Leng et al.) samples from softmax[(1+alpha) logit(y|v,x) - alpha logit(y|v',x)] with alpha = 0 as regular decoding (Eq. 3), restricts tokens to p(y|v,x) >= beta max_w p(w|v,x) (Eq. 4), distorts images with Gaussian diffusion noise, uses alpha = 1, beta = 0.1, gamma = 0.1 against a direct-sampling baseline with T = 500 noise steps for MME and LLaVA-Bench and T = 999 for POPE (Appendix A: \"for those evaluating on POPE, the T value is set at 999\"), and reports for LLaVA-1.5 on COCO adversarial POPE regular P 72.08 / R 78.49 / F1 75.15 versus VCD P 70.01 / R 87.36 / F1 77.73 (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [visual_contrastive_decoding, plausibility_constraint, diffusion_noise_distortion]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Mitigating Object Hallucinations in Large Vision-Language Models through Visual Contrastive Decoding", authors: "Sicong Leng, Hang Zhang, Guanzheng Chen, Xin Li, Shijian Lu, Chunyan Miao, Lidong Bing", year: "2023", url: "https://arxiv.org/abs/2311.16922", section: "Eq. 2-5; Section 4 implementation details; Appendix A Detailed Experimental Settings (T = 999 for POPE, 500 otherwise) (CVPR 2024 per repository README)", table: "Table 1", accessed_at: "2026-12-22" }
+    limitations: ["Numbers use sampling decoding and VCD's own parser (CLM-011).", "The POPE numbers were produced at T = 999; the evaluation script default is 500 (CLM-020)."]
+    applicability: "Implementing and evaluating contrastive decoding for VLMs."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-020
+    claim: "At DAMO-NLP-SG/VCD commit d6568ff81b8fd306a49e630df44f2db5c2300191, vcd_utils/vcd_sample.py falls back to cd_alpha 0.5 and cd_beta 0.1, computes cutoff = log(cd_beta) + max(next_token_logits), diffs = (1+cd_alpha)*next_token_logits - cd_alpha*next_token_logits_cd and masks logits below the cutoff, and copies generation state with model_kwargs.copy() once before the decoding loop (L90, the position introduced by the issue #13 fix c637c85); vcd_add_noise.add_diffusion_noise uses 1000 steps with betas = sigmoid(linspace(-6,6,1000))*(0.5e-2-1e-5)+1e-5 and returns sqrt(abar_t) x + sqrt(1-abar_t) eps; experiments/eval/object_hallucination_vqa_llava.py defaults to noise_step 500, alpha 1, beta 0.1, temperature 1.0, top_p 1, seed 42, do_sample=True; experiments/cd_scripts/llava1.5_pope.bash sets cd_beta=${6:-0.2} and seed 55."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [visual_contrastive_decoding, plausibility_constraint, diffusion_noise_distortion]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VCD sampling, noise and evaluation scripts"
+        repository: "https://github.com/DAMO-NLP-SG/VCD"
+        commit: "d6568ff81b8fd306a49e630df44f2db5c2300191"
+        verification_date: "2026-12-22"
+        file: "vcd_utils/vcd_sample.py; vcd_utils/vcd_add_noise.py; experiments/eval/object_hallucination_vqa_llava.py; experiments/cd_scripts/llava1.5_pope.bash"
+        symbol: "sample loop (L90, L141-157); add_diffusion_noise (L3-28); argparse defaults; cd_beta default"
+        url: "https://github.com/DAMO-NLP-SG/VCD/blob/d6568ff81b8fd306a49e630df44f2db5c2300191/vcd_utils/vcd_sample.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; VCD was not run here."]
+    applicability: "Knowing which VCD settings a run actually used."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Incident-10.1"] }
+  - id: CLM-021
+    claim: "Because both probabilities share one softmax normalizer, p_y >= beta p_max is equivalent to logit_y >= ln beta + max logit; with alpha = 1, beta = 0.1, clean logits (No 2.0, Yes 1.5) and noisy logits (No 2.0, Yes 0.5), the cutoff is -0.303, the contrast gives No 2.0, Yes 2.5 and the answer flips to Yes (p(Yes) 0.378 -> 0.622); the code's noise schedule gives abar_500 = 0.745 (signal 0.863, noise 0.505) and abar_999 = 0.081 (signal 0.285, noise 0.959); VCD needs two prefills and two decode passes per token."
+    provenance: DERIVED
+    domain: hallucination_mitigation
+    concepts: [visual_contrastive_decoding, plausibility_constraint, diffusion_noise_distortion]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["VCD equations of CLM-019 and code of CLM-020.", "Synthetic two-token logits."]
+    derivation: "p_y/p_max = exp(l_y - l_max) >= beta <=> l_y >= ln beta + l_max. ln 0.1 + 2.0 = -0.303. 2*1.5 - 0.5 = 2.5; 2*2.0 - 2.0 = 2.0. sigmoid(-0.5) = 0.378; sigmoid(0.5) = 0.622. abar_t = prod_{s<=t}(1 - beta_s) with the code's betas, computed in the README python block."
+    limitations: ["Cost estimate ignores KV-cache reuse tricks and batching."]
+    applicability: "Predicting VCD's direction of effect and its cost."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-022
+    claim: "OPERA adds an over-trust penalty to beam-search candidates and a retrospection-allocation step, with paper defaults N_beam = 5, sigma = 50, N_can = 5, alpha = 1; at shikiw/OPERA commit e1bb7632508bdfaa5cdaf5b69b64419688107da8 the README example uses num_beams=5, scale_factor=50, threshold=15, num_attn_candidates=5, penalty_weights=1 and a more efficient variant with threshold=25, num_attn_candidates=1; in issue #48 the author states it targets long free-form answers and that the over-trust mechanism has no effect on classification or short answers, while noting that an image-attention term was added for short answers; issue #15 notes it requires beam size > 1."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [opera_decoding]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "OPERA: Alleviating Hallucination in Multi-Modal Large Language Models via Over-Trust Penalty and Retrospection-Allocation", authors: "Qidong Huang et al.", year: "2023", url: "https://arxiv.org/abs/2311.17911", section: "Section 3; Section 4 (CVPR 2024 per arXiv comment)", table: "Table 7", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "OPERA README usage example"
+        repository: "https://github.com/shikiw/OPERA"
+        commit: "e1bb7632508bdfaa5cdaf5b69b64419688107da8"
+        verification_date: "2026-12-22"
+        file: "README.md"
+        symbol: "model.generate(... opera_decoding=True ...) example (L66-90)"
+        accessed_at: "2026-12-22"
+      - { source_type: official_docs, tier: 2, title: "shikiw/OPERA issue #48 (closed): author says no effect on classification/short answers; image-attention term for short answers; no rollback below location 10", url: "https://github.com/shikiw/OPERA/issues/48", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "shikiw/OPERA issue #15: OPERA requires beam search with more than one beam", url: "https://github.com/shikiw/OPERA/issues/15", accessed_at: "2026-12-22" }
+    limitations: ["The patched transformers implementation differs from the paper for short answers (CLM-028)."]
+    applicability: "Deciding whether OPERA can act on a given output format."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-023
+    claim: "Yin et al. (2504.10020) report for LLaVA-1.5-7B that POPE gains from contrastive decoding reproduce with yes-pushing and with the plausibility constraint alone: greedy Acc/Yes COCO-random 87.1/39.2 -> VCD 88.6/46.4, GQA-adversarial 80.9/54.0 -> VCD 78.0/63.3 (Table 1); adversarial greedy 83.6/42.6, VCD 81.9/53.1, OLM yes-push 83.6/50.1 (Table 3); sampling on random 83.8, VCD 86.6, constraint only 85.4 (Table 5) (author-reported); at ustc-hyin/cd_rethink commit c996ec376cd55279f3695cbe2af895226aa955c9 the OLM rule forces the Yes token when p(yes)+p(no) > 0.2 and |p(yes)-p(no)| < 0.5."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [yes_push_control, visual_contrastive_decoding, yes_bias]
+    confidence: high
+    currentness_status: "FRONTIER / CHANGES CURRENT DEFAULT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "The Mirage of Performance Gains: Why Contrastive Decoding Fails to Mitigate Object Hallucinations in MLLMs?", authors: "Hao Yin et al.", year: "2025", url: "https://arxiv.org/abs/2504.10020", table: "Tables 1, 3, 5", section: "NeurIPS 2025 per PDF footer", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "cd_rethink OLM yes-push"
+        repository: "https://github.com/ustc-hyin/cd_rethink"
+        commit: "c996ec376cd55279f3695cbe2af895226aa955c9"
+        verification_date: "2026-12-22"
+        file: "inference/spurious_utils/olm_utils.py"
+        symbol: "use_cd branch (L123-138)"
+        accessed_at: "2026-12-22"
+    limitations: ["Hard-coded YES/NO token ids are specific to the LLaVA tokenizer."]
+    applicability: "Building matched controls for any yes/no hallucination mitigation."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-D"], assessments: ["Incident-10.1", "Mastery-10"] }
+  - id: CLM-024
+    claim: "If a method moves k answers from no to yes, of which a have label yes, then dAcc = (2a - k)/N and dY = k/N, so a/k = (1 + dAcc/dY)/2; on the critique's tables a/k is 0.604 (COCO-random VCD), 0.344 (GQA-adversarial VCD), 0.419 (COCO-adversarial VCD) and 0.500 (OLM yes-push), and the constraint alone recovers 1.6/2.8 = 0.571 of VCD's sampling-mode gain."
+    provenance: DERIVED
+    domain: hallucination_mitigation
+    concepts: [flip_decomposition, yes_push_control, yes_ratio]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["The method's net effect is one-directional (no -> yes); otherwise a/k is a net figure.", "Baseline and method are scored on the same items with the same parser (CLM-023 tables)."]
+    derivation: "Each flip of a yes-labelled item gains 1, each flip of a no-labelled item loses 1: dAcc N = a - (k - a) = 2a - k; dY N = k. Divide. (1+1.5/7.2)/2 = 0.604; (1-2.9/9.3)/2 = 0.344; (1-1.7/10.5)/2 = 0.419; (1+0/7.5)/2 = 0.5; (85.4-83.8)/(86.6-83.8) = 0.571."
+    limitations: ["Needs a paired item table to confirm the one-direction assumption."]
+    applicability: "Deciding whether a yes/no benchmark gain is a bias shift."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-D", "LAB-E"], assessments: ["Incident-10.1", "Mastery-10"] }
+  - id: CLM-025
+    claim: "At abstract level: LLaVA-RLHF (2309.14525) augments the reward model with factual information to limit reward hacking and introduces MMHal-Bench; HA-DPO (2311.16839) reports MiniGPT-4 POPE accuracy rising from 51.13% to 86.13%; RLAIF-V (2405.17220) reports its 7B model reduces object hallucination by 80.7% and overall hallucination by 33.7% (all author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [preference_tuning_mitigation]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Aligning Large Multimodal Models with Factually Augmented RLHF", authors: "Zhiqing Sun et al.", year: "2023", url: "https://arxiv.org/abs/2309.14525", section: "Abstract (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Beyond Hallucinations: Enhancing LVLMs through Hallucination-Aware Direct Preference Optimization", authors: "Zhiyuan Zhao et al.", year: "2023", url: "https://arxiv.org/abs/2311.16839", section: "Abstract (venue unconfirmed)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "RLAIF-V: Open-Source AI Feedback Leads to Super GPT-4V Trustworthiness", authors: "Tianyu Yu et al.", year: "2024", url: "https://arxiv.org/abs/2405.17220", section: "Abstract (CVPR 2025 per repository README news, 2025-03-01)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level claims; metrics, base rates, parsers and output lengths not checked."]
+    applicability: "Framing training-side mitigation claims for a release gate."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-E"], assessments: ["Mastery-10"] }
+  - id: CLM-026
+    claim: "At abstract level: VTI (2410.15778) steers vision and text latent representations at test time to reduce hallucination; Jiang et al. (2410.02762) report that VLM internal confidence is higher for real than hallucinated objects and that feature editing reduces hallucination by up to 25.7% (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [latent_steering]
+    confidence: medium
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Reducing Hallucinations in Vision-Language Models via Latent Space Steering", authors: "Sheng Liu et al.", year: "2024", url: "https://arxiv.org/abs/2410.15778", section: "Abstract (ICLR 2025 per proceedings listing)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Interpreting and Editing Vision-Language Representations to Mitigate Hallucinations", authors: "Nick Jiang et al.", year: "2024", url: "https://arxiv.org/abs/2410.02762", section: "Abstract (ICLR 2025 per arXiv comment)", accessed_at: "2026-12-22" }
+    limitations: ["Abstract-level; numbers not checked against tables."]
+    applicability: "Representation-side mitigation options for the release gate."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-E"], assessments: ["Mastery-10"] }
+  - id: CLM-027
+    claim: "LRV-Instruction (Liu et al., 2306.14565, ICLR 2024 per arXiv comment) builds 400k GPT-4-generated visual instructions over 35k images and 16 tasks (GPT-4 sees Visual Genome boxes and dense captions, not pixels), of which 180k are negative instructions at three semantic levels (nonexistent object manipulation, existent object manipulation with wrong attributes, knowledge manipulation); 500 sampled items rated by 10 annotators were 91% appropriate instructions and 85% acceptable outputs. Fine-tuning MiniGPT4-7B (linear projection only) and mPLUG-Owl-7B (LoRA on the language model) is evaluated with GAVIE, a GPT-4-32k judge without human ground truth. Author-reported: GAVIE accuracy 6.58 for the tuned mPLUG-Owl-7B versus 4.84 for the original and 5.93 for InstructBLIP-7B (Table 4); POPE Acc/F1 for mPLUG-Owl original -> tuned: random 0.52/0.68 -> 0.86/0.88, popular 0.57/0.66 -> 0.73/0.79, adversarial 0.60/0.64 -> 0.65/0.73 (Table 3); accuracy on positive/negative instructions by training ratio: all-positive 0.97/0.05, 1:1 0.92/0.85, all-negative 0.10/0.98 (Table 7)."
+    provenance: VERIFIED_FACT
+    domain: hallucination_mitigation
+    concepts: [preference_tuning_mitigation]
+    confidence: high
+    currentness_status: "WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Mitigating Hallucination in Large Multi-Modal Models via Robust Instruction Tuning", authors: "Fuxiao Liu et al.", year: "2023", url: "https://arxiv.org/abs/2306.14565", section: "v4, Sections 3-6 (ICLR 2024 per arXiv comment)", table: "Tables 3, 4, 7; Fig. 4(c)", accessed_at: "2026-12-23" }
+    limitations: ["All numbers author-reported; GAVIE is an LLM judge without human ground truth; the POPE table reports no yes-ratio; average answer length 15.2 with the unit not stated."]
+    applicability: "Data-side mitigation reference; the training ratio ablation is an answer-bias example for the release gate."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-E"], assessments: ["Mastery-10"] }
+  - id: CLM-028
+    claim: "At shikiw/OPERA commit e1bb7632508bdfaa5cdaf5b69b64419688107da8, transformers-4.29.2/src/transformers/generation/utils.py sets generate() defaults scale_factor=50.0, threshold=15, num_attn_candidates=5, penalty_weights=1.0 (L1156-1162) and asserts 'OPERA does not support beam=1' on the greedy path; opera_beam_search (L3116+) takes the top num_attn_candidates tokens per beam by raw logit, sets all other tokens to -999, runs one extra forward per candidate, takes last-layer attention max over heads and row-normalised, scores column j as 1e-7 * prod(scale_factor * attn[j:, j]) over the response region, and uses penalty = -(image-attention mass) while the response has at most 10 tokens and the max column score afterwards (L3440), subtracting penalty_weights * penalty from the candidate logits (L3449); rollback fires when, for every beam, the count of recorded argmax locations equal to the current mode location is strictly greater than int(threshold) (L3459), never for a location below 10, restarts at location + 1 with previously chosen (beam, token) pairs banned, at most num_attn_candidates times per position; the non-rollback path is reached via assert False inside try with a bare except, which also swallows real errors in the rollback block. Differences from the paper (r = 15, at most 5 rollbacks, sigma = 50): trigger > r instead of >= r, whole kept history instead of a recent window, no monotonic-location check found, and the image-attention and location >= 10 rules are not in the method section."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [opera_decoding]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "OPERA patched transformers beam search"
+        repository: "https://github.com/shikiw/OPERA"
+        commit: "e1bb7632508bdfaa5cdaf5b69b64419688107da8"
+        verification_date: "2026-12-22"
+        file: "transformers-4.29.2/src/transformers/generation/utils.py"
+        symbol: "generate kwargs (L1156-1162); opera_beam_search (L3116+, L3440, L3449, L3459)"
+        url: "https://github.com/shikiw/OPERA/blob/e1bb7632508bdfaa5cdaf5b69b64419688107da8/transformers-4.29.2/src/transformers/generation/utils.py"
+        accessed_at: "2026-12-23"
+      - { source_type: paper, tier: 1, title: "OPERA: Alleviating Hallucination in Multi-Modal Large Language Models via Over-Trust Penalty and Retrospection-Allocation", authors: "Qidong Huang et al.", year: "2023", url: "https://arxiv.org/abs/2311.17911", section: "Sections 3.3, 4.1", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "shikiw/OPERA issue #48: image-attention term for short answers; no rollback below location 10", url: "https://github.com/shikiw/OPERA/issues/48", accessed_at: "2026-12-23" }
+    limitations: ["Static reading; OPERA was not run here."]
+    applicability: "Knowing which part of OPERA acts on a given output length."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-029
+    claim: "DAMO-NLP-SG/VCD issue states: #13 (closed, completed 2024-07-28) - the maintainer confirmed that the released code copied model_kwargs inside the decoding loop so both branches used the same past_key_values ('We are sorry that we made this mistake when cleaning the open-source code'), stated that the paper's results used the correct logic and that POPE is unaffected because it emits one output token; commit c637c85a792262e9965185a2961ca40d30d6de79 (2024-07-16, 'correct bug for model_kwargs_cd') moved the copy before the loop, and the pinned d6568ff contains it; later user comments (2025) on #13 report corrupted caches with Qwen2.5-VL and LLaVA-NeXT under newer transformers, with no maintainer reply. #24 (open) - a user cannot reproduce the POPE VCD numbers; the maintainer only pointed to the paper's settings; users suggested noise step 999 (the paper's POPE setting), temperature 0.1 and cd_beta 1e-4, and the reporter later said numpy 1.23.0 reproduced the paper; none confirmed by the maintainers. #36 (open, no comments) reports identical rows in the 7B and 13B tables. requirements.txt pins transformers==4.31.0."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [visual_contrastive_decoding]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VCD fix for the shared model_kwargs_cd copy"
+        repository: "https://github.com/DAMO-NLP-SG/VCD"
+        commit: "c637c85a792262e9965185a2961ca40d30d6de79"
+        verification_date: "2026-12-22"
+        file: "vcd_utils/vcd_sample.py"
+        symbol: "model_kwargs_cd = model_kwargs.copy() moved before while True"
+        url: "https://github.com/DAMO-NLP-SG/VCD/commit/c637c85a792262e9965185a2961ca40d30d6de79"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "DAMO-NLP-SG/VCD issue #13 (closed): maintainer confirms shared-cache bug", url: "https://github.com/DAMO-NLP-SG/VCD/issues/13", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "DAMO-NLP-SG/VCD issue #24 (open): POPE reproduction", url: "https://github.com/DAMO-NLP-SG/VCD/issues/24", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "DAMO-NLP-SG/VCD issue #36 (open): duplicated table rows", url: "https://github.com/DAMO-NLP-SG/VCD/issues/36", accessed_at: "2026-12-23" }
+    limitations: ["Issue states as of 2026-12-23; nothing was reproduced here; user comments on #13 after the fix and the #24 workarounds are unconfirmed reports."]
+    applicability: "Incident hypotheses for VCD reproduction failures and fault injection in LAB D."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Incident-10.1"] }
+  - id: CLM-030
+    claim: "On POPE adversarial, blind or heavily degraded-image controls retain most of a VLM's accuracy above the constant baseline, and false positives on adversarial negatives agree with the blind answer more often than false negatives do."
+    provenance: HYPOTHESIS
+    domain: language_priors
+    concepts: [blind_control, degraded_image_control, prior_override_rate]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "(Acc_degraded - Acc_const) / (Acc_img - Acc_const) > 0.5 with 75% of image tokens dropped, and P(answer = blind answer | FP) > P(answer = blind answer | FN)."
+      measurement_target: "Per-item answers with full, blank and 75%-token-dropped images on POPE adversarial for one VLM, fixed parser and greedy decoding, with image-clustered bootstrap intervals."
+      falsifying_observation: "Degraded accuracy falls to within the interval of the constant baseline, or FP and FN agree with the blind answer at equal rates."
+    limitations: ["A blank image may not be a neutral input; use more than one blind condition."]
+    applicability: "Deciding how much of a POPE score is visual."
+    curriculum_usage: { lessons: ["10.5"], labs: ["LAB-C"], assessments: ["Mastery-10"] }
+  - id: CLM-031
+    claim: "On a given VLM and POPE split, VCD's accuracy change is within the uncertainty of a logit-bias yes-push control matched to VCD's change in yes-ratio."
+    provenance: HYPOTHESIS
+    domain: hallucination_mitigation
+    concepts: [visual_contrastive_decoding, yes_push_control, flip_decomposition]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "|Acc_VCD - Acc_control(dY matched)| is smaller than the 95% image-clustered bootstrap half-width, and a/k for VCD is within 0.05 of the control's."
+      measurement_target: "Acc, Y and a/k for greedy, sampling, VCD (stated alpha, beta, noise step), constraint-only and a Yes-logit bias swept to match VCD's Y, on the same 3000 items with one parser."
+      falsifying_observation: "VCD exceeds the matched control by more than the interval on two splits, including a yes-leaning one."
+    limitations: ["Matching Y with a single bias may not match per-item uncertainty profiles."]
+    applicability: "Gating decoding mitigations."
+    curriculum_usage: { lessons: ["10.7"], labs: ["LAB-D"], assessments: ["Incident-10.1"] }
+  - id: CLM-032
+    claim: "A decoding or training change that lowers CHAIR_s also lowers mentions per caption, and at matched mentions per caption the CHAIR_s reduction is smaller (but may remain non-zero)."
+    provenance: HYPOTHESIS
+    domain: hallucination_metrics
+    concepts: [chair, mentions_per_caption, preference_tuning_mitigation]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "The treated setting has lower mean mentions per caption; after stratifying or truncating captions to equal mentions, the CHAIR_s difference shrinks by a measurable fraction."
+      measurement_target: "CHAIR_i, CHAIR_s and mentions per caption on 500 COCO val images for base and treated settings, raw and length-matched, with image-level bootstrap intervals."
+      falsifying_observation: "Mentions per caption are unchanged, or the length-matched CHAIR_s difference equals the raw difference within the interval."
+    limitations: ["Length matching by truncation changes caption content; report both stratified and truncated variants."]
+    applicability: "Gating claims of reduced caption hallucination."
+    curriculum_usage: { lessons: ["10.1", "10.7"], labs: ["LAB-A", "LAB-E"], assessments: ["Mastery-10"] }
+  - id: CLM-033
+    claim: "Under OPERA's short-answer rule (score = logit + w * image-attention mass for the first 10 response tokens), a top-two answer with logits Yes 3.00, No 2.80 and image attention Yes 0.10, No 0.40 becomes Yes 3.10, No 3.20 and flips to No; in general a flip needs the logit margin to be below w times the image-attention gap, which is at most w; with threshold 15 and no rollback below location 10, rollback cannot fire in responses shorter than about 25 tokens."
+    provenance: DERIVED
+    domain: hallucination_mitigation
+    concepts: [opera_decoding]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    assumptions: ["Code of CLM-028 at the pinned commit.", "Synthetic two-candidate logits and attention masses; beam scores ignored."]
+    derivation: "3.00 + 0.10 = 3.10 < 2.80 + 0.40 = 3.20. Flip iff l_Yes - l_No < w (A_No - A_Yes); A in [0, 1] after row normalisation, so the right side is at most w. Rollback needs a location L >= 10 recorded more than 15 times, i.e. at least 16 steps after position L."
+    limitations: ["Ignores beam-score accumulation across beams; illustrative numbers."]
+    applicability: "Predicting whether OPERA can move a one-word benchmark answer."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Mastery-10"] }
+  - id: CLM-034
+    claim: "The post-fix VCD cache corruption reported with newer transformers model classes comes from model_kwargs.copy() being a shallow dict copy that still shares a mutable Cache object between the clean and contrastive branches, which the pinned transformers==4.31.0 tuple caches did not do."
+    provenance: HYPOTHESIS
+    domain: runtime_implementation
+    concepts: [visual_contrastive_decoding]
+    confidence: low
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "With a transformers version that uses Cache objects, id(model_kwargs['past_key_values']) == id(model_kwargs_cd['past_key_values']) after the first step, and contrastive logits match clean logits on later steps; deep-copying or building a separate cache removes the match."
+      measurement_target: "Object identity of the two caches and max |logit_clean - logit_cd| per step for 20 long captions, shallow copy versus separate caches."
+      falsifying_observation: "The caches are distinct objects and the corruption persists, or no corruption appears under the shallow copy."
+    limitations: ["Untested here; user comments on issue #13 disagree on whether deepcopy fixes it."]
+    applicability: "Porting VCD to new model classes in LAB D."
+    curriculum_usage: { lessons: ["10.6"], labs: ["LAB-D"], assessments: ["Incident-10.1"] }

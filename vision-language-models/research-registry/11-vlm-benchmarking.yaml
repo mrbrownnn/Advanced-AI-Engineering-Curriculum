@@ -1,0 +1,460 @@
+module: "11-vlm-benchmarking"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-23"
+change_reason: "First core-format revision of the VLM benchmarking module, split from vision-language-models/06-vlm-evaluation (CHAIR/POPE moved to Module 10, document tasks to Module 09). Papers were read through arXiv HTML at the named sections, or at abstract level where stated, on 2026-12-22. Source files were read statically at the pinned default-branch heads on 2026-12-22; the previous VLMEvalKit (68f427...) and lmms-eval (f95f68...) pins are superseded. Design effect, Wilson, McNemar, Bonferroni and Cohen's kappa are standard statistics with no primary source opened in this revision, so they are DERIVED with the derivation shown. Worked numbers are checked by the README python block. 2026-12-23 verification: CLM-029 and CLM-030 resolved from OpenAI's deprecations page and the NeurIPS 2024 proceedings; CLM-005 corrected (MMMU_preproc preserves the gold and turns open MMMU questions into 2-option items)."
+out_of_scope_candidates:
+  - "CHAIR, POPE, RePOPE and object-hallucination mitigation: Vision-Language Module 10."
+  - "DocVQA, ChartQA and OCRBench as tasks (pixel budgets, OCR pipelines, groundedness-aware document metrics): Vision-Language Module 09."
+  - "Image-text retrieval Recall@K: Vision-Language Module 04; grounding IoU/AP: Vision-Language Module 08."
+  - "Downloaded but unread in this revision: arXiv 2407.12772 and 2410.12329."
+claims:
+  - id: CLM-001
+    claim: "MMMU contains 11.5K questions over 30 subjects, split into a dev set (5 per subject), a validation set of about 900 questions and a test set of about 10.5K; it adopts micro-averaged accuracy and reports Random Choice and Frequent Choice baselines."
+    provenance: VERIFIED_FACT
+    domain: benchmark_contract
+    concepts: [scoring_contract, benchmark_split, micro_averaged_accuracy, guessing_floor]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MMMU: A Massive Multi-discipline Multimodal Understanding and Reasoning Benchmark for Expert AGI", authors: "Xiang Yue et al.", year: "2023", url: "https://arxiv.org/abs/2311.16502", section: "Section 2 (splits; 'validation set ... approximately 900 questions'); Section 3 setup ('We adopt micro-averaged accuracy'); CVPR 2024", accessed_at: "2026-12-22" }]
+    limitations: ["The exact 150/900/10,500 split appears in a figure/table and was not re-transcribed here."]
+    applicability: "Stating the MMMU scoring contract."
+    curriculum_usage: { lessons: ["11.1"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-002
+    claim: "At MMMU-Benchmark/MMMU commit e68841074635dfc9817be17059d747c095427fb7, mmmu/utils/eval_utils.py sets random.seed(42) at import; parse_multi_choice_response looks for bracketed letters, then space-delimited letters, then (for responses longer than 5 tokens) option text, returns the last occurrence when several candidates match, and returns random.choice(all_choices) when none match; eval_open matches whole tokens and normalize_str rounds numbers to 2 decimals; calculate_ins_level_acc weights subject accuracy by num_example. mmmu-pro/evaluate.py keeps the random fallback (L277-278) and reseeds per file (L465, 'seed per file, so the score does not depend on the other files')."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [answer_extraction, fallback_policy, micro_averaged_accuracy, parse_rate]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "MMMU official response parsing and evaluation"
+        repository: "https://github.com/MMMU-Benchmark/MMMU"
+        commit: "e68841074635dfc9817be17059d747c095427fb7"
+        verification_date: "2026-12-22"
+        file: "mmmu/utils/eval_utils.py"
+        symbol: "parse_multi_choice_response (L10); random fallback (L40); eval_open; normalize_str; calculate_ins_level_acc (L255)"
+        entry_point: "parse_multi_choice_response(response, all_choices, index2ans)"
+        execution_path: "strip punctuation -> bracketed letters -> spaced letters -> option text if >5 tokens -> none: random.choice; several: last occurrence"
+        url: "https://github.com/MMMU-Benchmark/MMMU/blob/e68841074635dfc9817be17059d747c095427fb7/mmmu/utils/eval_utils.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "MMMU-Pro evaluator"
+        repository: "https://github.com/MMMU-Benchmark/MMMU"
+        commit: "e68841074635dfc9817be17059d747c095427fb7"
+        verification_date: "2026-12-22"
+        file: "mmmu-pro/evaluate.py"
+        symbol: "random fallback (L277-278); random.seed(42) per file (L465)"
+        url: "https://github.com/MMMU-Benchmark/MMMU/blob/e68841074635dfc9817be17059d747c095427fb7/mmmu-pro/evaluate.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; not executed."]
+    applicability: "Reproducing official MMMU and MMMU-Pro scores and counting fallback credit."
+    curriculum_usage: { lessons: ["11.1", "11.3", "11.4"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-11.1"] }
+  - id: CLM-003
+    claim: "MMMU-Pro filters out questions answerable by text-only LLMs (4 LLMs, 10 trials each; a question counts as answerable for a model when correct more than 5 times, and is excluded when at least 3 of 4 models can answer it), expands options from 4 to 10, and adds a vision-only setting; it samples 1,800 questions and drops 70 to keep 1,730, giving 3,460 items (1,730 standard + 1,730 vision); the authors report drops 'ranging from 16.8% to 26.9%' against MMMU (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: benchmark_contract
+    concepts: [text_only_filter, guessing_floor, image_free_solvability]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MMMU-Pro: A More Robust Multi-discipline Multimodal Understanding Benchmark", authors: "Xiang Yue et al.", year: "2024", url: "https://arxiv.org/abs/2409.02813", section: "Introduction; Section 2 construction (ACL 2025)", accessed_at: "2026-12-22" }]
+    limitations: ["Drops are author-reported for the paper's model set."]
+    applicability: "Choosing a robust MMMU-style benchmark and reading its guessing floor."
+    curriculum_usage: { lessons: ["11.1", "11.6"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-004
+    claim: "MMBench's CircularEval asks an n-option question n times with circularly shifted options and counts it correct only if all passes are correct, at most n-fold cost; its default choice extractor is gpt-4-0125; the authors report GPT-4 extraction alignment with humans of 91.5% on about 420 hard cases and a lowest heuristic matching rate of 65% (VisualGLM) (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: benchmark_contract
+    concepts: [circular_eval, llm_extractor, extractor_alignment]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MMBench: Is Your Multi-modal Model an All-around Player?", authors: "Yuan Liu et al.", year: "2023", url: "https://arxiv.org/abs/2307.06281", section: "Section 4.1 extraction; Section 4.2 extractor alignment; Section 4.3 CircularEval (ECCV 2024)", accessed_at: "2026-12-22" }]
+    limitations: ["Alignment figures are for the paper's models and hard-case sample."]
+    applicability: "Multiple-choice scoring and extractor choice."
+    curriculum_usage: { lessons: ["11.2", "11.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-005
+    claim: "At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, extract_answer_from_item (multiple_choice.py L361) tries can_infer rules, returns opt 'Z' if no judge model is configured, otherwise tries the LLM up to 3 times and finally returns rd.choice(options) with options = list(choices) + ['Z']; eval_circular_group (L443) returns hit=0 at the first rotation whose prediction differs from the gold and hit=1 only if all match; mcq_circular_eval (L513) groups rotations by g_index = int(index % 1e6); for MMMU, mcq_vanilla_eval first calls MMMU_preproc (L62), which at evaluation time rewrites each open question (option A empty) as A = the gold answer text and B = 'Other Answers', and then maps the non-letter gold to 'A' (L485), so the gold is preserved but open questions are scored as 2-option items with the gold text given to can_infer_text and the LLM extractor (a short response containing the gold as a substring is credited; the fallback draws from {A, B, Z}); matching_util.can_infer_option (L45) returns 'Z' when the answer contains a reject-list string, before letter matching."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [answer_extraction, fallback_policy, circular_eval, reject_list]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VLMEvalKit multiple-choice extraction and circular evaluation"
+        repository: "https://github.com/open-compass/VLMEvalKit"
+        commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
+        verification_date: "2026-12-22"
+        file: "vlmeval/dataset/utils/multiple_choice.py"
+        symbol: "MMMU_preproc (L62); extract_answer_from_item (L361); eval_circular_group (L443); mcq_vanilla_eval answer_map (L485); mcq_circular_eval (L513)"
+        entry_point: "mcq_circular_eval(model, data, meta, nproc, result_file, dataset_name)"
+        execution_path: "mcq_circular_eval -> eval_circular_group -> prefetch_circular_group (can_infer) -> extract_answer_from_item (LLM x3) -> rd.choice(choices + ['Z'])"
+        url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/dataset/utils/multiple_choice.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "VLMEvalKit option matching"
+        repository: "https://github.com/open-compass/VLMEvalKit"
+        commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
+        verification_date: "2026-12-22"
+        file: "vlmeval/utils/matching_util.py"
+        symbol: "can_infer_option (L45)"
+        url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/utils/matching_util.py"
+        accessed_at: "2026-12-22"
+      - { source_type: paper, tier: 1, title: "VLMEvalKit: An Open-Source Toolkit for Evaluating Large Multi-Modality Models", authors: "Haodong Duan et al.", year: "2024", url: "https://arxiv.org/abs/2407.11691", section: "Evaluation: exact matching, then LLM-based choice extraction; optional circular mode (v5, 2026)", accessed_at: "2026-12-22" }
+    limitations: ["Static reading at authoring; on 2026-12-23 MMMU_preproc was re-read and matching_util.can_infer was executed on the README strings (gold '5', response '15 m' -> 'A'); no harness run.", "Dataset-specific branches (BLINK, WeMath, LEGO, Chinese prompts) differ and were not traced."]
+    applicability: "Knowing what a VLMEvalKit multiple-choice score credits."
+    curriculum_usage: { lessons: ["11.1", "11.2", "11.3"], labs: ["LAB-A", "LAB-B"], assessments: ["Production-Source-Trace", "Incident-11.1"] }
+  - id: CLM-006
+    claim: "At EvolvingLMMs-Lab/lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, MMBench_Evaluator.eval_sub_data (mmbench_evals.py L208) returns 0 at the first wrong rotation and 1 only if all are right; the extraction fallback (L202-204) appends 'E' to the option letters and draws rd.randint over them; eval_result calls rd.seed(2680) (L255); can_infer_text asserts options are in 'ABCD'; en_utils.py L23 sets GPT_EVAL_MODEL_NAME = os.getenv('MODEL_VERSION', 'gpt-4o-2024-11-20'), so the judge identity is an environment variable."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [circular_eval, fallback_policy, judge_identity]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval MMBench evaluator"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/mmbench/mmbench_evals.py"
+        symbol: "MMBench_Evaluator.eval_sub_data (L208); fallback (L202-204); rd.seed(2680) (L255); can_infer_text"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/mmbench/mmbench_evals.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval MMBench judge configuration"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/mmbench/en_utils.py"
+        symbol: "GPT_EVAL_MODEL_NAME (L23)"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/mmbench/en_utils.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the surrounding context of rd.seed(2680) was not traced further."]
+    applicability: "Reproducing lmms-eval MMBench scores and pinning its judge."
+    curriculum_usage: { lessons: ["11.2", "11.7"], labs: ["LAB-B", "LAB-E"], assessments: ["Production-Source-Trace", "Incident-11.1"] }
+  - id: CLM-007
+    claim: "MME pairs two yes/no questions per image; besides accuracy, accuracy+ counts an image only when both answers are correct, and a subtask score is accuracy plus accuracy+ (maximum 200)."
+    provenance: VERIFIED_FACT
+    domain: benchmark_contract
+    concepts: [paired_yes_no, accuracy_plus, guessing_floor]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MME: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models", authors: "Chaoyou Fu et al.", year: "2023", url: "https://arxiv.org/abs/2306.13394", section: "Metric section (v5; NeurIPS 2025 Datasets and Benchmarks per arXiv comment)", accessed_at: "2026-12-22" }]
+    limitations: ["Venue taken from the arXiv comment."]
+    applicability: "Yes/no benchmark scoring."
+    curriculum_usage: { lessons: ["11.2"], labs: ["LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-008
+    claim: "Synthetic worked numbers for contracts, floors and extraction: micro 88/120 = 0.7333 vs macro 0.60; strict 0.540, random-fallback 0.565, options-plus-invalid-label fallback 0.560 for 900 parsed (540 correct) and 100 unparsed four-option items, fallback SD 4.33 items; single-pass guessing 1/n (0.25, 0.1) vs circular (1/n)^n (0.0039, 1e-10); known-share k=0.5, n=4: 0.625 vs 0.5020; fallback over n+1 labels survives 4 rotations with 0.0016; MME always-yes 50, random guesser 75; extraction error model gives observed 0.582 (A) vs 0.5494 (B) although B is truly 2 points better; option-shuffle CR 0.72, PCR 0.66, Delta -0.06, Phi 0.09."
+    provenance: DERIVED
+    domain: measurement_model
+    concepts: [guessing_floor, fallback_policy, circular_eval, extraction_error_rates]
+    confidence: high
+    assumptions: ["Guesses are uniform and independent across items and rotations (a position-biased model violates this).", "Extraction error rates are constant within a model's outputs.", "All counts are synthetic teaching values, not measurements."]
+    derivation: "Micro = sum c / sum n = 88/120; macro = mean(0.8, 0.4). E[score] = (c_parsed + n_un q)/n with q in {0, 1/4, 1/5}; SD = sqrt(100*0.25*0.75). Single = k + (1-k)/n, circular = k + (1-k)/n^n. MME random guesser: E[acc] 50 + E[acc+] 25. Observed = p(1-e_miss) + (1-p) e_false: 0.6*0.95+0.4*0.03; 0.62*0.88+0.38*0.01. CR = 360/500, PCR = 330/500, Phi = 45/500."
+    limitations: ["Real models are neither uniform guessers nor constant-error; LABs A, B and D measure the deviations."]
+    applicability: "Reading any multiple-choice or extracted score against its floor."
+    curriculum_usage: { lessons: ["11.1", "11.2", "11.3", "11.6"], labs: ["LAB-A", "LAB-B"], assessments: ["Mastery-11"] }
+  - id: CLM-009
+    claim: "MathVista has 6,141 examples (testmini 1,000; test 5,141 with answers withheld) and scores in three stages: response generation, LLM answer extraction, then normalization and scoring; the authors report GPT-4 extraction 'more than 99.5% accuracy' on 200 examples (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: benchmark_contract
+    concepts: [llm_extractor, extractor_alignment, scoring_contract]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MathVista: Evaluating Mathematical Reasoning of Foundation Models in Visual Contexts", authors: "Pan Lu et al.", year: "2023", url: "https://arxiv.org/abs/2310.02255", section: "Dataset statistics; evaluation section (ICLR 2024)", accessed_at: "2026-12-22" }]
+    limitations: ["Extraction accuracy is for the paper's 2023 models' outputs."]
+    applicability: "MathVista scoring contract."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-010
+    claim: "At lupantech/MathVista commit 6d11ee18e98ee92e83763df7d6b1aad2e54c4de7, evaluation/calculate_score.py normalize_extracted_answer (L53) maps a multiple-choice extraction that matches no option to the option with the smallest Levenshtein distance via get_most_similar (L43); is_non_answer filtering applies only with --ignore_empty_extractions (L157, action='store_true', off by default); evaluation/extract_answer.py defines extract_answer(model, response, problem, quick_extract=False) (L29)."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [answer_extraction, nearest_option_mapping, fallback_policy]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "MathVista scoring"
+        repository: "https://github.com/lupantech/MathVista"
+        commit: "6d11ee18e98ee92e83763df7d6b1aad2e54c4de7"
+        verification_date: "2026-12-22"
+        file: "evaluation/calculate_score.py"
+        symbol: "get_most_similar (L43); normalize_extracted_answer (L53); --ignore_empty_extractions (L157)"
+        url: "https://github.com/lupantech/MathVista/blob/6d11ee18e98ee92e83763df7d6b1aad2e54c4de7/evaluation/calculate_score.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "MathVista answer extraction"
+        repository: "https://github.com/lupantech/MathVista"
+        commit: "6d11ee18e98ee92e83763df7d6b1aad2e54c4de7"
+        verification_date: "2026-12-22"
+        file: "evaluation/extract_answer.py"
+        symbol: "extract_answer (L29)"
+        url: "https://github.com/lupantech/MathVista/blob/6d11ee18e98ee92e83763df7d6b1aad2e54c4de7/evaluation/extract_answer.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; numeric answer-type normalization beyond multiple choice was not traced."]
+    applicability: "Knowing that MathVista multiple-choice items are never 'unparseable' by default."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-011
+    claim: "xFinder reports that regex-based answer extraction in text-LLM evaluation fails often enough to distort results and proposes an LLM extractor; it is a text-only study."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [answer_extraction, llm_extractor]
+    confidence: medium
+    evidence: [{ source_type: paper, tier: 1, title: "xFinder: Large Language Models as Automated Evaluators for Reliable Evaluation", authors: "Qingchen Yu et al.", year: "2024", url: "https://arxiv.org/abs/2405.11874", section: "Abstract and introduction (ICLR 2025)", accessed_at: "2026-12-22" }]
+    limitations: ["Text LLMs only; used as an analogy for VLM extraction."]
+    applicability: "Motivating extractor audits."
+    curriculum_usage: { lessons: ["11.3"], labs: [], assessments: [] }
+  - id: CLM-012
+    claim: "Public issue reports against the pinned harnesses describe extraction failures: VLMEvalKit #1911 (open) negation 'The answer is not C.' scored as C; VLMEvalKit #1914 (open) API failure strings scored as option 'A' because an [ABCD] scan hits 'API'; VLMEvalKit #1920 (open) reply-in-gold match direction credits empty or short replies (DynaMath); lmms-eval #1434 (closed) a BLINK regex parses 'The correct answer is (B)' as 'T'."
+    provenance: VERIFIED_FACT
+    domain: answer_extraction
+    concepts: [answer_extraction, extraction_error_rates]
+    confidence: medium
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1911 (negation scored as a choice; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1911", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1914 (API failure string scored as A; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1914", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1920 (wrong match direction; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1920", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "EvolvingLMMs-Lab/lmms-eval issue #1434 (BLINK regex parses T; closed)", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1434", accessed_at: "2026-12-22" }
+    limitations: ["Reproductions are the reporters'; they were not rerun. Issue state is as of 2026-12-22."]
+    applicability: "Building extractor break tests (LAB A)."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Incident-11.1"] }
+  - id: CLM-013
+    claim: "ANLS (ST-VQA, Eq. 1) scores each gold answer as 1 - NL when the normalized Levenshtein distance NL is below tau and 0 when NL >= tau, with tau = 0.5; the question score is the maximum over gold answers and ANLS is the mean over questions."
+    provenance: VERIFIED_FACT
+    domain: open_ended_metrics
+    concepts: [anls, normalized_levenshtein]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Scene Text Visual Question Answering", authors: "Ali Furkan Biten et al.", year: "2019", url: "https://arxiv.org/abs/1905.13648", section: "Eq. 1 (read via ar5iv; ICCV 2019)", accessed_at: "2026-12-22" }]
+    limitations: ["Lower-casing and trimming are the common protocol convention; the module's paper-rule function applies them."]
+    applicability: "Computing ANLS as the paper defines it."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-014
+    claim: "At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, vqa_eval.py hit_calculate (L163) scores DocVQA/InfoVQA as 0.0 if 1 - min(match) < anls_threshold (default 0.5) else 1 - min(match); anls_compute (L235) computes the edit distance on lower-cased, whitespace-collapsed strings but divides by max(len(groundtruth.upper()), len(prediction.upper())) on the unstripped strings, and process_line passes the raw prediction for the 'anls' method; relaxed_correctness (L175) accepts numeric answers within max_relative_change = 0.05, requires an exact 0 when the gold is 0, parses a trailing '%' as /100, and otherwise needs a case-insensitive exact match."
+    provenance: VERIFIED_FACT
+    domain: open_ended_metrics
+    concepts: [anls, relaxed_accuracy, normalized_levenshtein]
+    confidence: high
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "VLMEvalKit VQA metrics"
+        repository: "https://github.com/open-compass/VLMEvalKit"
+        commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
+        verification_date: "2026-12-22"
+        file: "vlmeval/dataset/utils/vqa_eval.py"
+        symbol: "hit_calculate (L163); relaxed_correctness (L175); anls_compute (L235); process_line"
+        url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/dataset/utils/vqa_eval.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; not executed."]
+    applicability: "Comparing VLMEvalKit DocVQA/ChartQA numbers with papers."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-015
+    claim: "For gold INV-20931, ANLS gives 0.889 (one substitution), 0.556 (four deletions), 0.778 (INV-209) and 0 (INV); at NL exactly 0.5 the paper rule gives 0 while VLMEvalKit gives 0.5 (gold ABCD vs AB; gold ACME LTD vs ACME); a prediction AB padded with four spaces scores 0.667 in VLMEvalKit against 0 under the paper rule on trimmed strings; relaxed accuracy against gold 43 accepts 41.0 (0.0465) and rejects 40.8 (0.0512)."
+    provenance: DERIVED
+    domain: open_ended_metrics
+    concepts: [anls, relaxed_accuracy, normalized_levenshtein]
+    confidence: high
+    assumptions: ["Paper rule applied to lower-cased, whitespace-collapsed strings (CLM-013).", "VLMEvalKit rule exactly as read in CLM-014."]
+    derivation: "Paper: credit iff NL < 0.5. VLMEvalKit: zero iff 1 - NL < 0.5, i.e. iff NL > 0.5, so NL = 0.5 keeps 0.5. ABCD vs AB: lev 2, length 4. ACME LTD (8) vs ACME: lev 4. Padded AB + 4 spaces: lev on normalized strings 2, raw length 6, 1 - 2/6 = 0.667. Relaxed: 2/43 = 0.0465 <= 0.05; 2.2/43 = 0.0512 > 0.05."
+    limitations: ["How often boundary and padded predictions occur depends on the model's output style; LAB A counts them."]
+    applicability: "Explaining ANLS differences between harness and paper numbers."
+    curriculum_usage: { lessons: ["11.4"], labs: ["LAB-A"], assessments: ["Mastery-11"] }
+  - id: CLM-016
+    claim: "Miller (2024) gives a CLT confidence interval (Eq. 3), a clustered standard error SE_clustered^2 = SE_CLT^2 + (1/n^2) sum_c sum_i sum_{j!=i} (s_ic - s_bar)(s_jc - s_bar) (Eq. 4; Appendix A shows the total equals sum_c (sum_i u_ic)^2 / n^2), reports on DROP a clustered SE of 1.34 against a naive 0.44 (Table 4, author-reported), recommends paired analysis on per-question differences (Section 4.2), and gives the sample size n = (z_{alpha/2} + z_beta)^2 (omega^2 + sigma_A^2/K_A + sigma_B^2/K_B)/delta^2 with a worked example n approx 969 for omega^2 = 1/9 and delta = 0.03 (Section 5; parameters called fictional)."
+    provenance: VERIFIED_FACT
+    domain: evaluation_statistics
+    concepts: [standard_error, clustered_standard_error, paired_analysis, minimum_detectable_effect]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations", authors: "Evan Miller", year: "2024", url: "https://arxiv.org/abs/2411.00640", section: "Eq. 3-4; Table 4; Section 4.2; Section 5 (Eq. 9-10); Appendix A", accessed_at: "2026-12-22" }]
+    limitations: ["Written for text LLM evals; applied here to questions clustered by image."]
+    applicability: "Intervals and sample sizes for VLM benchmark comparisons."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-C"], assessments: ["Mastery-11", "Incident-11.1"] }
+  - id: CLM-017
+    claim: "Bowyer et al. (ICML 2025 position) report that CLT-based intervals under-cover at small N (fewer than a few hundred items) and that Bayesian credible intervals and Wilson score intervals come closest to nominal coverage; they recommend Bayesian methods for differences (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: evaluation_statistics
+    concepts: [wilson_interval, small_sample_intervals]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Position: Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints", authors: "Sam Bowyer et al.", year: "2025", url: "https://arxiv.org/abs/2503.01747", section: "Results on interval coverage (ICML 2025 position track)", accessed_at: "2026-12-22" }]
+    limitations: ["Simulation settings are the authors'."]
+    applicability: "Interval choice on small slices."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-C"], assessments: ["Mastery-11"] }
+  - id: CLM-018
+    claim: "Standard statistics applied to worked numbers: SE of 0.825 on 600 items is 0.01551 (+/-0.0304); a design effect 1 + (m-1)rho = 2.0 for m = 6, rho = 0.2 gives SE 0.02194 (+/-0.043); the 4x3 synthetic clustered example gives naive SE 0.1361 and clustered SE 0.2041; n = 900 at p = 0.5 gives +/-0.033; a 164-item slice at 0.836 gives SE 0.0289 (+/-0.057); Wilson for 20/20 is (0.839, 1.000) where Wald is [1, 1]; McNemar with b = 40, c = 22 gives chi^2 = 4.661 > 3.84."
+    provenance: DERIVED
+    domain: evaluation_statistics
+    concepts: [standard_error, design_effect, clustered_standard_error, wilson_interval, mcnemar_test]
+    confidence: high
+    assumptions: ["Binary item scores.", "Equal cluster sizes and a common intra-cluster correlation for the design effect.", "Discordant pairs are exchangeable under the null for McNemar.", "No primary statistics source was opened for DE, Wilson or McNemar in this revision; the derivations are given in Lesson 11.5."]
+    derivation: "SE = sqrt(p(1-p)/n). DE: Var(sum of m equicorrelated items) = m sigma^2 (1 + (m-1) rho). Clustered: sum_c (sum_i (s - mean))^2 / n^2 with cluster sums 1, 1, -2, 0 -> sqrt(6)/12. Wilson: roots of (1 + z^2/n) p^2 - (2 p_hat + z^2/n) p + p_hat^2 = 0. McNemar: b ~ Bin(b + c, 1/2) under H0; continuity-corrected z^2 = (|b - c| - 1)^2 / (b + c) = 289/62."
+    limitations: ["Real intra-image correlation must be estimated (LAB C); DE with assumed rho is a planning shortcut only."]
+    applicability: "Attaching intervals and paired tests to VLM benchmark numbers."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-C"], assessments: ["Mastery-11"] }
+  - id: CLM-019
+    claim: "Applying Miller's sample-size formula with z_{0.025} = 1.959964, z_{0.20} = 0.841621, omega^2 = 1/9 and greedy decoding gives n = 969.0 for delta = 0.03 and an MDE of 0.0311 at n = 900; ten independent tests at alpha = 0.05 have familywise false-positive probability 1 - 0.95^10 = 0.401, and a Bonferroni per-test level of 0.005 bounds it at 0.05."
+    provenance: DERIVED
+    domain: evaluation_statistics
+    concepts: [minimum_detectable_effect, multiple_comparisons]
+    confidence: high
+    assumptions: ["Miller's formula (CLM-016) with sigma_A^2 = sigma_B^2 = 0 for deterministic decoding.", "omega^2 = 1/9 is Miller's illustrative value, not a VLM measurement.", "Independent tests for the exact familywise rate; Bonferroni holds without independence (union bound)."]
+    derivation: "n = (1.959964 + 0.841621)^2 (1/9) / 0.03^2 = 969.0; delta = 2.801585 sqrt((1/9)/900) = 0.0311. P(any FP) <= sum_t alpha_t = T alpha_t; exact under independence 1 - (1 - alpha)^T."
+    limitations: ["omega^2 for a given VLM pair and benchmark must be estimated from prior runs."]
+    applicability: "Sizing a benchmark and planning slice tests before running them."
+    curriculum_usage: { lessons: ["11.5"], labs: ["LAB-C"], assessments: ["Mastery-11", "Incident-11.1"] }
+  - id: CLM-020
+    claim: "MMStar curates 1,500 human-reviewed multimodal samples and defines multi-modal gain MG = S_v - S_wv and multi-modal leakage ML = max(0, S_wv - S_t), where S_v and S_wv are the LVLM's scores with and without visual input and S_t is the score of its LLM base without multimodal training."
+    provenance: VERIFIED_FACT
+    domain: image_free_solvability
+    concepts: [multimodal_gain, multimodal_leakage, blind_baseline]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Are We on the Right Way for Evaluating Large Vision-Language Models?", authors: "Lin Chen et al.", year: "2024", url: "https://arxiv.org/abs/2403.20330", section: "Section 3 (1,500 samples); Section 4.3 Eq. 1-2", accessed_at: "2026-12-22" }]
+    limitations: ["Venue not re-confirmed (CLM-030)."]
+    applicability: "Measuring how much the image adds and how much may have leaked."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-021
+    claim: "Brown et al. propose cross-validating a blind model on a benchmark's own test-set text to expose learnable non-visual shortcuts, and report (v2) that GPT-4o correctly answers 52.3% of MMMU's multiple-choice questions without the image, while a blind model learns little from MMMU's test text (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: image_free_solvability
+    concepts: [blind_baseline, image_free_solvability]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Benchmark Designers Should \"Train on the Test Set\" to Expose Exploitable Non-Visual Shortcuts", authors: "Ellis Brown et al.", year: "2025", url: "https://arxiv.org/abs/2511.04655", section: "Abstract; Section 3 (v2, which corrects v1 results; COLM 2026)", accessed_at: "2026-12-22" }]
+    limitations: ["Use v2 numbers only.", "GPT-4o figure is for that model and prompt."]
+    applicability: "Reading MMMU-style scores against blind solvability."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-022
+    claim: "MM-Detect (Song et al.) perturbs benchmark items with an Option Order Sensitivity Test and Slot Guessing, defines CR = N/|D|, PCR = N'/|D| and Delta = PCR - CR as a dataset-level leakage signal, and Phi = X/|D| (X = right before, wrong after) as an instance-level signal; a significant negative Delta suggests leakage (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: contamination
+    concepts: [contamination_detection, option_shuffle_probe]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "Both Text and Images Leaked! A Systematic Analysis of Data Contamination in Multimodal LLM", authors: "Dingjie Song et al.", year: "2024", url: "https://arxiv.org/abs/2411.03823", section: "Section 3; Section 3.3 (v3; EMNLP 2025 Findings)", accessed_at: "2026-12-22" }]
+    limitations: ["Option shuffling also moves position-biased clean models; a control is needed."]
+    applicability: "Running and reading a contamination probe."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
+  - id: CLM-023
+    claim: "Park et al. report that existing contamination detection methods 'fail outright or exhibit inconsistent behavior' when applied to deliberately contaminated VLMs, and propose multi-modal semantic perturbation (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: contamination
+    concepts: [contamination_detection]
+    confidence: medium
+    evidence: [{ source_type: paper, tier: 1, title: "Contamination Detection for VLMs using Multi-Modal Semantic Perturbation", authors: "Jaden Park et al.", year: "2025", url: "https://arxiv.org/abs/2511.03774", section: "Abstract (ICLR 2026)", accessed_at: "2026-12-22" }]
+    limitations: ["Abstract-level reading."]
+    applicability: "Not trusting a single detector's clean verdict."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-024
+    claim: "Madaan et al. report that modality reliance varies across 23 VQA benchmarks and models; Lan et al. report that a VLM's prediction can stay unchanged while internal support for it weakens under visual ablation; Khanbayov et al. argue that identifying which of n inputs a system uses needs at least n independent perturbations and that a policy that reads nothing scores above zero (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: image_free_solvability
+    concepts: [image_free_solvability, blind_baseline, perturbation_test]
+    confidence: medium
+    evidence:
+      - { source_type: paper, tier: 1, title: "Multi-modal Data Spectrum: Multi-modal Datasets are Multi-dimensional", authors: "Divyam Madaan et al.", year: "2025", url: "https://arxiv.org/abs/2509.23499", section: "Abstract; introduction (ICLR 2026)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Seeing without Looking: Do Vision-Language Benchmarks Really Test Vision?", authors: "Zixuan Lan et al.", year: "2026", url: "https://arxiv.org/abs/2605.22903", section: "Abstract (CVPR 2026 workshop)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "One Perturbation Is Not Enough: Identifiability and Blind Baselines for Behavioral AI Evaluation", authors: "Rasul Khanbayov et al.", year: "2026", url: "https://arxiv.org/abs/2609.06190", section: "Abstract", accessed_at: "2026-12-22" }
+    limitations: ["Lan and Khanbayov read at abstract level."]
+    applicability: "Designing blind and perturbation controls."
+    curriculum_usage: { lessons: ["11.6"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-025
+    claim: "MLLM-as-a-Judge reports that multimodal LLM judges agree with humans better on pair comparison than on scoring or batch ranking, and documents egocentric, position and length biases (Section 4.6, author-reported)."
+    provenance: VERIFIED_FACT
+    domain: llm_judges
+    concepts: [llm_judge, judge_bias, position_swap]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "MLLM-as-a-Judge: Assessing Multimodal LLM-as-a-Judge with Vision-Language Benchmark", authors: "Dongping Chen et al.", year: "2024", url: "https://arxiv.org/abs/2402.04788", section: "Section 4.6 (ICML 2024)", accessed_at: "2026-12-22" }]
+    limitations: ["Judges studied are 2024 models."]
+    applicability: "Choosing judge formats and bias tests."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }
+  - id: CLM-026
+    claim: "Ye et al. validate a text-only semantic judge on 570 human-reviewed official-error items at 97.6% precision, 95.5% recall and Cohen's kappa 0.917, report that on text-rich short-answer VQA benchmarks up to half of official errors are semantically acceptable answers penalized for surface form, and that benign prompt and context rewrites flip 6-23% of question-level outcomes (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: llm_judges
+    concepts: [llm_judge, cohen_kappa, prompt_sensitivity]
+    confidence: high
+    evidence: [{ source_type: paper, tier: 1, title: "What Does Your Short-Answer VQA Score Actually Measure? Evaluator-Dependent Instability in Multimodal Short-Answer Benchmarks", authors: "Guanhua Ye et al.", year: "2026", url: "https://arxiv.org/abs/2607.10240", section: "Abstract; judge audit (Table 2); perturbation analysis (RQ3)", accessed_at: "2026-12-22" }]
+    limitations: ["The judge never sees the image; suits short-answer semantic matching only.", "No venue stated."]
+    applicability: "Auditing short-answer VQA scores with a validated judge."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }
+  - id: CLM-027
+    claim: "Cohen's kappa = (p_o - p_e)/(1 - p_e) with p_e = sum_k p_Hk p_Jk; for the 40/35/15/10 table p_o = 0.75, p_e = 0.50, kappa = 0.50; for the 50/30/5/15 table p_o = 0.80, p_e = 0.515, kappa = 0.588; a judge with recall 0.955 and FPR 0.03 on true accuracy 0.60 reports 0.585; 34 swap flips in 200 pairs is f_swap = 0.17."
+    provenance: DERIVED
+    domain: llm_judges
+    concepts: [cohen_kappa, judge_error_rates, position_swap]
+    confidence: high
+    assumptions: ["Chance agreement assumes the two raters label independently at their own marginal rates.", "No primary source for kappa was opened in this revision.", "All tables are synthetic."]
+    derivation: "p_e = 0.55*0.50 + 0.45*0.50 = 0.50; (0.75 - 0.50)/0.50. p_e = 0.55*0.65 + 0.45*0.35 = 0.515; 0.285/0.485 = 0.588. Judged = 0.60*0.955 + 0.40*0.03. 34/200."
+    limitations: ["Kappa depends on label prevalence; report raw agreement and per-class rates beside it."]
+    applicability: "Validating a judge before it gates a release."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }
+  - id: CLM-028
+    claim: "Public issue reports describe judge and reporting failures: lmms-eval #1799 (closed) a judge path that never receives the question and answers, so the score is always 0; lmms-eval #1953 (open) a judge outage crashes scoring; VLMEvalKit #1615 (open) leaderboard leads inside the noise with one-decimal scores (the 'under 1.2 sigma' figure is the reporter's); VLMEvalKit #1858 (open) asks for a replacement judge for retiring gpt-4o / gpt-4o-mini."
+    provenance: VERIFIED_FACT
+    domain: llm_judges
+    concepts: [judge_identity, llm_judge, standard_error]
+    confidence: medium
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "EvolvingLMMs-Lab/lmms-eval issue #1799 (judge receives no question/answers; closed)", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1799", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "EvolvingLMMs-Lab/lmms-eval issue #1953 (judge down crashes scoring; open)", url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/issues/1953", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1615 (leaderboard leads inside noise; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1615", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "open-compass/VLMEvalKit issue #1858 (replacement judge request; open)", url: "https://github.com/open-compass/VLMEvalKit/issues/1858", accessed_at: "2026-12-22" }
+    limitations: ["Reporter claims, not rerun. The retirement date in #1858's title is confirmed separately on OpenAI's deprecations page (CLM-029)."]
+    applicability: "Incident evidence for judge pinning and failing loudly."
+    curriculum_usage: { lessons: ["11.5", "11.7"], labs: ["LAB-E"], assessments: ["Incident-11.1"] }
+  - id: CLM-029
+    claim: "OpenAI's API deprecations page lists gpt-4o, gpt-4o-2024-08-06, gpt-4o-2024-11-20, gpt-4o-mini and gpt-4o-mini-2024-07-18 for shutdown on 2027-01-14 (announced 2026-10-14, replacement gpt-6-luna); it lists gpt-4o-2024-05-13 as shut down on 2026-10-23 and gpt-4-0125-preview on 2026-03-26. At open-compass/VLMEvalKit commit 3af744d122d4fff02dbd3edd663b34ca78957e7a, build_judge maps the alias gpt-4o to gpt-4o-2024-05-13 and gpt-4-0125 (MMBench's default extractor) to gpt-4-0125-preview, and warn_judge_model_retirement warns that judges on the 2027-01-14 list 'will be replaced with gpt-6-luna after the shutdown; evaluation scores may change'."
+    provenance: VERIFIED_FACT
+    domain: llm_judges
+    concepts: [judge_identity]
+    confidence: high
+    evidence:
+      - { source_type: official_docs, tier: 1, title: "OpenAI API deprecations (table '2026-10-14 gpt-4 series model deprecations'; 2026-04-22 legacy snapshots; gpt-4-0125-preview row)", url: "https://developers.openai.com/api/docs/deprecations", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "VLMEvalKit judge construction and retirement warning"
+        repository: "https://github.com/open-compass/VLMEvalKit"
+        commit: "3af744d122d4fff02dbd3edd663b34ca78957e7a"
+        verification_date: "2026-12-22"
+        file: "vlmeval/dataset/utils/judge_util.py"
+        symbol: "warn_judge_model_retirement (L9); build_judge model_map (L66-73)"
+        url: "https://github.com/open-compass/VLMEvalKit/blob/3af744d122d4fff02dbd3edd663b34ca78957e7a/vlmeval/dataset/utils/judge_util.py"
+        accessed_at: "2026-12-23"
+    limitations: ["Provider pages change; the dates are as listed on 2026-12-23, 22 days before the 2027-01-14 shutdown.", "Whether a VLMEvalKit run that requests the alias gpt-4o fails or is rerouted was not tested."]
+    applicability: "Judge replacement planning; reading whether an old judged score can be reproduced."
+    curriculum_usage: { lessons: ["11.3", "11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }
+  - id: CLM-030
+    claim: "MMStar ('Are We on the Right Way for Evaluating Large Vision-Language Models?') was published in the NeurIPS 2024 main conference track."
+    provenance: VERIFIED_FACT
+    domain: image_free_solvability
+    concepts: [multimodal_gain]
+    confidence: high
+    evidence:
+      - { source_type: official_docs, tier: 1, title: "NeurIPS 2024 proceedings entry (2f8ee6a3d766b426d2618e555b5aeb39-Abstract-Conference)", url: "https://proceedings.neurips.cc/paper_files/paper/2024/hash/2f8ee6a3d766b426d2618e555b5aeb39-Abstract-Conference.html", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "NeurIPS 2024 virtual poster 94237", url: "https://neurips.cc/virtual/2024/poster/94237", accessed_at: "2026-12-23" }
+    limitations: ["The arXiv comment gives only the project page; the venue comes from the proceedings."]
+    applicability: "Citation metadata only."
+    curriculum_usage: { lessons: ["11.6"], labs: [], assessments: [] }
+  - id: CLM-031
+    claim: "On saved outputs of two VLMs with different answer styles, changing only the answer extractor or fallback policy moves at least one model's score by more than its 95% interval and can reverse their order."
+    provenance: HYPOTHESIS
+    domain: answer_extraction
+    concepts: [answer_extraction, extraction_error_rates, fallback_policy]
+    confidence: medium
+    hypothesis:
+      prediction: "Score spread across extractors (rule-only, LLM, harness default) and fallback policies exceeds 1.96 SE for the verbose model, and the A-B difference changes sign in at least one cell."
+      measurement_target: "Per-cell score, parse rate, fallback count and per-model e_miss/e_false from 100 hand-labelled outputs, on 300 MMMU-val and 300 MMBench-dev items with fixed raw outputs."
+      falsifying_observation: "All cells lie within each model's 95% interval and the order never changes."
+    limitations: ["Depends on how different the two models' answer styles are."]
+    applicability: "Deciding whether an extractor audit is needed before a comparison."
+    curriculum_usage: { lessons: ["11.3"], labs: ["LAB-A"], assessments: ["Incident-11.1"] }
+  - id: CLM-032
+    claim: "Rewording a VLM-answer judge prompt without changing its criteria flips at least 5% of item-level verdicts, and more on long free-form answers than on short answers."
+    provenance: HYPOTHESIS
+    domain: llm_judges
+    concepts: [prompt_sensitivity, llm_judge]
+    confidence: medium
+    hypothesis:
+      prediction: "Prompt flip rate >= 5% overall and higher in the longest answer-length tercile than the shortest."
+      measurement_target: "Item-level verdicts under two prompt wordings for 100 outputs from each of two VLMs, binned by answer length, with judge id, temperature and prompt hash fixed."
+      falsifying_observation: "Flip rate below 5% with an interval excluding 5%, or no difference between length bins."
+    limitations: ["Ye et al.'s 6-23% (CLM-026) is for short-answer VQA with their judge; long-form behaviour is the open part."]
+    applicability: "Judge stability requirements in a release gate."
+    curriculum_usage: { lessons: ["11.7"], labs: ["LAB-E"], assessments: ["Mastery-11"] }

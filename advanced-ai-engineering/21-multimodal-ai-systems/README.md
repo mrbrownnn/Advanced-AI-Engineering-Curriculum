@@ -421,7 +421,7 @@ At the pinned revision, call each processor's `_get_num_multimodal_tokens` (or c
   - KC3: processor and model disagree on feature count, for example a mismatched `vision_feature_select_strategy` or patch size.
 - *Common Failure*: Using $(H/p)(W/p)$ on the raw image for every model, or reading class defaults instead of the checkpoint's processor configuration.
 - *Diagnostic Hint*: What exact height and width reach the encoder, and what happens to features between the encoder and the decoder?
-- *Concept to Revisit*: KV bytes per token (Module 03, Lesson 3.1); satellite `vision-language-models/03-vlm-architectures` for model-family depth.
+- *Concept to Revisit*: KV bytes per token (Module 03, Lesson 3.1); satellite `vision-language-models/05-vlm-connectors-fusion` for model-family depth.
 
 **Learning Outcome:**
 Compute decoder-visible modality positions and logical KV from a pinned processor and architecture, and trace the computation in source.
@@ -833,7 +833,7 @@ Pick one control (frame rate for video or pixel bound for images). Define three 
   - KC3: DSTP-type information shift (CLM-019).
 - *Common Failure*: Choosing a compression rate from a paper's aggregate result, or declaring margins after seeing results.
 - *Diagnostic Hint*: Which slice needs the detail your control removes?
-- *Concept to Revisit*: Paired evaluation and margins (Module 15, Lesson 15.4); satellite `vision-language-models/06-vlm-evaluation`.
+- *Concept to Revisit*: Paired evaluation and margins (Module 15, Lesson 15.4); satellite `vision-language-models/11-vlm-benchmarking`.
 
 **Learning Outcome:**
 Select representation budgets inside a measured, slice-level quality–latency–memory boundary.

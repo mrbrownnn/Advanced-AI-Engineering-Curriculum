@@ -1,0 +1,574 @@
+module: "08-visual-grounding"
+registry_version: "1.0.0"
+research_cutoff: "2026-12-22"
+change_reason: "First core-format revision of the visual-grounding module, split from vision-language-models/05-grounding-documents-ocr (Lessons VL5.1-5.2, Incident VL5.1, LAB A). Papers were read in arXiv HTML; first-version months were checked through the arXiv export API on 2026-12-22. Source files were read at the pinned commits on 2026-12-22 (static reading, nothing executed). The old README's single 'floor + bin centre' quantization rule is replaced by each model's own encoder/decoder rule as read in code or paper; COCO AP, GIoU, REC datasets, parser contracts and 2025-2026 grounding work are new. Stale pins (big_vision 0127fb6, transformers e5bbd1d, lmms-eval f95f681) were moved to current default-branch SHAs and the claims re-checked. Worked numbers are asserted by the README python block."
+out_of_scope_candidates:
+  - "Pixel budgets, legibility, OCR pipelines, document layout and the Qwen processor's default pixel cap: Vision-Language Module 09."
+  - "Object hallucination, CHAIR and POPE: Vision-Language Module 10."
+  - "Generic benchmark scoring contracts, confidence intervals and contamination: Vision-Language Module 11."
+  - "Tiling, AnyRes, native-resolution packing and M-RoPE mechanics: Vision-Language Module 02."
+  - "IoU-PD (arXiv 2607.15732, IoU-aware distillation for coordinate text) was checked at title/abstract level only and is listed, not taught."
+claims:
+  - id: CLM-001
+    claim: "Pix2Seq casts object detection as language modelling: each box becomes discretized coordinate tokens plus a class token. Appendix A Algorithms 1-2 (paper pseudocode) quantize a normalized coordinate x as int(x * (bins - 1)) (truncation) and dequantize as x / (bins - 1), default bins = 1000; the official repository instead rounds, tf.round(coordinates * (bins - 1)) clipped to [0, bins - 1], and dequantizes by / (bins - 1) (utils.py quantize/dequantize, used when building detection target sequences), so the released code behaves like endpoint rounding, not truncation. Section 3.3 (Fig. 7a) finds about 500 bins sufficient at a 640 px longest side (about 1.3 px per bin); Appendix B uses 2000 bins for from-scratch COCO training and 1000 bins for Objects365 pretraining."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [quantization_bins, location_tokens, truncation_quantization, endpoint_rounding]
+    confidence: high
+    currentness_status: "REFERENCE / BASELINE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Pix2seq: A Language Modeling Framework for Object Detection", authors: "Ting Chen, Saurabh Saxena, Lala Li, David J. Fleet, Geoffrey Hinton", year: "2021", url: "https://arxiv.org/abs/2109.10852", section: "Section 2.1; Section 3.3 Fig. 7a; Appendix A Algorithms 1-2; Appendix B (ICLR 2022)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "pix2seq coordinate quantization"
+        repository: "https://github.com/google-research/pix2seq"
+        commit: "eabd4e98f65f7627a0e727d11a4b9cbba916283d"
+        verification_date: "2026-12-23"
+        file: "utils.py"
+        symbol: "quantize, dequantize"
+        url: "https://github.com/google-research/pix2seq/blob/eabd4e98f65f7627a0e727d11a4b9cbba916283d/utils.py"
+        accessed_at: "2026-12-23"
+    limitations: ["Pix2Seq trains a detector from images; bin ablations are for its own model and image size.", "The pix2seq commit is the default-branch head on 2026-12-23; the paper's int() pseudocode and the code's tf.round disagree, and the code is what produced training targets."]
+    applicability: "Any model that writes coordinates as discrete tokens."
+    curriculum_usage: { lessons: ["8.1", "8.2"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
+  - id: CLM-002
+    claim: "Kosmos-2 divides the image into a P x P grid (P = 32 in released checkpoints, 1024 <patch_index_NNNN> tokens, index = row * P + col) and represents a box with one location token for its top-left corner cell and one for its bottom-right corner cell, written as <box><loc1><loc2></box> inside grounded text. The paper decodes to cell centres. The released code (unilm and transformers) encodes ul = floor(x1 * P), floor(y1 * P) and lr = ceil(x2 * P - 1), ceil(y2 * P - 1), and decodes to cell centres only when the two cells differ in both row and column; if they are the same cell or share a row or column it returns outer cell edges (x1 = ul_x * c, x2 = lr_x * c + c, likewise for y, c = 1/P)."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [location_tokens, bin_center_decoding, quantization_bins]
+    confidence: high
+    currentness_status: "REFERENCE / LEGACY FAMILY"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Kosmos-2: Grounding Multimodal Large Language Models to the World", authors: "Zhiliang Peng, Wenhui Wang, Li Dong, Yaru Hao, Shaohan Huang, Shuming Ma, Furu Wei", year: "2023", url: "https://arxiv.org/abs/2306.14824", section: "Section 3.1 (preprint; no venue confirmed)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Kosmos-2 processor box codec"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-23"
+        file: "src/transformers/models/kosmos2/processing_kosmos2.py"
+        symbol: "coordinate_to_patch_index, patch_index_to_coordinate"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/kosmos2/processing_kosmos2.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "unilm Kosmos-2 RefCOCO decoder"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "0ad33e0acf97e7228e48be23d7a57882f7dc698a"
+        verification_date: "2026-12-23"
+        file: "kosmos-2/evaluation/refcoco/decode_string.py"
+        symbol: "get_box_coords_from_index"
+        url: "https://github.com/microsoft/unilm/blob/0ad33e0acf97e7228e48be23d7a57882f7dc698a/kosmos-2/evaluation/refcoco/decode_string.py"
+        accessed_at: "2026-12-23"
+    limitations: ["The paper's centre-decoding description and the released code's edge fallback differ; the code is what evaluations use."]
+    applicability: "Comparing token budgets per box across grounding formats."
+    curriculum_usage: { lessons: ["8.1", "8.2"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-003
+    claim: "Shikra writes coordinates as natural-language numbers [xmin, ymin, xmax, ymax], normalized by image size to [0, 1] with 3 decimals; in its Table 2 toy 7B comparison, numerals scored at least as well as added vocabulary tokens (RefCOCOg val 75.69 vs 72.81, author-reported)."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [numeric_text_coordinates, normalization_range]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence: [{ source_type: paper, tier: 1, title: "Shikra: Unleashing Multimodal LLM's Referential Dialogue Magic", authors: "Keqin Chen, Zhao Zhang, Weili Zeng, Richong Zhang, Feng Zhu, Rui Zhao", year: "2023", url: "https://arxiv.org/abs/2306.15195", section: "Section 5.2, Table 2 (preprint)", accessed_at: "2026-12-22" }]
+    limitations: ["Single small ablation at one model size."]
+    applicability: "Choosing between numeral text and special location tokens."
+    curriculum_usage: { lessons: ["8.1", "8.7"], labs: [], assessments: [] }
+  - id: CLM-004
+    claim: "Ferret quantizes coordinates into n_bins = 1000 by default and combines the discrete coordinates with continuous region features, motivated by shapes whose boxes are nearly identical (Fig. 2); Florence-2 represents boxes, quadrilaterals and polygons with 1,000-bin location tokens."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [quantization_bins, location_tokens]
+    confidence: high
+    currentness_status: "REFERENCE / WORKLOAD-DEPENDENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Ferret: Refer and Ground Anything Anywhere at Any Granularity", authors: "Haoxuan You et al.", year: "2023", url: "https://arxiv.org/abs/2310.07704", section: "Section 3.1 and footnote 2; Fig. 2 (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Florence-2: Advancing a Unified Representation for a Variety of Vision Tasks", authors: "Bin Xiao et al.", year: "2023", url: "https://arxiv.org/abs/2311.06242", section: "Section 3, task formulation (preprint)", accessed_at: "2026-12-22" }
+    limitations: ["Encoder rounding rules were not traced in code for these two models."]
+    applicability: "Survey of 1000-bin conventions."
+    curriculum_usage: { lessons: ["8.1"], labs: [], assessments: [] }
+  - id: CLM-005
+    claim: "PaliGemma always resizes the image to a fixed square (224, 448 or 896) without padding, adds 1024 location tokens, and its prompt grammar orders a box as ymin, xmin, ymax, xmax; at huggingface/transformers commit 0012fdd57534259b2415c32ae0b7430bdf6bc4ea, processing_paligemma.py defines EXTRA_TOKENS = [f\"<loc{i:0>4}>\" for i in range(1024)] + [f\"<seg{i:0>3}>\" for i in range(128)]."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [location_tokens, coordinate_order, square_resize]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "PaliGemma: A versatile 3B VLM for transfer", authors: "Lucas Beyer et al.", year: "2024", url: "https://arxiv.org/abs/2407.07726", section: "Section 3.1; Section 5.3 (preprint)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers PaliGemma processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-22"
+        file: "src/transformers/models/paligemma/processing_paligemma.py"
+        symbol: "EXTRA_TOKENS"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/paligemma/processing_paligemma.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading only."]
+    applicability: "Parsing and constructing PaliGemma detection/REC outputs."
+    curriculum_usage: { lessons: ["8.1", "8.3"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-006
+    claim: "At google-research/big_vision commit 7f662cea36eedf97ec34719202edfe3f1953de5b, the PaliGemma data pipeline get_refcoco_mask2str encodes a normalized box with binned_loc = tf.cast(tf.round(bbox * 1023), tf.int32) clipped to [0, 1023] in order y1, x1, y2, x2, and the segmentation transfer evaluator decodes with bbox = tokens[:, :4] / 1023 ('Back to [0.0 ... 1.0]'), unpacks y1, x1, y2, x2 and treats a box as valid only if t[2] > t[0] and t[3] > t[1]. Encoder and decoder are symmetric endpoint rounding, not floor plus bin centre."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [endpoint_rounding, coordinate_order, output_parser_contract]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "big_vision PaliGemma REC encoder"
+        repository: "https://github.com/google-research/big_vision"
+        commit: "7f662cea36eedf97ec34719202edfe3f1953de5b"
+        verification_date: "2026-12-22"
+        file: "big_vision/pp/proj/paligemma/segmentation.py"
+        symbol: "get_refcoco_mask2str"
+        url: "https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/pp/proj/paligemma/segmentation.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "big_vision PaliGemma segmentation evaluator"
+        repository: "https://github.com/google-research/big_vision"
+        commit: "7f662cea36eedf97ec34719202edfe3f1953de5b"
+        verification_date: "2026-12-22"
+        file: "big_vision/evaluators/proj/paligemma/transfers/segmentation.py"
+        symbol: "box decode (tokens[:, :4] / 1023) and validity check"
+        url: "https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/evaluators/proj/paligemma/transfers/segmentation.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; the evaluator file is the segmentation transfer, the REC evaluator shares the box decode convention only by inspection."]
+    applicability: "Implementing a PaliGemma-compatible encoder/decoder pair."
+    curriculum_usage: { lessons: ["8.2"], labs: ["LAB-A"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-007
+    claim: "Qwen2-VL writes a box as text (x1,y1),(x2,y2) between box_start and box_end markers, with coordinates normalized within [0, 1000), x first."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [numeric_text_coordinates, normalization_range, coordinate_order]
+    confidence: high
+    currentness_status: "LEGACY (superseded within the family)"
+    evidence: [{ source_type: paper, tier: 1, title: "Qwen2-VL: Enhancing Vision-Language Model's Perception of the World at Any Resolution", authors: "Peng Wang et al.", year: "2024", url: "https://arxiv.org/abs/2409.12191", section: "Section 2.2.1 (preprint)", accessed_at: "2026-12-22" }]
+    limitations: ["Does not state whether [0, 1000) is relative to the original or resized image; both give the same value up to the resize aspect change."]
+    applicability: "Parsing Qwen2-VL grounding output."
+    curriculum_usage: { lessons: ["8.1"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
+  - id: CLM-008
+    claim: "Qwen2.5-VL grounds with absolute position coordinates in the actual dimensions of the (resized) input image instead of normalized values; in QwenLM/Qwen3-VL issue #866 (closed, completed) the reply states that Qwen2-VL uses 0-1000 and Qwen2.5-VL absolute coordinates in the resized image, and issue #1623 (open) asks whether Qwen2.5-VL training labels must be rescaled for Qwen3-VL."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [coordinate_frame, smart_resize_frame]
+    confidence: high
+    currentness_status: "LEGACY (superseded within the family)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Qwen2.5-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2502.13923", section: "Section 2.2.1, Grounding Data with Absolute Position Coordinates (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "QwenLM/Qwen3-VL issue #866 (closed, completed): coordinate systems of Qwen2-VL vs Qwen2.5-VL", url: "https://github.com/QwenLM/Qwen3-VL/issues/866", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "QwenLM/Qwen3-VL issue #1623 (open): rescaling Qwen2.5-VL grounding labels for Qwen3-VL", url: "https://github.com/QwenLM/Qwen3-VL/issues/1623", accessed_at: "2026-12-22" }
+    limitations: ["Issue replies are maintainer/community statements, not specification."]
+    applicability: "Migrating parsers and training labels across Qwen versions."
+    curriculum_usage: { lessons: ["8.1", "8.3"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
+  - id: CLM-009
+    claim: "Qwen3-VL states 'Different from Qwen2.5-VL, we adopt a normalized coordinate system scaled to the range [0,1000]'; at QwenLM/Qwen3-VL commit 96588727e44c78b25ba03ea03b8e12f7e64fd0da the 2D grounding cookbook says the default changed from Qwen2.5-VL absolute coordinates to relative 0-1000, outputs JSON keys bbox_2d and point_2d with x first, and plot_bounding_boxes converts with abs_x1 = int(bounding_box['bbox_2d'][0] / 1000 * width)."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [normalization_range, coordinate_frame, output_parser_contract]
+    confidence: high
+    currentness_status: "CURRENT DEFAULT (Qwen family)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Qwen3-VL Technical Report", authors: "Shuai Bai et al.", year: "2025", url: "https://arxiv.org/abs/2511.21631", section: "Section 3.2.4 (preprint)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "Qwen3-VL 2D grounding cookbook"
+        repository: "https://github.com/QwenLM/Qwen3-VL"
+        commit: "96588727e44c78b25ba03ea03b8e12f7e64fd0da"
+        verification_date: "2026-12-22"
+        file: "cookbooks/2d_grounding.ipynb"
+        symbol: "cell 0 (coordinate note); plot_bounding_boxes"
+        url: "https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/cookbooks/2d_grounding.ipynb"
+        accessed_at: "2026-12-22"
+    limitations: ["The cookbook's int() truncates; a decoder for measurement should not truncate."]
+    applicability: "Parsing Qwen3-VL grounding output and plotting it on the original image."
+    curriculum_usage: { lessons: ["8.1", "8.3"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-08.1"] }
+  - id: CLM-010
+    claim: "At QwenLM/Qwen3-VL commit 96588727e44c78b25ba03ea03b8e12f7e64fd0da, qwen-vl-utils vision_process.py smart_resize rounds each side to a multiple of factor (h_bar = max(factor, round_by_factor(height, factor))) and, when over max_pixels, sets beta = math.sqrt((height * width) / max_pixels) and floors each side to a multiple of factor; fetch_image uses patch_factor = int(image_patch_size * SPATIAL_MERGE_SIZE) (14 x 2 = 28 by default); IMAGE_MAX_TOKEN_NUM = 16384, IMAGE_MIN_TOKEN_NUM = 4, MAX_RATIO = 200. Python round is ties-to-even."
+    provenance: VERIFIED_FACT
+    domain: runtime_implementation
+    concepts: [smart_resize_frame, inverse_transform]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "qwen-vl-utils smart_resize and fetch_image"
+        repository: "https://github.com/QwenLM/Qwen3-VL"
+        commit: "96588727e44c78b25ba03ea03b8e12f7e64fd0da"
+        verification_date: "2026-12-22"
+        file: "qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        symbol: "smart_resize; fetch_image"
+        url: "https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/qwen-vl-utils/src/qwen_vl_utils/vision_process.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Default max_pixels and processor caps in other runtimes are not covered here (Vision-Language Module 09)."]
+    applicability: "Reconstructing the frame in which Qwen2.5-VL absolute coordinates live."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-A"], assessments: ["Production-Source-Trace", "Incident-08.1"] }
+  - id: CLM-011
+    claim: "Molmo writes points as text <point x=... y=...> scaled 0-100 (App. B.2) and reports that 1000 special point tokens did substantially worse than plain text (App. E.1); Molmo2 writes <points coords=...> with x, y normalized to 0-1000 (App. A)."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [point_grounding, normalization_range, numeric_text_coordinates]
+    confidence: high
+    currentness_status: "CURRENT (Molmo2) / LEGACY (Molmo scale)"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Molmo and PixMo: Open Weights and Open Data for State-of-the-Art Vision-Language Models", authors: "Matt Deitke et al.", year: "2024", url: "https://arxiv.org/abs/2409.17146", section: "Appendix B.2; Appendix E.1 (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Molmo2: Open Weights and Data for Vision-Language Models with Video Understanding and Grounding", authors: "Christopher Clark et al.", year: "2026", url: "https://arxiv.org/abs/2601.10611", section: "Appendix A (preprint)", accessed_at: "2026-12-22" }
+    limitations: ["Molmo's special-token ablation is author-reported for its own setup."]
+    applicability: "Point grounding parsers; scale migration within a family."
+    curriculum_usage: { lessons: ["8.1", "8.7"], labs: ["LAB-A"], assessments: [] }
+  - id: CLM-012
+    claim: "Rex-Omni repurposes the last 1,000 vocabulary tokens of Qwen2.5-VL-3B as coordinate tokens 0-999 (switching from absolute to relative coordinates) and argues that multimodal models often lack reliable confidence estimation, rendering AP unsuitable, so it reports recall, precision and F1 averaged over IoU 0.5:0.95 (CVPR 2026). At IDEA-Research/Rex-Omni commit 6508981c1e0c3fbb2dbe7b962a4bb745005f3e2e, convert_boxes_from_absolute_to_normalized_bins encodes x0_bin = int(x0_norm * 999) clamped to [0, 999], and parse_standard_prediction decodes x0 = (x0_bin / 999.0) * w from <|box_start|><x0><y0><x1><y1><|box_end|>."
+    provenance: VERIFIED_FACT
+    domain: coordinate_representation
+    concepts: [location_tokens, truncation_quantization, precision_recall_f1, detection_confidence]
+    confidence: high
+    currentness_status: "FRONTIER / CURRENT"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Detect Anything via Next Point Prediction", authors: "Qing Jiang et al.", year: "2025", url: "https://arxiv.org/abs/2510.12798", section: "Section 2.4; Section 5.1 (CVPR 2026)", accessed_at: "2026-12-22" }
+      - source_type: source_code
+        tier: 1
+        title: "Rex-Omni fine-tuning encoder"
+        repository: "https://github.com/IDEA-Research/Rex-Omni"
+        commit: "6508981c1e0c3fbb2dbe7b962a4bb745005f3e2e"
+        verification_date: "2026-12-22"
+        file: "finetuning/dataset/task_fns/grounding_task.py"
+        symbol: "convert_boxes_from_absolute_to_normalized_bins"
+        url: "https://github.com/IDEA-Research/Rex-Omni/blob/6508981c1e0c3fbb2dbe7b962a4bb745005f3e2e/finetuning/dataset/task_fns/grounding_task.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "Rex-Omni output parser"
+        repository: "https://github.com/IDEA-Research/Rex-Omni"
+        commit: "6508981c1e0c3fbb2dbe7b962a4bb745005f3e2e"
+        verification_date: "2026-12-22"
+        file: "rex_omni/parser.py"
+        symbol: "parse_standard_prediction"
+        url: "https://github.com/IDEA-Research/Rex-Omni/blob/6508981c1e0c3fbb2dbe7b962a4bb745005f3e2e/rex_omni/parser.py"
+        accessed_at: "2026-12-22"
+    limitations: ["Benchmarks and F1 results are author-reported; static code reading only."]
+    applicability: "Truncating encoders and score-free detection evaluation."
+    curriculum_usage: { lessons: ["8.1", "8.2", "8.6"], labs: ["LAB-A", "LAB-D"], assessments: ["Production-Source-Trace"] }
+  - id: CLM-013
+    claim: "On a 3000 px axis, the worst encode-decode error is 3.003 px for truncate-then-divide by 999 (Rex-Omni, = W/999, always toward the origin, mean about -1.50 px), 1.466 px for round-then-divide by 1023 (PaliGemma, = W/2046), and 1.465 px for floor into 1024 bins with bin-centre decoding (= W/2048); with the same bin count, truncation doubles the worst error and biases boxes toward the top-left."
+    provenance: DERIVED
+    domain: coordinate_representation
+    concepts: [truncation_quantization, endpoint_rounding, bin_center_decoding]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["Encoder and decoder rules as read in CLM-006 and CLM-012; bin-centre rule as the textbook alternative.", "Coordinates uniformly covered by 100,001 grid points on [0, 1]."]
+    derivation: "Endpoint rounding: |u - round(u(B-1))/(B-1)| <= 1/(2(B-1)); B=1024 -> 3000/2046 = 1.466. Truncation: 0 <= u - floor(u(B-1))/(B-1) < 1/(B-1); B=1000 -> 3000/999 = 3.003, mean error -1/(2(B-1)) * 3000 = -1.50. Bin centre: |u - (floor(uB)+0.5)/B| <= 1/(2B) -> 3000/2048 = 1.465. Brute force over the grid reproduces all three to 3 decimals. Pix2Seq released code (rounding, CLM-001): worst error 1/(2(B-1)), 640/999/2 = 0.32 px at 1000 bins and 640 px. Kosmos-2 released codec (CLM-002), P = 32 at 224 px (c = 7 px): box (40,60)-(100,130) -> cells (5,8),(14,18), rows and columns differ -> centres (38.5,59.5)-(101.5,129.5); box (40,58)-(100,62) -> cells (5,8),(14,8), same row -> edges (35,56)-(105,63)."
+    limitations: ["Quantization is a floor on error; model errors are usually larger."]
+    applicability: "Bounding the representational error of a coordinate format."
+    curriculum_usage: { lessons: ["8.2"], labs: ["LAB-A"], assessments: ["Mastery-08"] }
+  - id: CLM-014
+    claim: "Letterboxing a 1000 x 1500 page into 1024 x 1024 gives s = 0.68267, left pad 170 px; model x = 512 maps to page x = 500.98, and forgetting the pad gives 750.0 (249 px error). A square-squash model (PaliGemma, no padding) needs only x_page = u_x * W, y_page = u_y * H."
+    provenance: DERIVED
+    domain: geometry_transform
+    concepts: [inverse_transform, letterbox_padding, square_resize]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["Aspect-preserving resize of the long side to 1024, centred padding with floor division, round-to-nearest resized width."]
+    derivation: "s = 1024/1500; resized width round(1000 s) = 683; pad (1024 - 683)//2 = 170; (512 - 170)/s = 500.98; 512/s = 750.0. For square resize s_x = S/W and s_y = S/H, so normalized u maps straight to u*W and u*H."
+    limitations: ["Real preprocessors may pad right/bottom only or round differently; read the code."]
+    applicability: "Any letterboxing or squashing preprocessor."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
+  - id: CLM-015
+    claim: "With smart_resize at factor 28 and max_pixels = 1280 * 28^2, a 1654 x 2339 (W x H) page becomes 840 x 1176; a Qwen2.5-style absolute x = 600 maps to page x = 1181.4, so using 600 directly is off by 581 px, reading it as Qwen3-style 0-1000 gives 992.4 (189 px off), and using the x scale for y = 1000 gives 1969.0 instead of 1988.9 (19.9 px) because the two axes are scaled differently."
+    provenance: DERIVED
+    domain: geometry_transform
+    concepts: [smart_resize_frame, coordinate_frame, inverse_transform]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["smart_resize as read in CLM-010.", "max_pixels = 1003520 is the value in the issue cited by CLM-028, used as an example, not as a default."]
+    derivation: "round(2339/28)*28 = 2352, round(1654/28)*28 = 1652; 2352*1652 > 1003520, beta = sqrt(2339*1654/1003520) = 1.9635; floor(2339/beta/28)*28 = 1176, floor(1654/beta/28)*28 = 840. 600*1654/840 = 1181.4; 1181.4 - 600 = 581.4; 600/1000*1654 = 992.4. 1000*2339/1176 = 1988.9; 1000*1654/840 = 1969.0."
+    limitations: ["Other runtimes may reimplement smart_resize with different rounding (CLM-028)."]
+    applicability: "Debugging boxes that shrink toward the top-left."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
+  - id: CLM-016
+    claim: "Mao et al. score referring-expression comprehension as a hit when the IoU with the ground-truth box exceeds 0.5, averaged over images (precision@1), and introduce Google Refexp (RefCOCOg); Yu et al. count a true positive when IoU is larger than 0.5 and define RefCOCO/RefCOCO+ testA (images with multiple people) and testB (other objects), showing that same-type distractors matter."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [referring_expression_comprehension, rec_hit_rule, refcoco_splits]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT BENCHMARK"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Generation and Comprehension of Unambiguous Object Descriptions", authors: "Junhua Mao et al.", year: "2015", url: "https://arxiv.org/abs/1511.02283", section: "Section 8.1 (CVPR 2016)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Modeling Context in Referring Expressions", authors: "Licheng Yu et al.", year: "2016", url: "https://arxiv.org/abs/1608.00272", section: "Section 5 (ECCV 2016)", accessed_at: "2026-12-22" }
+    limitations: ["The original ReferItGame paper (Kazemzadeh et al., EMNLP 2014, CLM-032) is cited at bibliographic-record level; its body was not read."]
+    applicability: "Reporting REC accuracy comparable to the literature."
+    curriculum_usage: { lessons: ["8.4"], labs: ["LAB-B"], assessments: ["Mastery-08"] }
+  - id: CLM-017
+    claim: "At EvolvingLMMs-Lab/lmms-eval commit b328f2b282eca509fe9f78a15b29748cf48a404a, lmms_eval/tasks/refcoco/utils_rec.py scores compute_accuracy as iou >= threshold (default 0.5), reports IoU, ACC@0.1/0.3/0.5/0.7/0.9 and Center_ACC, builds the ground truth as [x/W, y/H, (x+w)/W, (y+h)/H] from COCO [x, y, w, h], prompts for floating point numbers bounded between 0 and 1, parses only a bracketed [a, b, c, d] sequence in parse_float_sequence_within and otherwise returns [0, 0, 0, 0], and compute_iou does not check x2 > x1 or y2 > y1; the bbox REC template routes process_results to refcoco_bbox_rec_process_result."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [rec_hit_rule, output_parser_contract, normalization_range]
+    confidence: high
+    currentness_status: "CURRENT SNAPSHOT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval RefCOCO bbox REC utilities"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/refcoco/utils_rec.py"
+        symbol: "compute_accuracy; compute_iou; parse_float_sequence_within; refcoco_bbox_rec_process_result"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/refcoco/utils_rec.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "lmms-eval RefCOCO bbox REC template"
+        repository: "https://github.com/EvolvingLMMs-Lab/lmms-eval"
+        commit: "b328f2b282eca509fe9f78a15b29748cf48a404a"
+        verification_date: "2026-12-22"
+        file: "lmms_eval/tasks/refcoco/_default_template_bbox_rec_yaml"
+        symbol: "process_results"
+        url: "https://github.com/EvolvingLMMs-Lab/lmms-eval/blob/b328f2b282eca509fe9f78a15b29748cf48a404a/lmms_eval/tasks/refcoco/_default_template_bbox_rec_yaml"
+        accessed_at: "2026-12-22"
+    limitations: ["Static reading; no run reproduced. Model-specific prompts in other tasks may differ."]
+    applicability: "Auditing a REC harness before trusting a score."
+    curriculum_usage: { lessons: ["8.4", "8.7"], labs: ["LAB-B"], assessments: ["Production-Source-Trace", "Incident-08.1"] }
+  - id: CLM-018
+    claim: "Chen et al. manually checked RefCOCO, RefCOCO+ and RefCOCOg val+test and report label error rates of 14%, 24% and 5%; re-scoring on cleaned labels raises model accuracy by 1.57-3.08 points; they cite CogVLM at 92.44 on RefCOCO as evidence of saturation (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [label_noise, refcoco_splits]
+    confidence: high
+    currentness_status: "CURRENT EVIDENCE"
+    evidence: [{ source_type: paper, tier: 1, title: "Revisiting Referring Expression Comprehension Evaluation in the Era of Large Multimodal Models", authors: "Jierun Chen et al.", year: "2024", url: "https://arxiv.org/abs/2406.16866", section: "Section 1; Table 1; Table 2 (preprint)", accessed_at: "2026-12-22" }]
+    limitations: ["Error definitions are the authors'; rates are for their manual check."]
+    applicability: "Interpreting high RefCOCO scores."
+    curriculum_usage: { lessons: ["8.4"], labs: ["LAB-B"], assessments: ["Mastery-08"] }
+  - id: CLM-019
+    claim: "GroundingME (1,005 samples) reports a best model at 45.1% and most models scoring 0% on its Rejection dimension, where the target is absent (author-reported); Ref-Adv (ICLR 2026) argues classic REC expressions are short with few distractors and can be solved by shortcuts."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [rejection_no_target, referring_expression_comprehension]
+    confidence: high
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "GroundingME: Exposing the Visual Grounding Gap in MLLMs through Multi-Dimensional Evaluation", authors: "Rang Li et al.", year: "2025", url: "https://arxiv.org/abs/2512.17495", section: "Section 1 (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Ref-Adv: Exploring MLLM Visual Reasoning in Referring Expression Tasks", authors: "Dong et al.", year: "2026", url: "https://arxiv.org/abs/2602.23898", section: "Section 1 (ICLR 2026)", accessed_at: "2026-12-22" }
+    limitations: ["Benchmark results are author-reported for the models they tested."]
+    applicability: "Designing REC evaluation beyond RefCOCO."
+    curriculum_usage: { lessons: ["8.4", "8.7"], labs: ["LAB-B", "LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-020
+    claim: "IoU is 0 for every non-overlapping pair, so it does not reflect how far apart two boxes are; GIoU = IoU - |C \\ (A U B)| / |C| with C the smallest enclosing box, lies in (-1, 1], and 1 - GIoU is used as a regression loss."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [iou, giou]
+    confidence: high
+    currentness_status: "REFERENCE"
+    evidence: [{ source_type: paper, tier: 1, title: "Generalized Intersection over Union: A Metric and A Loss for Bounding Box Regression", authors: "Hamid Rezatofighi et al.", year: "2019", url: "https://arxiv.org/abs/1902.09630", section: "Section 3 (CVPR 2019)", accessed_at: "2026-12-22" }]
+    limitations: ["GIoU is a training/diagnostic signal; REC and COCO benchmarks score with IoU."]
+    applicability: "Diagnosing near-miss versus far-miss boxes."
+    curriculum_usage: { lessons: ["8.5"], labs: ["LAB-C"], assessments: [] }
+  - id: CLM-021
+    claim: "For two equal boxes of height h shifted vertically by delta, IoU = (h - delta)/(h + delta), which falls below 0.5 once delta > h/3: a 10 px shift gives 0.333, 0.714 and 0.967 for heights 20, 60 and 600; a 60 px text line shifted 40 px has IoU 0.20; a (5, 5) shift of a 100 px square gives 0.822, passing 7 of the 10 COCO thresholds; a box at exactly IoU 0.5 is a miss under '> 0.5' and a hit under '>= 0.5'; disjoint 10 px squares 10 px and 30 px apart both have IoU 0 but GIoU -0.333 and -0.6."
+    provenance: DERIVED
+    domain: grounding_evaluation
+    concepts: [iou, giou, thin_box_fragility, rec_hit_rule]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["Axis-aligned boxes in one pixel frame; IoU and GIoU as in CLM-020; COCO thresholds 0.50:0.05:0.95 as in CLM-022."]
+    derivation: "Overlap height h - delta, union height h + delta at equal width. 10/30, 50/70, 590/610. (60-40)/(60+40) = 0.2. 95^2/(2*100^2 - 95^2) = 9025/10975 = 0.822 >= 0.50..0.80 (7 thresholds). (0,0,100,50) vs (0,0,100,100): 5000/10000 = 0.5. GIoU: union 200, hull 300 -> -100/300; hull 500 -> -300/500."
+    limitations: ["Real errors combine shifts, scale and aspect changes."]
+    applicability: "Predicting which boxes fail a threshold."
+    curriculum_usage: { lessons: ["8.4", "8.5", "8.6"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-022
+    claim: "At cocodataset/cocoapi commit 8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9, pycocotools cocoeval.py Params.setDetParams sets iouThrs = np.linspace(.5, 0.95, 10), recThrs = 101 points from 0 to 1, maxDets = [1, 10, 100] and area cuts at 32**2 and 96**2; evaluateImg sorts detections with np.argsort([-d['score'] for d in dt], kind='mergesort') and matches greedily, one match per ground truth unless crowd; accumulate builds interpolated precision at the recall thresholds; common/maskApi.c bbIou takes [x, y, w, h], skips non-overlap (IoU 0) and uses u = crowd ? da : da+ga-i, so a crowd region divides by the detection area only. AP therefore requires a score per detection. COCO itself is Lin et al., arXiv 1405.0312."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [coco_ap, detection_confidence, greedy_matching, iou]
+    confidence: high
+    currentness_status: "REFERENCE / CURRENT DEFAULT"
+    evidence:
+      - source_type: source_code
+        tier: 1
+        title: "pycocotools COCOeval"
+        repository: "https://github.com/cocodataset/cocoapi"
+        commit: "8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9"
+        verification_date: "2026-12-22"
+        file: "PythonAPI/pycocotools/cocoeval.py"
+        symbol: "Params.setDetParams; COCOeval.computeIoU; COCOeval.evaluateImg; COCOeval.accumulate"
+        url: "https://github.com/cocodataset/cocoapi/blob/8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9/PythonAPI/pycocotools/cocoeval.py"
+        accessed_at: "2026-12-22"
+      - source_type: source_code
+        tier: 1
+        title: "COCO mask API box IoU"
+        repository: "https://github.com/cocodataset/cocoapi"
+        commit: "8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9"
+        verification_date: "2026-12-22"
+        file: "common/maskApi.c"
+        symbol: "bbIou"
+        url: "https://github.com/cocodataset/cocoapi/blob/8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9/common/maskApi.c"
+        accessed_at: "2026-12-22"
+      - { source_type: paper, tier: 1, title: "Microsoft COCO: Common Objects in Context", authors: "Tsung-Yi Lin et al.", year: "2014", url: "https://arxiv.org/abs/1405.0312", section: "dataset paper (ECCV 2014, LNCS pp. 740-755, doi 10.1007/978-3-319-10602-1_48; see CLM-032)", accessed_at: "2026-12-23" }
+    limitations: ["Static reading; pycocotools forks may differ."]
+    applicability: "Computing or auditing COCO-style AP for VLM detections."
+    curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Production-Source-Trace", "Mastery-08"] }
+  - id: CLM-023
+    claim: "With 3 ground truths and 4 detections (3 true, 1 false at IoU 0.5), COCO-style 101-point AP is 0.834 when the false positive is ranked second, 0.75 when ranked first and 1.0 when ranked last, while precision 0.75, recall 1.0 and F1 0.857 do not change; a model whose boxes carry no scores therefore has an AP set by emission order. Counting invalid outputs as misses, a model with 0.90 accuracy on valid outputs and 8% invalid scores 0.828, below a model with 0.86 and 1% invalid (0.851). If each of n coordinate tokens is independently right with probability 0.99, a 9-token text box is fully right with probability 0.914 and a 4-token box 0.961, and a 20-object answer of 180 coordinate tokens contains at least one wrong token with probability 0.836."
+    provenance: DERIVED
+    domain: grounding_evaluation
+    concepts: [coco_ap, precision_recall_f1, detection_confidence, output_parser_contract, per_coordinate_decoding]
+    confidence: high
+    currentness_status: "REFERENCE"
+    assumptions: ["COCO accumulate rule (monotone precision envelope, searchsorted on 101 recall thresholds) as read in CLM-022.", "Synthetic detection lists and accuracies chosen for illustration.", "Token-independence is a toy assumption; ChatRex (CLM-024) reports errors cascade, which makes the true failure rate worse, not better."]
+    derivation: "Order TP,FP,TP,TP: precision 1, 1/2, 2/3, 3/4; envelope 1, .75, .75, .75; recall thresholds 0..0.33 -> 1.0 (34 points), 0.34..1.0 -> 0.75 (67 points); AP = (34 + 67*0.75)/101 = 0.834. FP first: envelope .75 everywhere -> 0.75. FP last: 1.0 at every threshold. F1 = 2*0.75*1/(1.75) = 0.857. 0.92*0.90 = 0.828; 0.99*0.86 = 0.8514. 0.99^9 = 0.914; 0.99^4 = 0.961; 1 - 0.99^180 = 0.836."
+    limitations: ["Illustrative; real AP needs many images and categories."]
+    applicability: "Choosing AP or P/R/F1 for score-free grounding outputs; reporting invalid rates."
+    curriculum_usage: { lessons: ["8.6", "8.7"], labs: ["LAB-B", "LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-024
+    claim: "ChatRex reports Qwen2-VL-7B at 43.9 recall at IoU 0.5 on COCO, explains that a box written as text costs about 9 tokens whose errors cascade, and notes AP is hard to compute because the outputs carry no per-box confidence (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: grounding_failure
+    concepts: [per_coordinate_decoding, detection_confidence, numeric_text_coordinates]
+    confidence: high
+    currentness_status: "CURRENT EVIDENCE"
+    evidence: [{ source_type: paper, tier: 1, title: "ChatRex: Taming Multimodal LLM for Joint Perception and Understanding", authors: "Qing Jiang et al.", year: "2024", url: "https://arxiv.org/abs/2411.18363", section: "Section 1; Section 5.1 (preprint)", accessed_at: "2026-12-22" }]
+    limitations: ["Single model and benchmark; author-reported."]
+    applicability: "Setting expectations for multi-object detection by text generation."
+    curriculum_usage: { lessons: ["8.6", "8.7"], labs: ["LAB-D"], assessments: [] }
+  - id: CLM-025
+    claim: "Across 15 models, Zeng et al. find that each box coordinate is fixed while it is being written (a median 93% of an edge's movement follows only during its own decoding steps) and is retrieved from vision-encoder position information rather than from language-model position ids (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: grounding_failure
+    concepts: [per_coordinate_decoding]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Looked Up, Not Reconstructed: Vision-Language Models Retrieve Each Box Coordinate at Its Own Decoding Steps", authors: "Bo Zeng et al.", year: "2026", url: "https://arxiv.org/abs/2612.03683", section: "Section 1 (preprint, December 2026)", accessed_at: "2026-12-22" }]
+    limitations: ["Very recent preprint; interpretability results not independently replicated."]
+    applicability: "Explaining why per-coordinate errors behave independently of earlier tokens."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: [] }
+  - id: CLM-026
+    claim: "MolmoPoint replaces coordinate text with <PATCH>/<SUBPATCH>/<LOCATION> grounding tokens that select visual tokens, motivated by removing the coordinate system to learn and reducing output tokens; Jag predicts a continuous box with a regression head in one forward pass instead of coordinate text; IoU-PD distils IoU awareness into coordinate-text grounding (all author-reported)."
+    provenance: VERIFIED_FACT
+    domain: grounding_alternatives
+    concepts: [grounding_tokens, per_coordinate_decoding]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence:
+      - { source_type: paper, tier: 1, title: "MolmoPoint: Better Pointing for VLMs with Grounding Tokens", authors: "Christopher Clark et al.", year: "2026", url: "https://arxiv.org/abs/2603.28069", section: "Section 1 (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "Jag: Direct Box Prediction for Efficient Visual Grounding", authors: "Zhu et al.", year: "2026", url: "https://arxiv.org/abs/2610.13239", section: "Abstract / Section 1 (preprint)", accessed_at: "2026-12-22" }
+      - { source_type: paper, tier: 1, title: "IoU-PD: IoU-Aware Privileged Distillation for Visual Grounding with Multimodal Large Language Models", year: "2026", url: "https://arxiv.org/abs/2607.15732", section: "Title/abstract level only (preprint)", accessed_at: "2026-12-22" }
+    limitations: ["Read at introduction level; gains are author-reported."]
+    applicability: "Evaluating alternatives to coordinate text."
+    curriculum_usage: { lessons: ["8.7"], labs: [], assessments: [] }
+  - id: CLM-027
+    claim: "Shalam et al. find that token log-probabilities are nearly uninformative about grounding quality, that 58-68% of emitted regions are hallucinated on their four benchmarks, and that a training-free localized-attention score raises an 8B model's COCO AP from 20.4 to 37.0 (author-reported)."
+    provenance: VERIFIED_FACT
+    domain: grounding_evaluation
+    concepts: [detection_confidence, coco_ap, rejection_no_target]
+    confidence: medium
+    currentness_status: "FRONTIER"
+    evidence: [{ source_type: paper, tier: 1, title: "Propose and Attend: Training-free MLLM Grounding Confidence via Multi-Token Localized Attention", authors: "Daniel Shalam et al.", year: "2026", url: "https://arxiv.org/abs/2607.05978", section: "Section 1 (preprint)", accessed_at: "2026-12-22" }]
+    limitations: ["Author-reported on their benchmarks and models."]
+    applicability: "Attaching scores to VLM boxes for AP and thresholds."
+    curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-028
+    claim: "Issue caseywdunn/corpus#342 (open) reports that with max_pixels = 1003520 Qwen boxes were silently shrunk toward the top-left by the resize ratio with no exception; ggml-org/llama.cpp#13694 (closed, completed) reports Qwen2.5-VL boxes as extremely inaccurate, with a commenter seeing x distortion jump in about 28 px steps; lablup/mlxcel#3463 (closed, completed) reports that Rust f64::round (ties away from zero) versus Python ties-to-even produced a grid one row/column larger."
+    provenance: VERIFIED_FACT
+    domain: grounding_failure
+    concepts: [smart_resize_frame, coordinate_frame, inverse_transform]
+    confidence: medium
+    currentness_status: "INCIDENT EVIDENCE"
+    evidence:
+      - { source_type: official_docs, tier: 2, title: "caseywdunn/corpus issue #342 (open, 2026-09-21): boxes shrunk toward top-left by the resize ratio", url: "https://github.com/caseywdunn/corpus/issues/342", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "ggml-org/llama.cpp issue #13694 (closed, completed): Qwen2.5-VL bounding boxes inaccurate", url: "https://github.com/ggml-org/llama.cpp/issues/13694", accessed_at: "2026-12-22" }
+      - { source_type: official_docs, tier: 2, title: "lablup/mlxcel issue #3463 (closed, completed): rounding mode changes the smart_resize grid", url: "https://github.com/lablup/mlxcel/issues/3463", accessed_at: "2026-12-22" }
+    limitations: ["Issue reports are self-reported.", "The llama.cpp #13694 fix (CLM-032) was a decoder causal-mask/KV-cache bug for M-RoPE positions, not a preprocessing or frame bug; the ~28 px step comment is not shown to be explained by it."]
+    applicability: "Incident backlog for coordinate-frame bugs."
+    curriculum_usage: { lessons: ["8.3"], labs: ["LAB-A"], assessments: ["Incident-08.1"] }
+  - id: CLM-029
+    claim: "On a fixed REC set with a correct inverse transform, accuracy at IoU 0.5 falls with box height: boxes shorter than about 50 px fail much more often than boxes taller than 200 px, and most of the gap is explained by the (h - delta)/(h + delta) geometry at similar pixel error."
+    provenance: HYPOTHESIS
+    domain: grounding_evaluation
+    concepts: [thin_box_fragility, iou]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Per-slice accuracy at IoU 0.5 increases monotonically with box height, while the median absolute corner error in pixels varies far less across slices."
+      measurement_target: "Per-box corner error in pixels, IoU, and hit/miss, sliced by ground-truth height (<50, 50-200, >200 px), with bootstrap intervals, for one model and parser."
+      falsifying_observation: "Short boxes have accuracy within the confidence interval of tall boxes, or their pixel errors are proportionally smaller so IoU does not fall."
+    limitations: ["Requires enough short boxes per slice."]
+    applicability: "Document, UI and small-object grounding."
+    curriculum_usage: { lessons: ["8.5"], labs: ["LAB-C"], assessments: ["Mastery-08"] }
+  - id: CLM-030
+    claim: "Ranking a VLM's detections by the mean log-probability of their coordinate tokens gives COCO AP close to that of a random ordering of the same boxes, while a score from a separate verifier or localized attention raises AP; F1 at a fixed IoU is unchanged by any ordering."
+    provenance: HYPOTHESIS
+    domain: grounding_evaluation
+    concepts: [detection_confidence, coco_ap, precision_recall_f1]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "AP(log-prob order) lies within the spread of AP over 20 random orderings; AP(verifier or attention score) exceeds the random-order 95th percentile."
+      measurement_target: "COCO AP@[.5:.95] for one model's fixed box set under emission order, 20 random orders, log-prob order and an external score; F1@0.5 for the same set."
+      falsifying_observation: "Log-prob ordering beats the random-order 95th percentile by a clear margin, or the external score does not."
+    limitations: ["Depends on whether the runtime exposes token log-probs."]
+    applicability: "Deciding whether AP is meaningful for a grounding VLM."
+    curriculum_usage: { lessons: ["8.6"], labs: ["LAB-D"], assessments: ["Mastery-08"] }
+  - id: CLM-031
+    claim: "Across grounding models evaluated in one harness, the share of outputs that fail the parser (wrong format, wrong scale, x2 <= x1) differs by several points between models and is large enough to reorder models when invalid outputs are counted as misses rather than reported separately."
+    provenance: HYPOTHESIS
+    domain: grounding_evaluation
+    concepts: [output_parser_contract, rec_hit_rule]
+    confidence: medium
+    currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
+    hypothesis:
+      prediction: "Invalid-output rates range over at least 3 percentage points across 3+ models, and at least one pair's ranking flips between 'invalid = miss' and 'accuracy on valid outputs'."
+      measurement_target: "Raw output strings, parse status per category (no match, wrong scale, degenerate box), accuracy on valid outputs and overall accuracy, per model, same prompts and harness commit."
+      falsifying_observation: "All invalid rates are below 1% and no ranking changes."
+    limitations: ["Prompt wording strongly affects format compliance."]
+    applicability: "Model selection from REC leaderboards."
+    curriculum_usage: { lessons: ["8.7"], labs: ["LAB-B"], assessments: ["Incident-08.1"] }
+  - id: CLM-032
+    claim: "Resolved on 2026-12-23: (a) released Kosmos-2 checkpoints use P = 32 location bins per side (32 x 32 = 1024 tokens <patch_index_0000>-<patch_index_1023>; 7 px cells at 224 px); (b) COCO appeared at ECCV 2014 (LNCS, pp. 740-755, doi 10.1007/978-3-319-10602-1_48); (c) ReferItGame is Kazemzadeh, Ordonez, Matten and Berg, EMNLP 2014, Doha, pp. 787-798, doi 10.3115/v1/D14-1086; (d) llama.cpp #13694 was fixed by PR #16825 'llama: store mrope data in KV cell' (merged 2025-10-29 as e3af5563bd049141e036b50f843196db33d23e97): the KV-cache causal mask was built from a single position, but Qwen-VL M-RoPE (t, x, y) positions are not strictly increasing, so masking after an image was wrong and results depended on batch size. Image-size handling for Qwen-VL boxes was a separate follow-up (issue #16842)."
+    provenance: VERIFIED_FACT
+    domain: bibliography_and_runtime
+    concepts: [location_tokens, refcoco_splits, autoregressive_decoding]
+    confidence: high
+    currentness_status: "REFERENCE / INCIDENT EVIDENCE"
+    evidence:
+      - { source_type: paper, tier: 1, title: "Kosmos-2: Grounding Multimodal Large Language Models to the World", authors: "Zhiliang Peng et al.", year: "2023", url: "https://arxiv.org/abs/2306.14824", section: "implementation details (v3): 'We divide the width and height of the image into 32 bins'", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "transformers Kosmos-2 processor"
+        repository: "https://github.com/huggingface/transformers"
+        commit: "0012fdd57534259b2415c32ae0b7430bdf6bc4ea"
+        verification_date: "2026-12-23"
+        file: "src/transformers/models/kosmos2/processing_kosmos2.py"
+        symbol: "Kosmos2Processor num_patch_index_tokens=1024"
+        url: "https://github.com/huggingface/transformers/blob/0012fdd57534259b2415c32ae0b7430bdf6bc4ea/src/transformers/models/kosmos2/processing_kosmos2.py"
+        accessed_at: "2026-12-23"
+      - source_type: source_code
+        tier: 1
+        title: "unilm Kosmos-2 demo launch script"
+        repository: "https://github.com/microsoft/unilm"
+        commit: "0ad33e0acf97e7228e48be23d7a57882f7dc698a"
+        verification_date: "2026-12-23"
+        file: "kosmos-2/run_gradio.sh"
+        symbol: "--location-bin-size 32"
+        url: "https://github.com/microsoft/unilm/blob/0ad33e0acf97e7228e48be23d7a57882f7dc698a/kosmos-2/run_gradio.sh"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "Microsoft COCO: Common Objects in Context, Computer Vision - ECCV 2014 (Springer chapter record)", url: "https://link.springer.com/chapter/10.1007/978-3-319-10602-1_48", accessed_at: "2026-12-23" }
+      - { source_type: official_docs, tier: 2, title: "ReferItGame: Referring to Objects in Photographs of Natural Scenes (ACL Anthology D14-1086)", url: "https://aclanthology.org/D14-1086/", accessed_at: "2026-12-23" }
+      - source_type: source_code
+        tier: 1
+        title: "llama.cpp PR #16825 merge commit: store M-RoPE data in KV cell"
+        repository: "https://github.com/ggml-org/llama.cpp"
+        commit: "e3af5563bd049141e036b50f843196db33d23e97"
+        verification_date: "2026-12-23"
+        file: "src/llama-kv-cache.cpp"
+        symbol: "KV-cell M-RoPE positions used for causal mask"
+        url: "https://github.com/ggml-org/llama.cpp/blob/e3af5563bd049141e036b50f843196db33d23e97/src/llama-kv-cache.cpp"
+        accessed_at: "2026-12-23"
+      - { source_type: official_docs, tier: 2, title: "ggml-org/llama.cpp PR #16825 (merged 2025-10-29): llama: store mrope data in KV cell", url: "https://github.com/ggml-org/llama.cpp/pull/16825", accessed_at: "2026-12-23" }
+    limitations: ["ReferItGame and COCO venues are bibliographic records only; paper bodies were not re-read.", "The HF repo config files do not state P; it follows from the 1024 patch-index tokens and the processor default sqrt(1024).", "The llama.cpp cause is summarized from the PR #16825 and #16745 descriptions; the diff was not read line by line. The fix is not shown to explain the ~28 px step comment in #13694."]
+    applicability: "Kosmos-2 token budgets and box decoding; dataset citations; reading runtime incidents without over-attributing them to preprocessing."
+    curriculum_usage: { lessons: ["8.1", "8.2", "8.3", "8.4"], labs: ["LAB-A"], assessments: [] }

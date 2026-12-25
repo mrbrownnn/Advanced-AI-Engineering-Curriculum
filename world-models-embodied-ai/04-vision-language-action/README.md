@@ -21,7 +21,7 @@ flowchart LR
 - Legend: proprioception: the robot's own joint and gripper state; f: control frequency in Hz.
 
 This module covers the VLA paradigm, action spaces, action tokenization, the RT-1 / RT-2 / OpenVLA lineage, what transfers from web-scale pretraining, and the latency limits of running a multi-billion-parameter policy inside a control loop.
-- VLM internals (vision encoder, projector, token budget) belong to [VLM Module 03](../../vision-language-models/03-vlm-architectures/README.md).
+- VLM internals (vision encoder, projector, token budget) belong to [VLM Module 05](../../vision-language-models/05-vlm-connectors-fusion/README.md).
 - Learned dynamics models and planning belong to [WM Module 02](../02-latent-world-models/README.md) and [WM Module 03](../03-planning/README.md).
 - Long-horizon task decomposition with an LLM planner over skills belongs to [WM Module 05](../05-embodied-agents/README.md).
 - Simulation, domain randomization, and transfer to hardware belong to [WM Module 06](../06-simulation-sim2real/README.md).
@@ -48,7 +48,7 @@ This module covers the VLA paradigm, action spaces, action tokenization, the RT-
 
 ## 01 Baseline Assumptions
 
-- [VLM Module 03](../../vision-language-models/03-vlm-architectures/README.md): vision encoder, projector, and image tokens in the LLM sequence.
+- [VLM Module 05](../../vision-language-models/05-vlm-connectors-fusion/README.md): vision encoder, projector, and image tokens in the LLM sequence.
 - Core [Module 01](../../advanced-ai-engineering/01-foundation-model-internals/README.md): autoregressive decoding and tokenizers.
 - Core [Module 02](../../advanced-ai-engineering/02-inference-gpu-fundamentals/README.md): prefill versus decode latency and memory per parameter.
 - [WM Module 01](../01-model-based-learning/README.md): policy, state, action, and reward vocabulary.
@@ -265,7 +265,7 @@ where:
 - $N_{\text{text}}$ is the number of instruction and template tokens;
 - $N_{\text{proprio}}$ is the number of tokens used for robot state (zero if state is not an input).
 
-This assumes one token per patch with no pooling or resampler; models that pool or resample (see [VLM Module 03](../../vision-language-models/03-vlm-architectures/README.md)) have fewer.
+This assumes one token per patch with no pooling or resampler; models that pool or resample (see [VLM Module 05](../../vision-language-models/05-vlm-connectors-fusion/README.md)) have fewer.
 
 **Mechanism Explanation:**
 
