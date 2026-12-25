@@ -48,6 +48,10 @@ hardware tag, `report.md` with a `## 1 PREDICTION` section, `tests/conftest.py`
 when `starter/` exists, `colab.ipynb` for `COLAB` labs, and a matching
 `labs-solutions/` folder. It does not run the tests.
 
+`python tools/check_labs.py [NN ...]` does: `starter/` must fail with hints, the
+reference must pass, and every CPU experiment must run. It works on a temporary
+copy. Scripts marked `# REQUIRES: GPU` are listed as not run.
+
 ## Running
 
 ```bash
@@ -72,8 +76,10 @@ LAB_IMPL=solution python -m pytest tests -q     # against the reference (instruc
 ## Learning mechanics
 
 - **Prediction gate**: `report.md` §1–2 are committed before any experiment.
-- **Faded scaffolding**: Modules 00–04 ship full skeletons (fill the TODOs);
-  05–15 ship interfaces and tests only; 16–24 ship spec and rubric only.
+- **Faded scaffolding**: Modules 00–04 ship full skeletons (fill the TODOs).
+  From Module 05 on, labs ship typed interfaces, tests, and fixtures; the
+  learner writes the bodies. §06 of each README stays the full specification,
+  and each lab README lists what the package leaves for real hardware or models.
 - **Planted bug (BREAK)**: at least one lab per module ships
   `starter/bugged_*.py`, a working-looking implementation with one real bug.
   The learner finds it with instrumentation, not by diffing. Key in `BREAK_KEY.md`.
@@ -83,7 +89,8 @@ LAB_IMPL=solution python -m pytest tests -q     # against the reference (instruc
 ## Dependencies
 
 Python 3.10+, `numpy`, `scipy`, `pytest`, `hypothesis`, `pyyaml`. Module 01
-adds CPU `torch`. Add nothing else without recording why in the lab README.
+adds CPU `torch`, which some later labs also use; their READMEs
+say so. Add nothing else without recording why in the lab README.
 
 ## Results
 
