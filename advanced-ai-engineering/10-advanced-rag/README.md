@@ -229,8 +229,8 @@ $$
 where:
 - $t_w$: write acknowledgement time (s);
 - $t_v$: first query-visible time (s);
-- $t_{	ext{ev}}$: source-event time (s);
-- $L_{	ext{vis}}$: visibility lag (s).
+- $t_{\text{ev}}$: source-event time (s);
+- $L_{\text{vis}}$: visibility lag (s).
 
 - This is an identity (add and subtract $t_w$), so it always holds for one event.
 - It does not give a per-stage breakdown inside each bracket; decomposing into stage times requires the actual dependency graph, because work may overlap.

@@ -166,7 +166,7 @@ A fast joint controller cannot fix a wrong setpoint; it only tracks it well. Slo
 *2025 update — overlapping inference with execution.* The example assumes the next inference starts only when the current chunk runs out.
 - **Asynchronous inference** starts the next inference while the current chunk is still executing, so the robot does not pause between chunks. SmolVLA's async stack and the `lerobot` policy server implement this (**O**, Shukor et al. 2025, abstract-level).
 - **Real-time chunking (RTC)** goes further for flow-matching policies: actions that will execute during the inference delay are frozen, and the rest of the new chunk is generated as an inpainting problem consistent with them, so consecutive chunks join without a jump (**O**, Black et al. 2025, abstract-level; implemented in `lerobot/policies/rtc` at the pinned commit).
-- Neither changes the age arithmetic above: the first action of a new chunk is still based on an observation $t_{	ext{sense}} + t_{	ext{infer}}$ old. They remove pauses and discontinuities between chunks, not staleness.
+- Neither changes the age arithmetic above: the first action of a new chunk is still based on an observation $t_{\text{sense}} + t_{\text{infer}}$ old. They remove pauses and discontinuities between chunks, not staleness.
 
 **Knowledge Check:** Why does doubling the joint controller rate from 500 Hz to 1 kHz do almost nothing for the error in this example?
 

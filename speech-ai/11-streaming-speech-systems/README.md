@@ -153,7 +153,7 @@ where:
 5. Each update costs $t_c$ and the result travels $t_n$. These are the only hardware-dependent terms.
 
 The algorithmic part of the mean, $C/2 + A$ for $n=1$, is what papers usually report as "latency," so check which terms a quoted number includes before comparing it:
-- Emformer's *algorithmic latency induced by the encoder* (EIL) is the mean over the frames of a center block: the leftmost frame waits the center block plus the look-ahead, the rightmost waits the look-ahead, so EIL $=$ look-ahead $+\,0.5	imes$ center block, which is $A + C/2$ with no compute (**O**, CLM-030).
+- Emformer's *algorithmic latency induced by the encoder* (EIL) is the mean over the frames of a center block: the leftmost frame waits the center block plus the look-ahead, the rightmost waits the look-ahead, so EIL $=$ look-ahead $+\,0.5\times$ center block, which is $A + C/2$ with no compute (**O**, CLM-030).
 - VibeVoice-ASR-Streaming reports the expected algorithmic delay $C/2 + T_{\text{lookahead}}$, the same $n=1$ term, with chunk and lookahead counted in latent frames of 133.3 ms (**O**, CLM-007).
 - Selective Lookahead instead *measures* per-word emission delay from each word's forced-aligned acoustic end to the end of the audio consumed when the word is committed, over correctly recognized words only and without compute time (**O**, CLM-030). That is $L_{\text{commit}} - t_c - t_n$ measured directly, including any deferral, and it censors wrong words.
 

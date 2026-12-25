@@ -938,7 +938,7 @@ $$L_{kv}^{\max} = \frac{M_{kv}^{\text{avail}}}{KV_{req}}$$
 where:
 - $KV_{req}$: per-request peak KV bytes (bytes)
 - $L_{kv}^{\max}$: memory-bound concurrent sequences (requests)
-- $M_{kv}^{	ext{avail}}$: available KV memory (same byte units as $KV_{req}$)
+- $M_{kv}^{\text{avail}}$: available KV memory (same byte units as $KV_{req}$)
 - $2$: one K and one V tensor
 - $N_{layers}$: transformer layers
 - $H_{kv}$: KV heads (fewer than query heads under grouped-query attention)
