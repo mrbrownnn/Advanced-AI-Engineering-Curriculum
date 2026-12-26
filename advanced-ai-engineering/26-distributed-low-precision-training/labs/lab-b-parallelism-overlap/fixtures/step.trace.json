@@ -1,0 +1,228 @@
+{
+ "traceEvents": [
+  {
+   "name": "aux_0",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 0.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer7",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 0.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 0
+   }
+  },
+  {
+   "name": "aux_1",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 15000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer6",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 15000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 0
+   }
+  },
+  {
+   "name": "aux_2",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 30000.0,
+   "dur": 16800.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer5",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 30000.0,
+   "dur": 18000.0,
+   "args": {
+    "grad_bucket": 1
+   }
+  },
+  {
+   "name": "allreduce_bucket0",
+   "cat": "collective",
+   "ph": "X",
+   "pid": 0,
+   "tid": 2,
+   "ts": 30000.0,
+   "dur": 29000.0,
+   "args": {
+    "bucket": 0
+   }
+  },
+  {
+   "name": "aux_3",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 46800.0,
+   "dur": 16033.333,
+   "args": {}
+  },
+  {
+   "name": "backward_layer4",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 48000.0,
+   "dur": 16833.333,
+   "args": {
+    "grad_bucket": 1
+   }
+  },
+  {
+   "name": "allreduce_bucket1",
+   "cat": "collective",
+   "ph": "X",
+   "pid": 0,
+   "tid": 2,
+   "ts": 64833.333,
+   "dur": 29000.0,
+   "args": {
+    "bucket": 1
+   }
+  },
+  {
+   "name": "aux_4",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 85000.0,
+   "dur": 15472.222,
+   "args": {}
+  },
+  {
+   "name": "backward_layer3",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 85000.0,
+   "dur": 16472.222,
+   "args": {
+    "grad_bucket": 2
+   }
+  },
+  {
+   "name": "aux_5",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 100472.222,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer2",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 101472.222,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 2
+   }
+  },
+  {
+   "name": "aux_6",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 115000.0,
+   "dur": 16505.556,
+   "args": {}
+  },
+  {
+   "name": "backward_layer1",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 116472.222,
+   "dur": 18000.0,
+   "args": {
+    "grad_bucket": 3
+   }
+  },
+  {
+   "name": "allreduce_bucket2",
+   "cat": "collective",
+   "ph": "X",
+   "pid": 0,
+   "tid": 2,
+   "ts": 116472.222,
+   "dur": 29000.0,
+   "args": {
+    "bucket": 2
+   }
+  },
+  {
+   "name": "aux_7",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 131505.556,
+   "dur": 16327.778,
+   "args": {}
+  },
+  {
+   "name": "backward_layer0",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 134472.222,
+   "dur": 16833.333,
+   "args": {
+    "grad_bucket": 3
+   }
+  },
+  {
+   "name": "allreduce_bucket3",
+   "cat": "collective",
+   "ph": "X",
+   "pid": 0,
+   "tid": 2,
+   "ts": 151305.556,
+   "dur": 29000.0,
+   "args": {
+    "bucket": 3
+   }
+  }
+ ]
+}

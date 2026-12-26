@@ -449,6 +449,8 @@ How does memory converge under retries, concurrent corrections, expiry, deletion
 
 **Concepts & Definitions:**
 
+Memory needs two separate policies: one decides what may be stored, the other decides what may be used.
+
 **Write policy:**
 
 - Asks whether an event is eligible, novel, durable, attributable, consented, and safe to retain.
@@ -541,7 +543,10 @@ Interpretation:
   - Both are rejected by the base-version check, and step 8 has a second guard in the operation ID.
   - Under last-writer-wins, step 7 resurrects the record.
 - Step 9 shows that deletion is not finished when the canonical store has the tombstone. Until the index converges, the read path must validate hits against canonical state.
-- Step 10: collecting the tombstone early reopens steps 7 and 8, because a write with base "none" would be accepted as a new record.
+- Step 10: collecting the tombstone early removes the only record of the deletion.
+  - A delayed write with base "none" is then accepted as a new record. Steps 7 and 8 carry base 5 and base 4, so they are still rejected while the key is empty.
+  - If a new record for the key restarts at version 1, it can reach version 4 or 5 again. A delayed write with that base then matches and restores deleted data (an ABA problem).
+  - Never reuse version numbers: after collection, continue above the highest version ever removed.
 
 Limits:
 

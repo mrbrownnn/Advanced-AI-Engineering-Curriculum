@@ -7,6 +7,7 @@ patterns; only the source layout changes. Kernel = PyTorch's strided copy
 
     python experiments/gpu_bandwidth.py --out /content/drive/MyDrive/aie-labs/02/lab-a
 """
+# REQUIRES: GPU
 import argparse
 import sys
 from pathlib import Path

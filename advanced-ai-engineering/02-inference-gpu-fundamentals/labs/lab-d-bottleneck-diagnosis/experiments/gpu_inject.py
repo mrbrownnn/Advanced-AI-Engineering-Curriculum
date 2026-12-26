@@ -9,6 +9,7 @@ on Colab; never attempt). Those stay synthetic-only (fixtures/gen_traces.py).
 
     python experiments/gpu_inject.py --out /content/drive/MyDrive/aie-labs/02/lab-d
 """
+# REQUIRES: GPU
 import argparse
 import json
 import sys

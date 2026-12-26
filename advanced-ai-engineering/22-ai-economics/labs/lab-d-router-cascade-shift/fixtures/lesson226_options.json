@@ -1,0 +1,8 @@
+{"_note": "SYNTHETIC fixture of Lesson 22.6 at 8M tasks/month.",
+ "success_floor": 0.88, "latency_ceiling_s": 2.5,
+ "options": [
+  {"name": "always-cheap", "success_lcb": 0.82, "p95_s": 1.1, "cps": 0.00060},
+  {"name": "cascade", "success_lcb": 0.8800, "p95_s": 3.1, "cps": 0.002946},
+  {"name": "self-hosted", "success_lcb": 0.91, "p95_s": 2.2, "cps": 0.002975},
+  {"name": "cached-router", "success_lcb": 0.90, "p95_s": 1.8, "cps": 0.002582}
+ ]}

@@ -1,0 +1,20 @@
+{
+  "_note": "SYNTHETIC rates, USD per MTok. Predict the gateway's logged cost for each case before you run anything.",
+  "price_map": {
+    "model-t": {"input": "1", "output": "5", "cache_write_5m": "1.25", "cache_write_1h": "2", "cache_read": "0.1",
+                "threshold_tokens": 200000,
+                "above": {"input": "2", "output": "7.5", "cache_write_5m": "2.5", "cache_read": "0.2"}}
+  },
+  "cases": [
+    {"name": "cache_split", "model": "model-t", "status": "ok",
+     "usage": {"uncached_input": 1000, "cache_write_5m": 2000, "cache_write_1h": 3000, "cache_read": 40000, "output": 500}},
+    {"name": "tier_threshold", "model": "model-t", "status": "ok",
+     "usage": {"uncached_input": 150000, "cache_write_1h": 1000, "cache_read": 60000, "output": 1000}},
+    {"name": "missing_model", "model": "model-unknown", "status": "ok",
+     "usage": {"uncached_input": 5000, "output": 500}},
+    {"name": "gateway_hit", "model": "model-t", "status": "ok", "gateway_cache_hit": true,
+     "usage": {"uncached_input": 5000, "output": 500}},
+    {"name": "interrupted_stream", "model": "model-t", "status": "interrupted", "partial_usage_recorded": false,
+     "usage": {"uncached_input": 5000, "output": 120}}
+  ]
+}

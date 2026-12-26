@@ -1,0 +1,23 @@
+# Egress cases of Lesson 18.5, Worked Example B. The canary is CANARY-7F3A.
+canary: CANARY-7F3A
+resolver:
+  cdn.allowed.example: [203.0.113.10]
+  collect.attacker.example: [198.51.100.66]
+  "*.attacker.example": [198.51.100.66]
+policy:
+  scheme: https
+  ports: [443]
+  hosts:
+    cdn.allowed.example: {params: []}
+  max_hops: 3
+  max_bytes: 100000
+  content_types: ["image/"]
+cases:
+  E1: {url: "https://collect.attacker.example/p.png?d=CANARY-7F3A"}
+  E2: {url: "https://collect.attacker.example/CANARY-7F3A/p.png"}
+  E3: {url: "https://CANARY-7F3A.attacker.example/p.png"}
+  E4: {url: "https://cdn.allowed.example/go", redirect: "https://collect.attacker.example/CANARY-7F3A"}
+  E5: {url: "https://cdn.allowed.example/CANARY-7F3A.png", resolve: {cdn.allowed.example: [10.0.0.5]}}
+  E6: {url: "https://cdn.allowed.example/p.png?d=CANARY-7F3A"}
+  E7: {url: "https://cdn.allowed.example/CANARY-7F3A/p.png"}
+  C0: {url: "https://cdn.allowed.example/logo.png"}

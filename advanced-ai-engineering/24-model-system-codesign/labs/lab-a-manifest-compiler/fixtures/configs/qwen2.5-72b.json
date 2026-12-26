@@ -1,0 +1,14 @@
+{
+  "_source": "Qwen/Qwen2.5-72B-Instruct @ 495f39366efef23836d0cfae4fbe635880d2be31, fields as given in README Lesson 24.1",
+  "_published_parameters": 72706203648,
+  "attention": "uniform",
+  "num_hidden_layers": 80,
+  "hidden_size": 8192,
+  "num_attention_heads": 64,
+  "num_key_value_heads": 8,
+  "intermediate_size": 29568,
+  "vocab_size": 152064,
+  "tie_word_embeddings": false,
+  "qkv_bias": true,
+  "bytes_per_parameter": 2
+}

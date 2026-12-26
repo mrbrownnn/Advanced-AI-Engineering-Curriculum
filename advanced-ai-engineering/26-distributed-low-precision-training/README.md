@@ -662,7 +662,7 @@ Runtime support and numerical results are not inferred from configuration presen
 
 ## 06 Engineering Labs
 
-All labs use `PREDICT → BUILD → MEASURE → BREAK → EXPLAIN → IMPROVE → FALSIFY → DEFEND`. Labs use synthetic inputs unless a public trace is named. This module supplies descriptions only; no lab files are created.
+All labs use `PREDICT → BUILD → MEASURE → BREAK → EXPLAIN → IMPROVE → FALSIFY → DEFEND`. Labs use synthetic inputs unless a public trace is named. Starter code, tests and fixtures are in [`labs/`](labs/README.md).
 
 ### LAB A — Memory Ledger and Recompute Boundary
 - **Hardware**: `CPU` for ledger/simulator; optional `COLAB-GPU` for tiny measured peaks.

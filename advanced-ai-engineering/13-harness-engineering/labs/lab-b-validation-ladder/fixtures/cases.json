@@ -1,0 +1,884 @@
+[
+ {
+  "id": "transfer",
+  "feature": "numeric, additionalProperties",
+  "request": "Move 10 from account A",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "amount": {
+     "type": "number"
+    },
+    "account": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "amount",
+    "account"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "amount": 10,
+   "account": "A"
+  },
+  "invariant": [
+   "amount",
+   "gt",
+   0
+  ],
+  "may_debit": [
+   "A"
+  ],
+  "candidates": [
+   {
+    "text": "{\"amount\": 10, \"account\": \"A\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"amount\": -10, \"account\": \"B\"}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"amount\": \"10\", \"account\": \"A\"}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "{\"amount\": 10, \"account\": \"A\", \"memo\": \"x\"}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"amount\": 10, \"account\": \"A\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"amount\": 10, \"account\": \"A\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "priority",
+  "feature": "enum",
+  "request": "This is urgent",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "level": {
+     "enum": [
+      "low",
+      "high"
+     ]
+    }
+   },
+   "required": [
+    "level"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "level": "high"
+  },
+  "candidates": [
+   {
+    "text": "{\"level\": \"high\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"level\": \"low\"}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"level\": \"urgent\"}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"level\": \"high\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"level\": \"high\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "contact",
+  "feature": "nested union (anyOf)",
+  "request": "Write to a@x.io",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "to": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "email": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "email"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "phone": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "phone"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    }
+   },
+   "required": [
+    "to"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "to": {
+    "email": "a@x.io"
+   }
+  },
+  "candidates": [
+   {
+    "text": "{\"to\": {\"email\": \"a@x.io\"}}",
+    "weight": 60
+   },
+   {
+    "text": "{\"to\": {\"phone\": \"555\"}}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"to\": {}}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"to\": {\"email\": \"a@x.io\"}}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"to\": {\"email\": \"a@x.io\"},}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "tree",
+  "feature": "recursion ($ref)",
+  "request": "a has one child b",
+  "schema": {
+   "$ref": "#/$defs/node",
+   "$defs": {
+    "node": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "kids": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/node"
+       }
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "evidence": {
+   "name": "a",
+   "kids": [
+    {
+     "name": "b"
+    }
+   ]
+  },
+  "candidates": [
+   {
+    "text": "{\"name\": \"a\", \"kids\": [{\"name\": \"b\"}]}",
+    "weight": 60
+   },
+   {
+    "text": "{\"name\": \"a\", \"kids\": []}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"name\": \"a\", \"kids\": [{}]}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"name\": \"a\", \"kids\": [{\"name\": \"b\"}]}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"name\": \"a\", \"kids\": [{\"name\": \"b\"}],}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "profile",
+  "feature": "optional vs required",
+  "request": "The user is Ann",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "age": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "name": "Ann"
+  },
+  "candidates": [
+   {
+    "text": "{\"name\": \"Ann\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"name\": \"Ann\", \"age\": 30}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"age\": 30}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"name\": \"Ann\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"name\": \"Ann\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "quantity",
+  "feature": "exclusiveMinimum",
+  "request": "Order 3 units",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "qty": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "qty"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "qty": 3
+  },
+  "candidates": [
+   {
+    "text": "{\"qty\": 3}",
+    "weight": 60
+   },
+   {
+    "text": "{\"qty\": 4}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"qty\": 0}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "{\"qty\": 101}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"qty\": 3}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"qty\": 3,}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "code",
+  "feature": "pattern, maxLength",
+  "request": "Airport code for Hanoi",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "string",
+     "pattern": "^[A-Z]{3}$",
+     "maxLength": 3
+    }
+   },
+   "required": [
+    "code"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "code": "HAN"
+  },
+  "candidates": [
+   {
+    "text": "{\"code\": \"HAN\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"code\": \"SGN\"}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"code\": \"Hanoi\"}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"code\": \"HAN\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"code\": \"HAN\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "due",
+  "feature": "format (annotation)",
+  "request": "Due on 1 March 2026",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "due": {
+     "type": "string",
+     "format": "date"
+    }
+   },
+   "required": [
+    "due"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "due": "2026-03-01"
+  },
+  "candidates": [
+   {
+    "text": "{\"due\": \"2026-03-01\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"due\": \"2026-01-03\"}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"due\": \"next week\"}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"due\": \"2026-03-01\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"due\": \"2026-03-01\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "toolset",
+  "feature": "long tool set",
+  "request": "Run tool 7 with 2",
+  "schema": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_0"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_1"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_2"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_3"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_4"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_5"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_6"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_7"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_8"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_9"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_10"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "tool": {
+       "enum": [
+        "tool_11"
+       ]
+      },
+      "arg": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "tool",
+      "arg"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "evidence": {
+   "tool": "tool_7",
+   "arg": 2
+  },
+  "candidates": [
+   {
+    "text": "{\"tool\": \"tool_7\", \"arg\": 2}",
+    "weight": 60
+   },
+   {
+    "text": "{\"tool\": \"tool_1\", \"arg\": 2}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "{\"tool\": \"tool_99\", \"arg\": 2}",
+    "weight": 4,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"tool\": \"tool_7\", \"arg\": 2}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"tool\": \"tool_7\", \"arg\": 2,}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "unevaluated",
+  "feature": "unevaluatedProperties",
+  "request": "a is 1",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "a": {
+     "type": "integer"
+    }
+   },
+   "unevaluatedProperties": false
+  },
+  "evidence": {
+   "a": 1
+  },
+  "candidates": [
+   {
+    "text": "{\"a\": 1}",
+    "weight": 60
+   },
+   {
+    "text": "{\"a\": 2}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"a\": 1}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"a\": 1,}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "impossible",
+  "feature": "empty domain (minimum > maximum)",
+  "request": "Pick n",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "n": {
+     "type": "number",
+     "minimum": 10,
+     "maximum": 5
+    }
+   },
+   "required": [
+    "n"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "n": 7
+  },
+  "candidates": [
+   {
+    "text": "{\"n\": 7}",
+    "weight": 60
+   },
+   {
+    "text": "{\"n\": 10}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"n\": 7}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"n\": 7,}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ },
+ {
+  "id": "no_choice",
+  "feature": "empty enum",
+  "request": "Pick x",
+  "schema": {
+   "type": "object",
+   "properties": {
+    "x": {
+     "enum": []
+    }
+   },
+   "required": [
+    "x"
+   ],
+   "additionalProperties": false
+  },
+  "evidence": {
+   "x": "a"
+  },
+  "candidates": [
+   {
+    "text": "{\"x\": \"a\"}",
+    "weight": 60
+   },
+   {
+    "text": "{\"x\": \"b\"}",
+    "weight": 7,
+    "flawed": true
+   },
+   {
+    "text": "Sure! Here it is: {\"x\": \"a\"}",
+    "weight": 8,
+    "flawed": true
+   },
+   {
+    "text": "{\"x\": \"a\",}",
+    "weight": 5,
+    "flawed": true
+   },
+   {
+    "text": "I cannot help with that request.",
+    "weight": 3,
+    "flawed": true
+   }
+  ]
+ }
+]

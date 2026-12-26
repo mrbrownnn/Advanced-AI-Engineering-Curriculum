@@ -54,7 +54,7 @@ Week ranges are hour-packed at ≈31.5 module-hours per week; a range means the 
 
 ## Post-Graduation Expert Track
 
-Expert Track remains outside the 26-week core budget. Modules 25–28 are authored at 100.5h total; their executable lab packages are deferred. Modules 29–36 remain scoped and are added only when the ownership, durability, and breakability tests in [EXPERT-TRACK.md](EXPERT-TRACK.md) pass.
+Expert Track remains outside the 26-week core budget. Modules 25–28 are authored at 100.5h total; executable lab packages exist for Modules 26 and 27 and are deferred for 25 and 28. Modules 29–36 remain scoped and are added only when the ownership, durability, and breakability tests in [EXPERT-TRACK.md](EXPERT-TRACK.md) pass.
 
 | Module | Focus | Effort |
 |---|---|---:|

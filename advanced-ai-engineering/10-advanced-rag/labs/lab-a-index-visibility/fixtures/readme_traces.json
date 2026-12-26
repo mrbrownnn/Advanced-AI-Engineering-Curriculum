@@ -1,0 +1,25 @@
+{
+  "traces": [
+    {"name": "reordered retry", "events": [["upsert",2,"hA"],["upsert",1,"hB"],["upsert",2,"hA"]],
+     "decisions": ["ACCEPT","STALE","DUPLICATE"], "final": ["live",2,"hA"]},
+    {"name": "same order, different tail", "events": [["upsert",2,"hA"],["upsert",2,"hA"],["upsert",1,"hB"]],
+     "decisions": ["ACCEPT","DUPLICATE","STALE"], "final": ["live",2,"hA"]},
+    {"name": "duplicate create", "events": [["create",1,"hA"],["create",1,"hA"],["create",1,"hB"]],
+     "decisions": ["ACCEPT","DUPLICATE","CONFLICT"], "final": ["live",1,"hA"]},
+    {"name": "delete then delayed upsert", "events": [["upsert",3,"hA"],["delete",4,null],["upsert",3,"hA"]],
+     "decisions": ["ACCEPT","ACCEPT","STALE"], "final": ["tombstone",4,null]},
+    {"name": "guided practice (a)", "events": [["create",1,"hA"],["upsert",3,"hB"],["upsert",2,"hC"],["delete",3,null]],
+     "decisions": ["ACCEPT","ACCEPT","STALE","CONFLICT"], "final": ["live",3,"hB"]}
+  ],
+  "mastery_events": [
+    [0, "upsert", "doc-7", 4, "h4", "ACCEPT"],
+    [3, "upsert", "doc-7", 5, "h5", "ACCEPT"],
+    [4, "upsert", "doc-7", 4, "h4", "STALE"],
+    [10, "delete", "doc-9", 8, null, "ACCEPT"],
+    [12, "create", "doc-11", 1, "hA", "ACCEPT"],
+    [12, "create", "doc-11", 1, "hA", "DUPLICATE"],
+    [400, "upsert", "doc-9", 7, "h7", "STALE"],
+    [410, "upsert", "doc-11", 1, "hB", "CONFLICT"],
+    [415, "upsert", "doc-7", 6, "h6", "ACCEPT"]
+  ]
+}

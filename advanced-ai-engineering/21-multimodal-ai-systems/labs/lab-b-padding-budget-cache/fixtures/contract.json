@@ -1,0 +1,10 @@
+{
+  "processor_config": {"max_pixels": 1003520, "patch": 14, "merge": 2},
+  "processor_code_version": "synthetic-1",
+  "encoder_weights": "enc-a",
+  "model": "toy-vlm",
+  "adapter": "none",
+  "position_semantics": "mrope-v1",
+  "tenant": "tenant-a",
+  "output_shape": [1222, 16]
+}

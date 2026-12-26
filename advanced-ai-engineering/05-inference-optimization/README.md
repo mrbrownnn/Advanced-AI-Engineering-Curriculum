@@ -189,7 +189,7 @@ where:
 - $s^{(t)}_j$: scaled score (dimensionless)
 - $m_t$, $m_{t-1}$: current and prior running score maxima (dimensionless)
 - $\alpha_t$: rescale factor (dimensionless)
-- $	ilde p^{(t)}_j$: unnormalized probability weight (dimensionless)
+- $\tilde p^{(t)}_j$: unnormalized probability weight (dimensionless)
 
 $$
 \ell_t=\alpha_t\,\ell_{t-1}+\sum_j\tilde p^{(t)}_j,\qquad
@@ -687,9 +687,9 @@ where:
 The cycle commits random reward $A$ output tokens. Under stationary ergodic renewal-style cycles with finite expectations (**D**, CLM-011):
 
 $$
-\text{token rate}=\frac{\mathbb{E}[A]}{\mathbb{E}[T_{cycle}]},
+r=\frac{\mathbb{E}[A]}{\mathbb{E}[T_{cycle}]},
 \qquad
-\text{time/token}=\frac{\mathbb{E}[T_{cycle}]}{\mathbb{E}[A]}.
+t_{tok}=\frac{\mathbb{E}[T_{cycle}]}{\mathbb{E}[A]}.
 $$
 
 where:

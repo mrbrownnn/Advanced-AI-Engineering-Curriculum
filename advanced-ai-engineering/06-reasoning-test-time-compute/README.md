@@ -609,7 +609,7 @@ Verifier validation includes score semantics, calibration, ranking/discriminatio
 - *Expected Evidence*:
   - (a) $0.70$, $0.56$, $28/35=0.80$, and $0.14$.
   - (b) Frozen verifier and independent-label revisions, calibration/ranking results, adversarial false positives, and abstention handling.
-  - Knowledge check (1): a score–correctness gap that widens with search pressure on held-out, independently judged items, with repeated exploitable features in selected outputs, points to gaming; a gap flat across search pressure points to noise.
+  - Knowledge check (1): a score–correctness gap that widens with search pressure on held-out, independently judged items, with repeated exploitable features in selected outputs, points to gaming. A widening gap alone is not enough: picking the maximum of more noisy scores also raises the winning score, with no adversary. Under pure noise, selected correctness stays flat and the selected errors share no exploitable feature.
   - Knowledge check (2): step labels can encode an annotation policy, and a chain can reach a right answer through a step the process verifier rejects, or a wrong one through steps it accepts.
 - *Common Failure*: Validating a verifier against its own labels or score; reporting candidate-level precision as selected accuracy.
 - *Diagnostic Hint*: What truth source is independent of the selection mechanism? Is your unit the item or the candidate?

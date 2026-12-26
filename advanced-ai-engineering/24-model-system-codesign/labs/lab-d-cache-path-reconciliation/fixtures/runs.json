@@ -1,0 +1,10 @@
+[
+  {"name": "r1", "model": "qwen2.5-72b", "tp": 8, "block_size": 16, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 68, "available_kv_bytes": 53431291331, "num_blocks": 81529, "max_concurrency": 159.24},
+  {"name": "r2", "model": "qwen2.5-72b", "tp": 8, "block_size": 64, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 68, "available_kv_bytes": 53431291331, "num_blocks": 20382, "max_concurrency": 159.23},
+  {"name": "r3", "model": "qwen2.5-72b", "tp": 16, "block_size": 16, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 68, "available_kv_bytes": 62057857803, "num_blocks": 94692, "max_concurrency": 184.95},
+  {"name": "r4", "model": "qwen2.5-72b", "tp": 16, "block_size": 64, "max_model_len": 32768, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 68, "available_kv_bytes": 62057857803, "num_blocks": 23673, "max_concurrency": 46.24},
+  {"name": "r5", "model": "qwen2.5-7b", "tp": 1, "block_size": 16, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 21, "available_kv_bytes": 6651625350, "num_blocks": 7249, "max_concurrency": 14.16},
+  {"name": "r6", "model": "qwen2.5-7b", "tp": 1, "block_size": 16, "max_model_len": 32768, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 21, "available_kv_bytes": 6651625350, "num_blocks": 7249, "max_concurrency": 3.54},
+  {"name": "r7", "model": "qwen2.5-7b", "tp": 1, "block_size": 16, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 21, "available_kv_bytes": 6651625350, "num_blocks": 14499, "max_concurrency": 28.32},
+  {"name": "r8", "model": "deepseek-v3", "tp": 16, "block_size": 16, "max_model_len": 8192, "kv_dtype_bytes": 2, "usable_gib_per_gpu": 68, "available_kv_bytes": 27777345833, "num_blocks": 22234, "max_concurrency": 43.43}
+]

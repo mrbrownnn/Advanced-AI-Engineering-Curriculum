@@ -1,0 +1,10 @@
+{
+  "_note": "Synthetic model catalog. The names, dates and capabilities are invented. The parameter rule copies the documented behaviour quoted in Lesson 17.1.",
+  "param_defaults": {"temperature": 1.0, "top_p": null, "top_k": null},
+  "aliases": {"synth-latest": "synth-b-20260301"},
+  "models": {
+    "synth-a-20250101": {"generation": 4.5, "retires": "2026-12-01", "rejects_nondefault": [], "capabilities": ["tools", "structured_output"]},
+    "synth-b-20260301": {"generation": 4.7, "retires": null, "rejects_nondefault": ["temperature", "top_p", "top_k"], "capabilities": ["tools", "structured_output"]},
+    "synth-c-20260501": {"generation": 4.6, "retires": "2027-06-01", "rejects_nondefault": [], "capabilities": ["tools"]}
+  }
+}

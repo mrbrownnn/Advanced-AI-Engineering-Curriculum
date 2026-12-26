@@ -1,0 +1,10 @@
+{
+  "constraints": {"max_access_violations": 0, "max_stale_rate": 0.01, "max_p95_s": 4.0, "min_quality": 0.80},
+  "weights": {"lambda_l": 0.02, "lambda_c": 5.0},
+  "routes": {
+    "RAG":       {"quality": 0.82, "p95_s": 2.1, "cost_usd": 0.004, "stale_rate": 0.004, "access_violations": 0},
+    "LC":        {"quality": 0.88, "p95_s": 6.5, "cost_usd": 0.030, "stale_rate": 0.004, "access_violations": 0},
+    "Hybrid":    {"quality": 0.86, "p95_s": 3.6, "cost_usd": 0.012, "stale_rate": 0.004, "access_violations": 0},
+    "LC cached": {"quality": 0.87, "p95_s": 3.2, "cost_usd": 0.010, "stale_rate": 0.025, "access_violations": 0}
+  }
+}

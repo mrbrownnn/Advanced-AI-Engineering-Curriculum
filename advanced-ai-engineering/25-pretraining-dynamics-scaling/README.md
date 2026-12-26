@@ -399,8 +399,8 @@ Can a learning rate tuned on a 40M-parameter proxy be used unchanged on a 7B tar
 - **Maximal Update Parametrization (μP)**: per-layer scaling of initialization, multipliers, and Adam learning rate so that updates stay order-one as width grows (**O**, CLM-016).
 
   - Tensor Programs V, Table 3:
-    - Adam LR: 1 for input weights and biases; $1/	ext{fan-in}$ for hidden and output weights.
-    - Init variance: $1/	ext{fan-in}$ for input and hidden; $1/	ext{fan-in}^2$ for output.
+    - Adam LR: 1 for input weights and biases; $1/\text{fan-in}$ for hidden and output weights.
+    - Init variance: $1/\text{fan-in}$ for input and hidden; $1/\text{fan-in}^2$ for output.
 
   - The equivalent Table 8 form puts a $1/\text{fan-in}$ multiplier on the output layer.
   - Attention uses $q^\top k/d$ instead of $q^\top k/\sqrt d$ ($q, k$ query/key vectors, $d$ head dimension).

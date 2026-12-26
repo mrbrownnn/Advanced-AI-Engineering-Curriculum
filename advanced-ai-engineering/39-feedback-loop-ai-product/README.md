@@ -663,7 +663,9 @@ Symbols: $Y$: per-user outcome;
 
 *Sample size (unpaired, two arms).*
 
-$$n_{arm}\approx\frac{2(z_{1-\alpha/2}+z_{1-\beta})^2\sigma^2}{\delta^2}=15.70\,\frac{\sigma^2}{\delta^2}\quad(\alpha=0.05,\ 1-\beta=0.8).$$
+$$n_{arm}\approx\frac{2(z_{1-\alpha/2}+z_{1-\beta})^2\sigma^2}{\delta^2}\approx15.70\,\frac{\sigma^2}{\delta^2}\quad(\alpha=0.05,\ 1-\beta=0.8).$$
+
+The unrounded factor is 15.698. The worked numbers in this module use it, so they can differ from a 15.70 calculation in the last digits.
 
 where:
 

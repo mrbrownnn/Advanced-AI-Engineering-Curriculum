@@ -1,0 +1,9 @@
+{
+  "_note": "Crop, patch, extra tokens, strategy, max_pixels and query count are the values Lesson 21.2 states. The five LLaVA-NeXT grid pinpoints and Qwen2-VL min_pixels are not listed there: check them against the checkpoint config at the pinned revision.",
+  "llava15": {"arch": "llava", "crop": 336, "patch": 14, "extra_tokens": 1, "strategy": "default"},
+  "llava_next": {"arch": "llava_next", "crop": 336, "patch": 14, "extra_tokens": 1, "strategy": "default",
+                 "grid_pinpoints": [[336, 672], [672, 336], [672, 672], [1008, 336], [336, 1008]]},
+  "qwen2vl_class_default": {"arch": "qwen2vl", "patch": 14, "merge": 2, "min_pixels": 3136, "max_pixels": 1003520},
+  "qwen2vl_checkpoint": {"arch": "qwen2vl", "patch": 14, "merge": 2, "min_pixels": 3136, "max_pixels": 12845056},
+  "blip2": {"arch": "blip2", "num_query_tokens": 32}
+}

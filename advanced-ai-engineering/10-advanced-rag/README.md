@@ -229,8 +229,8 @@ $$
 where:
 - $t_w$: write acknowledgement time (s);
 - $t_v$: first query-visible time (s);
-- $t_{	ext{ev}}$: source-event time (s);
-- $L_{	ext{vis}}$: visibility lag (s).
+- $t_{\text{ev}}$: source-event time (s);
+- $L_{\text{vis}}$: visibility lag (s).
 
 - This is an identity (add and subtract $t_w$), so it always holds for one event.
 - It does not give a per-stage breakdown inside each bracket; decomposing into stage times requires the actual dependency graph, because work may overlap.
@@ -1100,7 +1100,7 @@ Design Advanced RAG for mutable technical and policy documentation with tenant A
 | Access (hard) | zero cross-tenant evidence in context or citations |
 | Latency and cost | p95 end-to-end $\le4.0$ s; mean cost $\le0.015$ USD per query |
 | Quality floor | correct-with-complete-support rate $\ge0.80$ on the answerable set; abstain on the no-answer set |
-| Maximum event delay / replay window | 15 minutes |
+| Maximum age of a delayed or replayed event (delay and replay window combined) | 15 minutes |
 
 **Source-change fixture.** The design must give the expected decision for each event and the final state per document. Events are listed in *arrival* order; versions are assigned by the source.
 
@@ -1167,7 +1167,7 @@ Reviewers use these to check decisions and arithmetic. A submission with differe
   - With no retained generations, pinning to the older state is impossible.
   - Acceptable decisions: wait for the vector index within the deadline; or exclude `doc-7` and mark the answer partial if it was needed; or abstain.
   - Combining v5 chunks with v6 text violates the consistency constraint.
-- **Conflict fixture:** 90 EUR cited to S3 at 2026-03-15. At 2026-04-15 the answer is 90 EUR under rule 4 as written, or UNRESOLVED (120 EUR and 90 EUR) under the stricter variant. Either is accepted if the variant is declared; 150 EUR is not.
+- **Conflict fixture:** 90 EUR cited to S3 at 2026-03-15 under rule 4 as written. The stricter variant, applied consistently, is UNRESOLVED there too (100 EUR from S1 and 90 EUR from S3), because S1 became valid after S3 and no record confirms S3. At 2026-04-15 the answer is 90 EUR under rule 4 as written, or UNRESOLVED (120 EUR and 90 EUR) under the stricter variant. Either is accepted if the variant is declared; 150 EUR is not.
 - **Citation arithmetic:** for a table shaped like Lesson 10.5 Answer 1, correctness $2/3$, support completeness $2/4$, coverage $3/4$.
 
 ### Rubric Dimensions

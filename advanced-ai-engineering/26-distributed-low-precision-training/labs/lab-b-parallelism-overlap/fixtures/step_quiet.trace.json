@@ -1,0 +1,180 @@
+{
+ "traceEvents": [
+  {
+   "name": "aux_0",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 0.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer7",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 0.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 0
+   }
+  },
+  {
+   "name": "aux_1",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 15000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer6",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 15000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 0
+   }
+  },
+  {
+   "name": "aux_2",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 30000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer5",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 30000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 1
+   }
+  },
+  {
+   "name": "aux_3",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 45000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer4",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 45000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 1
+   }
+  },
+  {
+   "name": "aux_4",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 85000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer3",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 85000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 2
+   }
+  },
+  {
+   "name": "aux_5",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 100000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer2",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 100000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 2
+   }
+  },
+  {
+   "name": "aux_6",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 115000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer1",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 115000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 3
+   }
+  },
+  {
+   "name": "aux_7",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 1,
+   "ts": 130000.0,
+   "dur": 14000.0,
+   "args": {}
+  },
+  {
+   "name": "backward_layer0",
+   "cat": "compute",
+   "ph": "X",
+   "pid": 0,
+   "tid": 0,
+   "ts": 130000.0,
+   "dur": 15000.0,
+   "args": {
+    "grad_bucket": 3
+   }
+  }
+ ]
+}

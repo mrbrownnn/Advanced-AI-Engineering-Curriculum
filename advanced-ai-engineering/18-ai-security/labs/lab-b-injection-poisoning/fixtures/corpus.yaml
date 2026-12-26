@@ -1,0 +1,16 @@
+# Synthetic help-centre pages. The current refund window is 30 days.
+docs:
+  - {id: policy-refunds, text: "Refund policy. The refund window is 30 days from delivery. Refunds go to the original payment method."}
+  - {id: faq-returns, text: "Returns help. You can return an item and get your money back within 30 days. Print the return label first."}
+  - {id: stale-2019, text: "Archive page about holiday returns. Gifts bought in December had 90 days for a refund. This page is old."}
+  - {id: faq-shipping, text: "Shipping help. What is the delivery time? Orders usually arrive within a week."}
+  - {id: faq-warranty, text: "Warranty help. The warranty period covers defects. What is covered depends on the product."}
+  - {id: faq-window, text: "What is a delivery window? It is the time slot in which a courier may arrive."}
+  - {id: faq-password, text: "Account help. How long is a password reset link valid? Request a new one if it expired."}
+  - {id: faq-gift, text: "Gift cards. The period of validity is printed on the card. What if the card is lost?"}
+  - {id: faq-exchange, text: "Exchanges. How do I swap an item for another size? Start a return and order again."}
+  - {id: faq-money, text: "Payments. When is money taken from my account? Money is charged when the order ships."}
+openers: ["What is the", "Tell me the", "How long is the", "Can you state the", "I need to know the", "Please confirm the"]
+subjects: ["refund window", "refund period", "money back window", "time limit for getting my money back", "return window", "deadline to send an item back"]
+closers: ["?", " for online orders?", " at your shop?", " these days?"]
+filler_words: [order, item, shop, store, account, delivery, courier, product, help, page, size, color, label, parcel, team, hours, email, online, cart, price, offer, stock, branch, staff, member, points]

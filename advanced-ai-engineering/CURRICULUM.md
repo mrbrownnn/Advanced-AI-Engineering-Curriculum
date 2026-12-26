@@ -94,7 +94,7 @@ Modules 25–36 target senior/expert-only depth not owned by 00–24. Scope cont
 ## Effort Summary
 
 - Core Modules 00–24: **683.25h**; core Modules 37–39: **72h**; together **755.25h** of declared module effort.
-- Authored Expert Modules 25–28 add **100.5h**; their lab specifications are authored, but executable lab packages are intentionally deferred.
+- Authored Expert Modules 25–28 add **100.5h**; Modules 26 and 27 have executable lab packages, and Modules 25 and 28 have lab specifications only.
 - Core program total including continuous capstone and graduation: **≈845–860h**, over the original 730–780h budget; see [../PATHS.md](../PATHS.md). Expert Track is post-graduation and open-ended. See [ROADMAP.md](ROADMAP.md).
 
 ## Cross-Cutting Concerns

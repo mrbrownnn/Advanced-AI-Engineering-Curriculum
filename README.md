@@ -33,7 +33,7 @@ If you want to answer these with numbers instead of guesses, this repo is for yo
 | **32 core and expert modules** | Model internals, inference, retrieval, agents, evals, security, cost, and training systems |
 | **38 satellite modules** | Vision-language, speech, generative media, and world models |
 | **A production incident in every core and expert module** | Symptoms first; you find the cause |
-| **22 lab packages** | Modules 00–04, most with starter code and tests. Later modules have written lab specs |
+| **125 hands-on labs** | Starter code, tests, and answer keys for 30 of the 32 core and expert modules. Almost all run on a laptop CPU. Many hide a bug for you to find |
 | **Traceable claims** | Core modules label key claims and link them to a source registry |
 
 ## How you learn
@@ -160,7 +160,7 @@ There is also a [paper library](paper-library/), sorted by topic.
 This is a living curriculum, so here is what is and isn't done:
 
 - **Written:** all 32 core and expert modules, and all 38 satellite modules.
-- **Lab packages:** Modules 00–04 only. From Module 05 on, you build from the written lab spec.
+- **Labs:** 125 packages cover every core and expert module except 25 and 28, which have written lab specs only. Many labs use simulations or small toy models, and each one says so. Some optional GPU parts have not been run yet.
 - **Checks:** a [validator](advanced-ai-engineering/tools/validate_curriculum.py) checks the core modules' structure and evidence links. It cannot guarantee that every technical claim is correct.
 
 Found a mistake? [Open an issue](https://github.com/mrbrownnn/Advanced-AI-Engineering-Curriculum/issues) with a source or a counterexample. To add content, read [CONTRIBUTING.md](advanced-ai-engineering/CONTRIBUTING.md) first.

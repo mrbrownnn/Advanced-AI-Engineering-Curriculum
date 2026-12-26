@@ -776,7 +776,7 @@ Labs use synthetic or public data; record which.
 - **Objective**: For two failure classes (fact freshness and output format), compare prompting, retrieval, and a LoRA SFT adapter on quality, tokens per request, and update cost.
 - **Pre-Registered Hypothesis**: CLM-013, with $\delta$, cost unit prices, and the planning horizon declared before running.
 - **Independent Variables**: Intervention, failure class, fact updates made after training.
-- **Dependent Variables**: Paired accuracy on changed facts with intervals, retrieval recall on those items, format validity, tokens/request, and training, re-gating, and index update cost.
+- **Dependent Variables**: Paired accuracy on changed facts with intervals, accuracy on unchanged facts (an update can overwrite them), retrieval recall on those items, format validity, tokens/request, and training, re-gating, and index update cost.
 - **Break & Falsify**:
   - Make 20 fact updates that cannot be inferred from prior knowledge (e.g., new arbitrary policy codes).
   - Compare RAG against an SFT model retrained on them under the same allowed evidence.
