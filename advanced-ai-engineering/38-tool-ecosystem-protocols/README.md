@@ -820,7 +820,7 @@ where:
 2. Exposure grows with both how much is granted and for how long, so multiply and sum over intervals.
 3. Step-up keeps $|S_k|$ small until a scope is needed, at the price of one extra authorization round trip per elevation.
 
-*Assumptions*: scopes are weighted equally (weight them by impact for real use); no revocation before expiry. The measure is a proxy for blast radius, not a risk score.
+*Assumptions*: scopes are weighted equally (weight them by impact for real use); each step-up replaces the earlier token, which is no longer accepted, and the last token is discarded when the task ends. The measure is a proxy for blast radius, not a risk score.
 
 **Worked Example:**
 *Inputs* (synthetic): a server defines 4 scopes; token lifetime 3,600 s; the task needs `files:read` from the start and `files:write` from 1,800 s.
@@ -828,6 +828,7 @@ where:
 - *Challenged scope, then step-up to the union*:
   - $E=1\times1{,}800+2\times1{,}800=5{,}400$ scope-seconds.
   - $14{,}400/5{,}400=2.67\times$ less, for one extra round trip.
+  - If nothing is revoked and both tokens live for their full 3,600 s, $E=1\times3{,}600+2\times3{,}600=10{,}800$, only $1.33\times$ less.
 - *Audience*: the client requests the token with `resource=https://files.example/mcp`.
   - A second server at `https://tickets.example/mcp` receives that token by mistake.
   - With audience validation it rejects it;
@@ -1241,7 +1242,7 @@ Reviewers use these to check arithmetic, not to grade a design.
 - **Budget**: $n_{max}=\lfloor(20{,}000-286)/948\rfloor=\lfloor20.80\rfloor=20$ tools. A shortlist of $K=5$ costs $286+5\times948=5{,}026$ tokens per call, $30\times5{,}026=150{,}780$ per session. Chance rate at $K=5$, $N=240$: $5/240$, BoR maximum $\log_2(240/5)=5.58$ bits.
 - **Collisions**: 4 servers expose `search`; an unprefixed first-wins merge leaves 3 unreachable; a server-id prefix leaves 0.
 - **Staleness**: at $T=300$ s, $p_{stale}=0.17\%$, $4.05\%$, and $21.3\%$ for one change per day, hour, and 10 minutes.
-- **Scopes**: requesting all 12 scopes for 3,600 s is $43{,}200$ scope-seconds; two scopes for 1,800 s then four for 1,800 s is $10{,}800$, a $4\times$ reduction, under the equal-weight assumption.
+- **Scopes**: requesting all 12 scopes for 3,600 s is $43{,}200$ scope-seconds; two scopes for 1,800 s then four for 1,800 s is $10{,}800$, a $4\times$ reduction, under the equal-weight assumption and with each old token replaced at step-up. Without revocation it is $21{,}600$, a $2\times$ reduction.
 - **Audience**: under the fixture's default `AuthSettings`, the SDK middleware does not check token resource; the design must set `validate_token_resource=True` with `resource_server_url`, or use a verifier that checks audience, and LAB D must show it.
 
 ### Rubric Dimensions
