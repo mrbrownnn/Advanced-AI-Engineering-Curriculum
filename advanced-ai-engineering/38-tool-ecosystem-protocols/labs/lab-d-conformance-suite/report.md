@@ -1,0 +1,71 @@
+# Lab Report — Module 38, LAB D: Specification-Derived Conformance Suite and Pinned SDK Run
+
+> Fill sections 1–2 and **commit before running any experiment**. The git log is
+> your evidence that the prediction came first. Do not edit sections 1–2 after
+> running; record disagreements in section 5.
+
+## Lab-specific prompts (answer inside the sections below)
+
+- Before any run: for each of the seven requirements predict pass or fail for the pinned SDK under default and hardened configurations, and say what you based it on (static reading).
+- Results table: requirement, expected wire response, observed (mock), observed (SDK), default and hardened. Coverage |R_tested|/|R_relied|.
+- Log check: show that rejected values are absent and field names present.
+- For each divergence: what the client should do about it.
+- Trace questions (static, at `77001c96…`): (a) path from `_handle_call_tool` to `ToolManager.call_tool` for an unknown tool; (b) the same for a validation failure, and what is logged; (c) what `_handle_call_tool` re-raises; (d) which setting decides whether `_issued_for_this_resource` runs; (e) what happens when `get_tool_input_schema` raises; (f) what a duplicate `add_tool` returns. For each: file, symbol, entry path, static or executed, and whether it generalizes beyond this SDK.
+- List what you did not execute or verify.
+
+## 1 PREDICTION (commit before running)
+
+- **Claim under test** (atomic; population, boundary, estimand; label O/D/H):
+- **Predicted result** (quantitative, with units and direction):
+- **Why** (mechanism you expect):
+- **Falsifier** (the observation that would prove the prediction wrong):
+- **Confidence** (0–100%):
+
+## 2 DESIGN
+
+- Independent variables:
+- Dependent variables:
+- Controlled variables:
+- Experimental unit and `n` (what was independently assigned?):
+- Confounders and mitigation:
+- Practical threshold (smallest effect that changes a decision):
+
+## 3 ENVIRONMENT
+
+```yaml
+hardware: CPU | COLAB(<gpu>) | TRACE
+os: _
+python: _
+packages: _          # pinned versions
+commit: _            # git rev-parse HEAD
+dirty_tree: _        # git status --porcelain empty?
+seeds: _
+```
+
+## 4 RESULTS
+
+Raw data path(s), checksums, and the aggregation command. Tables with
+uncertainty at the correct unit. State quantile convention and failure
+semantics.
+
+## 5 PREDICTION vs OBSERVATION
+
+| Prediction | Observed | Gap | Explanation of gap |
+|---|---|---|---|
+
+Was the falsifier triggered? What did you learn that you did not expect?
+
+## 6 BREAK
+
+What you broke, what the system did, which invariant/test caught it (or why
+nothing did).
+
+## 7 EXPLAIN / IMPROVE / FALSIFY
+
+Competing explanations, the discriminating measurement, the change you made,
+and the same-boundary remeasurement.
+
+## 8 LIMITATIONS & TRANSFER
+
+What this result does **not** support. Under which workload would the
+conclusion change?
