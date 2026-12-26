@@ -1,0 +1,14 @@
+{
+  "_source": "Qwen2.5-7B-Instruct, fields as given in README Lesson 24.1 Guided Practice (vocabulary as for 72B; check it against the config)",
+  "_published_parameters": 7615616512,
+  "attention": "uniform",
+  "num_hidden_layers": 28,
+  "hidden_size": 3584,
+  "num_attention_heads": 28,
+  "num_key_value_heads": 4,
+  "intermediate_size": 18944,
+  "vocab_size": 152064,
+  "tie_word_embeddings": false,
+  "qkv_bias": true,
+  "bytes_per_parameter": 2
+}

@@ -431,7 +431,7 @@ Repeat the table for DeepSeek-V3's MLA state (68.625 KiB/token) on a synthetic 1
 **Feedback Contract:**
 - *Expected Evidence*:
   - KV pool: $M_{KV}=1088-641.29=446.71$ GiB.
-  - KV batch bound: $B_{KV}=\lfloor446.71\cdot2^{30}/(8192\cdot70{,}272)\rfloor=833$ (the $2^{30}$ converts GiB to bytes).
+  - KV batch bound: $B_{KV}=\lfloor446.71\cdot2^{30}/(8192\cdot70{,}272)\rfloor=833$ (the $2^{30}$ converts GiB to bytes). This assumes the MLA latent is split evenly across the 16 GPUs. If the runtime keeps a full copy on every TP rank, the bound falls by the TP degree, to about 52 at 16 ranks; check this at the pinned revision (LAB D).
   - A bandwidth bound that counts only selected expert weights per step *if* you assume batched expert reuse, stated as an assumption.
   - A ranked hypothesis that network dispatch/combine or expert imbalance becomes the binding term.
   - The measurement that would discriminate.
@@ -778,8 +778,8 @@ Every lab writes rows under the same co-design contract (Lesson 24.5): manifest 
 
 ### LAB A — Architecture Manifest Compiler and Matched Workload
 - **Objective**: Build a compiler from pinned config files to a labeled resource vector for GQA, a same-dimension MHA counterfactual, and MLA. Pair it with a matched workload generator and a shared gate definition file.
-- **Pre-Registered Hypothesis**: For each config, the compiler reproduces the published parameter total exactly. For the MHA counterfactual, the screening KV-capacity ratio exceeds the logical KV ratio, because weights grow too (Lesson 24.2). State the predicted ratio before running.
-- **Independent Variables**: Config (Qwen2.5-72B, Qwen2.5-7B, DeepSeek-V3, MHA counterfactual), context length $S\in\{2048,8192,32768\}$, dtype, TP degree $t\in\{4,8,16\}$.
+- **Pre-Registered Hypothesis**: For each config, the compiler reproduces the published parameter total: exactly where this module gives an exact total (Qwen2.5), and to the published rounding for DeepSeek-V3 (671B). For the MHA counterfactual, the screening KV-capacity ratio exceeds the logical KV ratio, because weights grow too (Lesson 24.2). State the predicted ratio before running.
+- **Independent Variables**: Config (Qwen2.5-72B, Qwen2.5-7B, DeepSeek-V3, MHA counterfactual), context length $S\in\{2048,8192,32768\}$, dtype, TP degree $t\in\{4,8,16\}$ where the head count divides evenly (Qwen2.5-7B has 28 query heads, so only $t=4$).
 - **Dependent Variables**: Parameter totals and their difference from the published total; logical and physical (TP-replicated) KV bytes/token; screening $B_{KV}$; weight bytes in GB and GiB.
 - **Break & Falsify**: Feed the compiler the DeepSeek-V3 config through the GQA path.
   - The lab passes only if the compiler refuses or flags the MLA fields instead of returning $\approx3.81$ MiB/token.
@@ -790,7 +790,7 @@ Every lab writes rows under the same co-design contract (Lesson 24.5): manifest 
 ### LAB B — Dense versus MoE Topology Simulator
 - **Objective**: Simulate decode steps for a dense GQA candidate and an MoE+MLA candidate on a declared two-tier topology (intra-node and inter-node links), including expert placement, top-$k$ routing with a node limit, Zipf-skewed expert popularity, and optional overlap.
 - **Pre-Registered Hypothesis**: Under the declared synthetic topology and a 15 ms TPOT budget, MoE decode time is dominated by all-to-all at inter-node bandwidth below a threshold you predict from Lesson 24.4.
-  - A node limit of $M=4$ reduces inter-node bytes per token by at least $2\times$ relative to $M=8$ when experts are spread over 8 nodes.
+  - A node limit of $M=4$ reduces inter-node bytes per token by at least $2\times$ relative to $M=8$ when experts are spread over 8 nodes. Before you accept this, compare average cases as well as worst cases, and count each token once per destination node.
 - **Independent Variables**: Inter-node bandwidth, node limit $M\in\{2,4,8\}$, expert-skew exponent, tokens per device, overlap on/off, number of nodes.
 - **Dependent Variables**: Per-layer and per-step communication time, imbalance factor $\Gamma$, compute time per expert, TPOT estimate, and the binding term per configuration.
 - **Break & Falsify**: Increase expert skew until a single hot expert's owner saturates.
