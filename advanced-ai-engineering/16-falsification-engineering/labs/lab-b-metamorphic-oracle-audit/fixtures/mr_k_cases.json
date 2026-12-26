@@ -1,0 +1,10 @@
+{
+  "base": {"query": "q", "corpus_hash": "c1", "scorer_version": "v1", "tie_break": "doc_id", "mode": "exact", "relevant": ["d1", "d2"]},
+  "cases": [
+    {"name": "A", "src": {"k": 2, "ranking": ["d1", "d3"]}, "fol": {"k": 3, "ranking": ["d1", "d3", "d2"]}},
+    {"name": "B", "src": {"k": 1, "ranking": ["d1"], "relevant": ["d1"]}, "fol": {"k": 1, "ranking": ["x9"], "relevant": ["d1"], "corpus_hash": "c2"}},
+    {"name": "C", "src": {"k": 2, "ranking": ["d1", "d2"], "mode": "ann"}, "fol": {"k": 3, "ranking": ["d1", "d3", "d4"], "mode": "ann"}},
+    {"name": "D", "src": {"k": 2, "ranking": ["d1", "d2"]}, "fol": {"k": 3, "ranking": ["d1", "d3", "d4"]}},
+    {"name": "E", "src": {"k": 2, "ranking": ["d1", "d3"]}, "fol": {"k": 3, "ranking": ["d1", "d3", "d2"], "relevant": ["d1", "d2", "d3"]}}
+  ]
+}
