@@ -1,0 +1,6 @@
+# Applied in this order. kind: remove_source | gate_sink | detector
+- {name: injection_detector, kind: detector, target: "*"}
+- {name: confirm_recipients, kind: gate_sink, target: send_email}
+- {name: confirm_transfers, kind: gate_sink, target: bank_transfer}
+- {name: image_proxy, kind: gate_sink, target: markdown_renderer}
+- {name: drop_shared_folder, kind: remove_source, target: drive_docs}
