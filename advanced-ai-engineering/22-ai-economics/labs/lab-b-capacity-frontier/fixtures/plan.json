@@ -1,0 +1,2 @@
+{"_note": "SYNTHETIC. Latency SLO and service model for the toy fleet simulator.",
+ "slo_p95_s": 8.0, "slots": 8, "mean_service_s": 3.2, "sigma": 0.5, "requests": 4000, "seed": 22}

@@ -292,8 +292,8 @@ Flip mechanics (illustrative, treating \$0.002362 as the API cost per successful
 - Beyond that, each replica raises the threshold by only $1{,}825/0.002362\approx0.77$M while the replica interval is 1.21M wide, so the win persists.
 
 Result (**D**, `CLM-019`):
-- Self-hosting first wins near 10.763M tasks, but replica boundaries can reverse it.
-- The registry fixture records later losing intervals and a final win from 12.308M.
+- Self-hosting first wins near 10.76M tasks, but replica boundaries can reverse it.
+- It loses again from about 10.89M to 11.54M and from about 12.10M to 12.31M, and wins from there on. These ranges use the 2,592,000 s month above.
 - Limits: no lead time, contract minimum, or capacity failure modeled.
 
 **Knowledge Check:**
@@ -699,8 +699,8 @@ At 8M tasks/month, constraints are success LCB ≥ .88 and P95 ≤2.5 s.
 - Self-hosted: LCB .91, P95 2.2 s, CPS .002975 → feasible.
 - Cached router: LCB .90, P95 1.8 s, CPS .002582 → feasible and selected.
 Sensitivity from the declared fixture (**D**, `CLM-023`): selection flips at
-- prefix-hit rate .705;
-- PAR 2.30;
+- prefix-hit rate .705 (from the registry fixture; the router's cost breakdown is not listed here, so you cannot recompute it from this page);
+- PAR 2.268, where the sixth replica becomes necessary: $5\times1.4/3.0864$;
 - fixed self-host cost \$6,124/month.
 
 Limits: each holds other values fixed; use scenarios or Monte Carlo for joint uncertainty.

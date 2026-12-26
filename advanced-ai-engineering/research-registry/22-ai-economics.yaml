@@ -247,7 +247,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     assumptions: ["mu is a measured per-replica sustainable task rate under the latency SLO (Module 04 Lesson 4.7), not a peak benchmark.", "Replicas are provisioned for peak with headroom h and a redundancy floor R_min; F includes staff time, platform, and amortized setup."]
-    derivation: "Average utilization = lambda_avg/(R*mu) <= h/PAR once R exceeds R_min. Fixture: F=9000, c_rep=1825, mu=2.0, h=0.7, PAR=3: at 8e6 tasks/month R=7 and 0.00272 USD/task; versus an equivalent 0.002362 USD/task the self-hosted option first wins at 10.763e6, loses again on 11.038e6-11.534e6 and 12.265e6-12.307e6, and wins from 12.308e6."
+    derivation: "Average utilization = lambda_avg/(R*mu) <= h/PAR once R exceeds R_min. Fixture: F=9000, c_rep=1825, mu=2.0, h=0.7, PAR=3: at 8e6 tasks/month R=7 and 0.00272 USD/task; versus an equivalent 0.002362 USD/task the self-hosted option first wins near 10.76e6, loses again on about 10.89e6-11.54e6 and 12.10e6-12.31e6, and wins from about 12.31e6 (month = 2,592,000 s)."
     limitations: ["Ignores contract minimums, reserved-instance terms, and lead time for capacity.", "Quality and latency of a self-hosted model are separate constraints (Lesson 22.6)."]
     applicability: "Build-versus-API and capacity cost."
     related_claims: [CLM-011]
@@ -303,7 +303,7 @@ claims:
     confidence: high
     currentness_status: "REFERENCE / BASELINE"
     assumptions: ["Quality is estimated on the same items for every option with a declared interval (Module 15); latency is measured under the target load (Module 04).", "Inputs are declared with their source: measurement, snapshot, or synthetic."]
-    derivation: "Lesson 22.6 fixture: the cascade (Wilson lower bound 0.8800 < 0.88, P95 3.1 s > 2.5 s) and always-cheap fail; among the rest the cached router wins at 8e6 tasks/month (0.002582 vs 0.002975 USD per success for self-hosting); the winner flips at a prefix hit rate of 0.705, a PAR of 2.30, or a fixed self-hosting cost of 6,124 USD/month."
+    derivation: "Lesson 22.6 fixture: the cascade (Wilson lower bound 0.8800 < 0.88, P95 3.1 s > 2.5 s) and always-cheap fail; among the rest the cached router wins at 8e6 tasks/month (0.002582 vs 0.002975 USD per success for self-hosting); the winner flips at a prefix hit rate of 0.705, a PAR of 2.268 (month = 2,592,000 s), or a fixed self-hosting cost of 6,124 USD/month."
     limitations: ["Flip points are conditional on all other inputs held fixed; joint uncertainty needs a scenario or Monte Carlo analysis."]
     applicability: "Final decisions in Lesson 22.6, Lab D, and the Mastery problem."
     related_claims: [CLM-003, CLM-019, CLM-020, CLM-022]
