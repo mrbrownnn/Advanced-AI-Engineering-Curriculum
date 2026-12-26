@@ -1,0 +1,13 @@
+# Synthetic inputs for Lab A. Assumptions, not measurements.
+model: {params: 70.0e+9, layers: 80, query_heads: 64, kv_heads: 8, head_dim: 128}
+usable_gib: 76.0
+reload_bytes: 140.0e+9
+reload_bytes_per_s: 2.0e+9
+detect_s: 2.0
+# 32 GPUs, three ways. Prefill rate per replica: 20,000 tokens/s at TP4. The larger groups use the
+# Lesson 20.3 speedups (3.22 at TP4, 5.28 at TP8). 16 GPUs = TP8 x PP2: two stages, twice the TP8 rate
+# when both stages stay busy.
+plans:
+  - {name: 8 x TP4, replicas: 8, gpus: 4, prefill_tokens_per_s: 20000}
+  - {name: 4 x TP8, replicas: 4, gpus: 8, prefill_tokens_per_s: 32800}
+  - {name: 2 x TP8xPP2, replicas: 2, gpus: 16, prefill_tokens_per_s: 65600}
