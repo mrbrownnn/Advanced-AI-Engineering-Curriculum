@@ -1,0 +1,11 @@
+# Declared BEFORE the run. All prices are assumptions, in US dollars. The first four
+# numbers come from the Lesson 19.1 worked example; the others are invented for this lab.
+requests_per_month: 2000000
+input_token: 0.0000005        # $0.50 per million input tokens
+train_and_eval: 400.0         # one retrain plus re-gate (c_train + c_eval)
+serve_adapter_per_request: 0.0  # merged adapter
+real_tokens_per_toy_token: 200  # the toy instruction has 6 tokens; it stands for 1,200
+retrieval_per_request: 0.00002
+index_update: 2.0             # one index write of the 20 changed facts
+refreshes_per_month: 1
+delta: 0.10                   # non-inferiority margin, as a fraction
