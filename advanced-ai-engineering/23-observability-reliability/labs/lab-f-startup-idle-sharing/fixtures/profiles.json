@@ -1,0 +1,38 @@
+{
+  "hydraserve_reported": {
+    "provenance": "Author-reported phase inputs quoted in module README Lesson 23.8 (CLM-049). Not measured here. The serial dependency chain is how the README sums them.",
+    "model_bytes": 12.5e9,
+    "network_bytes_per_s": 2.0e9,
+    "phases": [
+      {"name": "container", "seconds": 8.52, "after": []},
+      {"name": "library", "seconds": 2.65, "after": ["container"]},
+      {"name": "cuda_context", "seconds": 1.56, "after": ["library"]},
+      {"name": "fetch", "seconds": 24.5, "after": ["cuda_context"]},
+      {"name": "device_load", "seconds": 6.87, "after": ["fetch"]},
+      {"name": "first_token", "seconds": 0.6, "after": ["device_load"]}
+    ]
+  },
+  "cached_weights_synthetic": {
+    "provenance": "SYNTHETIC: a local checkpoint shortens fetch; everything else unchanged.",
+    "phases": [
+      {"name": "container", "seconds": 8.5, "after": []},
+      {"name": "library", "seconds": 2.6, "after": ["container"]},
+      {"name": "cuda_context", "seconds": 1.6, "after": ["library"]},
+      {"name": "fetch", "seconds": 3.0, "after": ["cuda_context"]},
+      {"name": "device_load", "seconds": 6.9, "after": ["fetch"]},
+      {"name": "first_token", "seconds": 0.6, "after": ["device_load"]}
+    ]
+  },
+  "graph_dominated_synthetic": {
+    "provenance": "SYNTHETIC: fetch overlaps runtime set-up; engine graph capture dominates.",
+    "phases": [
+      {"name": "container", "seconds": 4.0, "after": []},
+      {"name": "library", "seconds": 3.0, "after": ["container"]},
+      {"name": "cuda_context", "seconds": 1.5, "after": ["library"]},
+      {"name": "fetch", "seconds": 6.0, "after": ["container"]},
+      {"name": "device_load", "seconds": 4.0, "after": ["fetch", "cuda_context"]},
+      {"name": "graph_capture", "seconds": 40.0, "after": ["device_load"]},
+      {"name": "first_token", "seconds": 0.6, "after": ["graph_capture"]}
+    ]
+  }
+}
