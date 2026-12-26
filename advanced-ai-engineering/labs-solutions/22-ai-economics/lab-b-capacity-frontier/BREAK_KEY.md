@@ -30,7 +30,7 @@ PAR, so nearby PAR values can share a first win.
    for about 1.21M tasks (PAR 3). The win is lost just above 10,886,400.
 2. Self-hosting can never win once replica cost per task exceeds the API price:
    `c_rep * PAR / (mu h month) >= api price`, PAR about 4.70 here.
-3. Fixed cost agrees with Lesson 22.6 (6,124). PAR does not: with the 2,592,000 s
+3. Fixed cost agrees with Lesson 22.6 (6,124), and so does PAR: with the 2,592,000 s
    month of Lesson 22.2 the flip is 2.27. A 730-hour month would give 2.30: declare
    the month before you compare results.
 4. The losing ranges of Lesson 22.2 reproduce with the same 30-day month.
