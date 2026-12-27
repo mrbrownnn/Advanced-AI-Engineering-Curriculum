@@ -30,6 +30,18 @@ Diffusion models form the foundation of modern image and video generation. Under
 - **Task**: Defend the trade-off between inference speed (fewer steps) and output quality (FID score).
 - **Goal**: Present the final engineering decision. Defend the trade-offs with empirical evidence and acknowledge remaining uncertainties.
 
+## Labs
+
+Every module has two lab packages in `NN-module/labs/`, with starter code, tests and a report template. They run on a CPU with small models or simulations. Each lab README lists what is left to do on real models or hardware.
+
+```bash
+pip install numpy scipy pytest hypothesis pyyaml torch    # a CPU build of torch is enough
+cd 05-flow-matching/labs/lab-a-nfe-frontier
+python -m pytest tests -q      # fails until you implement starter/
+```
+
+Fill in the prediction part of `report.md` before you run anything in `experiments/`. Answer keys are in [`labs-solutions/`](labs-solutions/). The rules for all labs are in [LABS.md](../advanced-ai-engineering/LABS.md).
+
 ## Source-Code Reading
 - **Task**: Read the inference loop in the Diffusers library for Stable Diffusion.
 

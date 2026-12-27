@@ -163,7 +163,7 @@ A fast joint controller cannot fix a wrong setpoint; it only tracks it well. Slo
 
 *Result.* The chunk covers inference time, but by its end the robot acts on a 0.85 s old view of an object that moved 17 cm. Shorter chunks with overlap (or temporal ensembling of overlapping chunks), or a faster closed-loop tracker for the object, are needed.
 
-*2025 update — overlapping inference with execution.* The example assumes the next inference starts only when the current chunk runs out.
+*2025 update — overlapping inference with execution.* The coverage condition above only works if the next inference starts while the current chunk is still executing. If it started when the chunk ran out, the robot would wait about $0.35$ s for sensing and inference in every cycle.
 - **Asynchronous inference** starts the next inference while the current chunk is still executing, so the robot does not pause between chunks. SmolVLA's async stack and the `lerobot` policy server implement this (**O**, Shukor et al. 2025, abstract-level).
 - **Real-time chunking (RTC)** goes further for flow-matching policies: actions that will execute during the inference delay are frozen, and the rest of the new chunk is generated as an inpainting problem consistent with them, so consecutive chunks join without a jump (**O**, Black et al. 2025, abstract-level; implemented in `lerobot/policies/rtc` at the pinned commit).
 - Neither changes the age arithmetic above: the first action of a new chunk is still based on an observation $t_{\text{sense}} + t_{\text{infer}}$ old. They remove pauses and discontinuities between chunks, not staleness.

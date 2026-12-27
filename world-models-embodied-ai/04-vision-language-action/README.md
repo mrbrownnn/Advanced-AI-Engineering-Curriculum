@@ -222,14 +222,14 @@ Each step costs $D$ tokens, decoded one after another. Uniform bins spend equal 
 - $\hat a = -0.05 + 159.5 \times 0.000390625 = 0.0123047$ m; error $\approx 0.005$ mm.
 - An outlier $a = 0.08$ m clips to bin 255, $\hat a = 0.0498$ m; error $30.2$ mm.
 
-*Result.* In-bounds precision is sub-millimetre; clipped values lose centimetres. If min/max bounds were set by a single $0.5$ m outlier instead, $w$ would grow to about $4.1$ mm, losing precision for every normal action.
+*Result.* In-bounds precision is sub-millimetre; clipped values lose centimetres. If a single $0.5$ m outlier set the upper bound instead, $w$ would grow to $0.55/256 \approx 2.1$ mm, losing precision for every normal action.
 
 **Knowledge Check:** Why can using 1st–99th percentile bounds improve fine manipulation even though it guarantees that about 2% of training values are clipped?
 
 **Guided Practice:** On one dataset, tokenize every action dimension with min/max bounds and with 1st–99th percentile bounds at $B \in \{64, 256, 1024\}$. Report mean and max reconstruction error and the clipping rate for each setting.
 
 **Feedback Contract:**
-- *Expected Evidence*: a table per dimension showing that percentile bounds cut mean error and introduce a small, reported clipping rate, plus the dimension where the gripper's binary values make binning trivial.
+- *Expected Evidence*: a table per dimension showing the bin error that percentile bounds save, the clipping error they add with its rate, and the $B$ at which the second outweighs the first (with short tails or large $B$, percentile bounds can raise the mean error), plus the dimension where the gripper's binary values make binning trivial.
 - *Common Failure*: computing bounds on the evaluation split, or on all datasets pooled when the model un-normalizes per dataset.
 - *Diagnostic Hint*: a dimension whose histogram is a spike at zero plus long tails is the one where bound choice dominates.
 - *Concept to Revisit*: Representation contract.
