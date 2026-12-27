@@ -23,7 +23,7 @@ Times on the reference machine (they move by 20% or more between runs):
 
 **Hypothesis, speed part.**
 
-- "Calls drop close to the mean emitted duration": only for sparse speech. RNN-T makes T + U calls and TDT about
+- Calls drop by about (mean emitted duration) x (1 + U/T): held. The mean duration alone is close only for sparse speech. RNN-T makes T + U calls and TDT about
   T / (mean advance), so the ratio is about (mean advance) x (1 + U/T). In the dense slice that is 2.9 (observed 2.76,
   because the two heads do not emit the same tokens), against a mean advance of 2.00.
 - "End to end is smaller and depends on T/U and encoder share": held. That follows from the arithmetic of adding

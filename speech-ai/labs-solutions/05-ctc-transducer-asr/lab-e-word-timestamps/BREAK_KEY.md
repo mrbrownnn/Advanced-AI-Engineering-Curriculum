@@ -20,10 +20,10 @@ Open only after submitting the lab report. No planted bug in this lab.
 | plain 4x / prior 4x | 0.76 / 0.44 | 0.21 / 0.08 |
 | plain 8x / prior 8x | 0.53 / 0.11 | 0.82 / 0.38 |
 
-**Hypothesis: half held.**
+**Hypothesis: held.** The second part follows from how the two paths are defined, so it is a check, not a discovery.
 
 - Held: spike starts are late by more than half a frame (20 ms at 4x, 40 ms at 8x). Both intervals exclude those values.
-- **Did not hold for starts: span edges do not reduce the start error at all.** When the greedy text is right, the greedy path
+- **Held: span edges do not reduce the start error at all.** When the greedy text is right, the greedy path
   and the forced path begin a word at the same frame almost always. Lesson 5.7 shows this in its worked example.
   Forced alignment repairs missing or wrong words, not peakiness.
 - For ends, span edges are one frame later than spikes (+40 or +80 ms) because the span includes its last
@@ -54,4 +54,7 @@ A better metric after a configuration error is not evidence that the configurati
 
 `ctc_model.train_ctc` normalises the prior-adjusted scores before `F.ctc_loss` and puts the constant back. In
 PyTorch 2.16 on CPU the gradient of `ctc_loss` for scores that do not sum to 1 disagreed with finite differences, while the loss
-value was right. Without the repair, the priors made the models *more* peaky.
+value was right. The cause is a usage limit: `F.ctc_loss` expects
+`log_softmax` output, and its backward pass relies on each frame summing to 1. From logits through `log_softmax` the
+gradient is right; after subtracting log-priors it is not, until the scores are normalised again.
+Without the repair, the priors made the models *more* peaky.

@@ -30,6 +30,18 @@ Audio models (ASR, TTS) operate on continuous signals with strict real-time cons
 - **Task**: Defend the choice of chunk size (latency vs accuracy) for a real-time conversational agent.
 - **Goal**: Present the final engineering decision. Defend the trade-offs with empirical evidence and acknowledge remaining uncertainties.
 
+## Labs
+
+Every module has four or five lab packages in `NN-module/labs/` (60 in total), with starter code, tests and a report template. They run on a CPU with synthetic audio and small models or simulations. No recordings of real people are used. Each lab README lists what is left to do on real models, recordings or hardware.
+
+```bash
+pip install numpy scipy pytest hypothesis pyyaml torch    # a CPU build of torch is enough
+cd 05-ctc-transducer-asr/labs/lab-a-ctc-loss-decoding
+python -m pytest tests -q      # fails until you implement starter/
+```
+
+Fill in the prediction part of `report.md` before you run anything in `experiments/`. Answer keys are in [`labs-solutions/`](labs-solutions/). The rules for all labs are in [LABS.md](../advanced-ai-engineering/LABS.md).
+
 ## Source-Code Reading
 - **Task**: Read the streaming inference logic in the faster-whisper repository.
 

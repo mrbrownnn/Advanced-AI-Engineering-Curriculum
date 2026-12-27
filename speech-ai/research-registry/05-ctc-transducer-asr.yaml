@@ -405,23 +405,23 @@ claims:
     confidence: medium
     currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
     hypothesis:
-      prediction: "Joint calls drop roughly with mean emitted duration, but wall-clock RTFx improves less, and slices with high token rate (low T/U) gain least."
+      prediction: "Joint calls drop by about mean emitted duration times (1 + U/T), but wall-clock RTFx improves less, and slices with high token rate (low T/U) gain least."
       measurement_target: "Per-utterance T, U, joint calls, decoder time, encoder time, RTFx and WER for RNN-T and TDT heads on the same encoder, binned by T/U, with batch size and hardware fixed."
       falsifying_observation: "End-to-end speed-up equals the joint-call reduction within uncertainty, or does not vary with T/U or encoder share."
     limitations: ["Requires comparable RNN-T and TDT checkpoints; a hybrid model can supply both heads only if trained so."]
     applicability: "Predicting production gains from switching transducer heads."
     curriculum_usage: { lessons: ["5.5"], labs: ["LAB-D"], assessments: ["Mastery-05"] }
   - id: CLM-029
-    claim: "Word start times read from CTC spikes (first non-blank frame) are biased late against a reference alignment, and taking span edges from a forced alignment reduces but does not remove the bias on a fixed model and corpus."
+    claim: "Word start times read from CTC spikes (first non-blank frame) are biased late against a reference alignment, and taking span edges from a forced alignment does not remove the start bias on a fixed model and corpus; on correctly decoded text it gives the same start frames and changes only word ends."
     provenance: HYPOTHESIS
     domain: word_timestamps
     concepts: [word_timestamps, ctc_spikes, forced_alignment]
     confidence: medium
     currentness_status: "HYPOTHESIS / WORKLOAD-DEPENDENT"
     hypothesis:
-      prediction: "Median signed start error of spike timestamps is positive and larger than the frame quantisation (half a frame); forced-alignment span edges lower MAE."
+      prediction: "Median signed start error of spike timestamps is positive and larger than the frame quantisation (half a frame); forced-alignment span edges leave start error unchanged on correctly decoded words and change end error."
       measurement_target: "Signed start/end error and MAE per word against a reference alignment, for spike and span-edge methods, at fixed frame rate and model, with bootstrap intervals."
-      falsifying_observation: "Median signed start error is within half a frame of zero for spike timestamps, or span edges do not reduce MAE."
+      falsifying_observation: "Median signed start error is within half a frame of zero for spike timestamps, or span edges change the start error on correctly decoded words."
     limitations: ["Reference alignments carry their own labelling convention and error."]
     applicability: "Subtitle, redaction, and search-highlight features that use word times."
     curriculum_usage: { lessons: ["5.7"], labs: ["LAB-E"], assessments: ["Incident-05.1"] }

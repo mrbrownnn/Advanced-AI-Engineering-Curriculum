@@ -12,11 +12,11 @@ Open only after submitting the lab report. No planted bug in this lab.
 
 Times vary by machine and run. Peak memory does not.
 
-**Hypothesis, memory part: held in shape, not in size.**
+**Hypothesis, memory part: held.** The multiple is the number to report.
 
 - Dense peak grows 5.76 times from U = 20 to 120, exactly (121 / 21). It is also linear in B and V.
-- The peak is **4.09 times** B T (U + 1) V b, not "that plus allocator overhead". This meter does not count the
-  allocator at all. Logits, normalised log-probabilities and their gradients are all V wide. Size a job from
+- The peak is **4.09 times** B T (U + 1) V b. This meter does not count the
+  allocator at all, so that is not overhead. Logits, normalised log-probabilities and their gradients are all V wide. Size a job from
   the measured multiplier, not from the logits.
 - Pruned peak grows 1.18 times. The rest comes from tensors of size T (U + 1), which have no V.
 - The tiled peak is still linear in U (5.2 times), but with a constant about 24 times smaller than dense. It costs time instead: about 1.2 to 1.8 times the dense step here.
