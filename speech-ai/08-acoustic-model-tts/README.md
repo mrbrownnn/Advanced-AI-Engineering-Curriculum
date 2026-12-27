@@ -519,7 +519,7 @@ where:
 - VITS, $s=1.2$: $\lceil [11.97, 3.60, 1.79, 24.10]\rceil = [12,4,2,25]$, $N=43$, ratio $43/37=1.162$.
 - Matcha rule, $s=1.2$: $\lceil e^{\ell}\rceil\cdot1.2 = [12, 4.8, 2.4, 25.2]$, sum $44.4$, `.long()` → $44$ frames, ratio $44/37=1.189$.
 
-*Result.* Same predictions, three different lengths, and no phoneme drops to zero in either MAS-trained model (**D**, CLM-010).
+*Result.* Same predictions, three different lengths, and no phoneme drops to zero in either MAS-trained model here (**D**, CLM-010). For Matcha this depends on the example: its rounding works on the running total, so six one-frame symbols at scale 0.5 give $[1,0,1,0,1,0]$. VITS rounds each symbol up and never gives zero.
 
 *Interpretation and limits.* Ceil biases durations up by up to one frame each; with blanks the symbol count is $2L+1$, so that bias is up to $2L+1$ frames per utterance at $s=1$ (about half that on average), which a model trained this way has learned to absorb.
 
@@ -695,7 +695,7 @@ where:
 *Step-by-step.*
 1. **Guidance.** $w=0$ gives the conditional prediction; $w>0$ pushes away from the unconditional one, strengthening text/prompt adherence at the cost of a second prediction per step.
 2. **Sway.** With $s=-1$, $t' = t - (\cos\frac{\pi t}{2} - 1 + t) = 1-\cos\frac{\pi t}{2}$. Near $t=0$ this is about $\frac{\pi^2 t^2}{8}$, so early steps are compressed: the first of 32 steps ends at $t'=0.0012$ instead of $0.031$, and 21 of the 32 grid points fall below $t'=0.5$ (**D**, CLM-017). More steps are spent where the trajectory is chosen (near noise).
-3. **EPSS.** For 7 steps the grid is $[0,2,4,6,8,16,24,32]/32$: five small steps up to $t=0.25$, then three large ones (**O**, CLM-015). The EPSS paper reports 7 steps at RTF 0.030 on an RTX 3090, about 4x faster than the original F5-TTS (**O**, CLM-019, author-reported).
+3. **EPSS.** For 7 steps the grid is $[0,2,4,6,8,16,24,32]/32$: four small steps up to $t=0.25$, then three large ones (**O**, CLM-015). The EPSS paper reports 7 steps at RTF 0.030 on an RTX 3090, about 4x faster than the original F5-TTS (**O**, CLM-019, author-reported).
 4. **Length.** The prompt's bytes-per-frame rate is transferred to the generated text. Byte length is a proxy for spoken length only if both texts have similar bytes per second of speech; one CJK character is 3 bytes, one ASCII letter is 1.
 
 **Break cases:**
@@ -814,7 +814,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** CPU.
 - **Objective:** reproduce FastSpeech 2, VITS, and Matcha length rules and MAS on real predictions, and quantify zero-frame phonemes and control nonlinearity.
-- **Pre-Registered Hypothesis:** at non-integer `d_control` the FastSpeech 2 rule delivers a smaller length change than requested, while VITS's ceil rule never yields zero frames (**D**, CLM-006, CLM-010).
+- **Pre-Registered Hypothesis:** at non-integer `d_control` the FastSpeech 2 rule never delivers more frames than requested (so it slows speech down too little and speeds it up too much), while VITS's ceil rule never yields zero frames (**D**, CLM-006, CLM-010).
 - **Independent Variables:** model, length control value, sentence set.
 - **Dependent Variables:** per-phoneme durations, zero-frame count, achieved/requested length ratio, MAS vs MFA duration differences.
 - **Break & Falsify:** single-phoneme words; very fast control (0.5); utterances with untranscribed laughter for MAS.
