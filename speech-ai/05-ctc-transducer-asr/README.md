@@ -593,7 +593,7 @@ Step by step:
 - Greedy spike timestamps: frames [2, 3, 5]; the first spike gives the same start here, but in real peaky output the spike usually lands later than the first in-word frame.
 - Quantization: ±0.04 s at 80 ms frames.
 
-Hypothesis for LAB E: spike start times are biased late against a reference, and span edges from forced alignment reduce but do not remove the bias (**H**, CLM-029).
+Hypothesis for LAB E: spike start times are biased late against a reference, and span edges from forced alignment do not remove that start bias; they mainly change word ends (**H**, CLM-029). When the greedy text equals the transcript, the greedy path is also the best forced path, so both methods give the same start frame.
 
 **Knowledge Check:** Why is a CTC spike a confidence event and not a boundary event? Which two independent errors make up a timestamp error at 80 ms frames?
 
@@ -692,7 +692,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB C — Transducer Memory: Dense, Pruned, and Fused
 
 - **Objective:** measure training memory and time for dense RNN-T loss, k2 pruned loss and (if available) a fused kernel.
-- **Pre-Registered Hypothesis:** dense memory grows linearly in padded $U$ and matches $B\,T\,(U+1)\,V\,b$ within allocator overhead; pruned memory is nearly flat in $U$; too small `s_range` degrades dev WER.
+- **Pre-Registered Hypothesis:** dense memory grows linearly in padded $U$ and is a small multiple of $B\,T\,(U+1)\,V\,b$ at the training peak (logits, log-softmax and their gradients are all $V$ wide); pruned memory is nearly flat in $U$; too small `s_range` degrades dev WER.
 - **Independent Variables:** padded $U$, $V$, batch size, `s_range`, loss implementation, length bucketing.
 - **Dependent Variables:** peak memory, step time, loss value agreement, dev WER after a fixed budget.
 - **Break & Falsify:** disable length bucketing; set `s_range` to 1 and 2; swap blank convention between loss and decoder.
@@ -702,7 +702,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB D — TDT versus RNN-T Decoding and LM Fusion
 
 - **Objective:** measure the decoding speed-up of TDT over RNN-T on the same encoder, and compare shallow fusion and ILME on a domain-shifted set.
-- **Pre-Registered Hypothesis:** joint calls drop close to the mean emitted duration, the end-to-end speed-up is smaller and depends on $T/U$ and encoder share (**H**, CLM-028); ILME beats shallow fusion on domain terms out of domain.
+- **Pre-Registered Hypothesis:** joint calls drop by about $\bar d\,(1+U/T)$, where $\bar d$ is the mean emitted duration (RNN-T needs $T+U$ calls, TDT about $T/\bar d$), the end-to-end speed-up is smaller and depends on $T/U$ and encoder share (**H**, CLM-028); ILME beats shallow fusion on domain terms out of domain.
 - **Independent Variables:** decoder head, duration set, batch size, $T/U$ slice, $\lambda$, $\mu$, beam width.
 - **Dependent Variables:** joint calls, decoder time, encoder time, RTFx, WER, domain-term recall.
 - **Break & Falsify:** use a test set of repeated digits; batch utterances of very different lengths; load a NeMo TDT checkpoint (1030-wide joint for 1024 pieces) into a 1025-wide RNN-T decoding path and record whether it fails loudly or decodes garbage.
@@ -712,7 +712,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB E — Word Timestamps and Aligner Bias
 
 - **Objective:** produce word timestamps three ways (greedy spikes, forced-alignment span edges, a prior-trained or external aligner if available) and measure their error.
-- **Pre-Registered Hypothesis:** spike start times are biased late beyond half a frame; span edges reduce MAE but leave a bias (**H**, CLM-029).
+- **Pre-Registered Hypothesis:** spike start times are biased late beyond half a frame; on correctly decoded words, span edges leave the start error unchanged and change only the end error (**H**, CLM-029).
 - **Independent Variables:** timestamp method, frame rate, noise or codec condition, word duration.
 - **Dependent Variables:** signed start/end error, MAE, bias by word duration, bootstrap intervals.
 - **Break & Falsify:** align against a wrong transcript; use the wrong frame duration; mismatch blank index with `forced_align`.

@@ -512,7 +512,7 @@ claims:
     currentness_status: "CURRENT CAUTION"
     assumptions: ["HiFi-GAN call as in CLM-007 (no return_complex argument, real input).", "PyTorch behaviour by release as in CLM-030."]
     derivation: "CLM-007 shows the call omits return_complex on a real tensor; CLM-030 shows that from v2.0.0 the stft TORCH_CHECK requires the argument for real inputs; therefore the call fails from 2.0.0 on."
-    limitations: ["Not run; a fork that adds return_complex=True and takes the magnitude from the complex output avoids the failure without changing the contract."]
+    limitations: ["The HiFi-GAN code was not run; a bare torch.stft call on a real tensor without return_complex was run on PyTorch 2.16 and raises. A fork that adds return_complex=True and takes the magnitude from the complex output avoids the failure without changing the contract."]
     applicability: "Diagnosing a training-image rebuild that breaks HiFi-GAN feature extraction."
     curriculum_usage: { lessons: ["9.5"], labs: ["LAB-B"], assessments: ["Incident-09.1"] }
   - id: CLM-032

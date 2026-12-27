@@ -375,7 +375,7 @@ Upsampling cannot add content. Interpolation is a linear filter applied to the i
 **Break cases:**
 - comparing features from torchaudio-resampled and ffmpeg-resampled audio and calling the difference "noise";
 - upsampling narrowband audio and labelling it "16 kHz" in the manifest;
-- resampling twice (48 → 44.1 → 16 kHz), so two transition bands stack;
+- resampling twice through the target rate (48 → 16 → 44.1 → 16 kHz), so two transition bands near 8 kHz stack; 48 → 44.1 → 16 kHz does not stack them, because the first filter acts near 22 kHz;
 - assuming a library default stays fixed across versions.
 
 **Worked Example (cost and edge for three common conversions):**
@@ -408,7 +408,7 @@ Upsampling cannot add content. Interpolation is a linear filter applied to the i
 **Guided Practice:** (a) Compute gcd, ratio, $w$, taps, and $f_c$ for 32,000 → 16,000 and 16,000 → 8,000 with torchaudio defaults. (b) Resample a 7.6 kHz tone from 44.1 kHz to 16 kHz with torchaudio, resampy `kaiser_best`, and `ffmpeg -ar 16000`; report the output tone level for each.
 
 **Feedback Contract:**
-- *Expected Evidence*: (a) 32k→16k: gcd 16,000, ratio 2:1, $w = \lceil 12/0.99\rceil = 13$, taps $= 28$, $f_c = 7{,}920$ Hz. 16k→8k: gcd 8,000, ratio 2:1, $w = 13$, taps $= 28$, $f_c = 3{,}960$ Hz. (b) Three different output levels. If the edge estimates hold, resampy (edge near 7,339 Hz) attenuates the 7.6 kHz tone most, while torchaudio (7,920 Hz) and ffmpeg (7,760 Hz) keep most of it, with ffmpeg closer to its edge. Record library versions.
+- *Expected Evidence*: (a) 32k→16k: gcd 16,000, ratio 2:1, $w = \lceil 12/0.99\rceil = 13$, taps $= 28$, $f_c = 7{,}920$ Hz. 16k→8k: gcd 8,000, ratio 2:1, $w = 13$, taps $= 28$, $f_c = 3{,}960$ Hz. (b) Three different output levels. If the edge estimates hold, resampy (edge near 7,339 Hz) attenuates the 7.6 kHz tone most, while torchaudio (7,920 Hz) and ffmpeg (7,760 Hz) keep more of it, with ffmpeg closer to its edge. A cutoff is the middle of the transition band, not its start: torchaudio's short default Hann filter already loses about 4 dB at 7.6 kHz. Record library versions.
 - *Common Failure*: describing roll-off as a fraction of the *input* Nyquist when downsampling.
 - *Diagnostic Hint*: feed a log sweep through each resampler and plot output level against frequency; the knee is the effective edge.
 - *Concept to Revisit*: Transition band; bandwidth mismatch.
@@ -737,7 +737,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** slicing without a low-pass puts tones at the frequencies $f_a$ predicts; torchaudio keeps more of the 7.3–7.9 kHz band than resampy `kaiser_best` when converting 44.1 → 16 kHz (CLM-012).
 - **Independent Variables:** resampler (slice, torchaudio defaults, torchaudio `sinc_interp_kaiser`, resampy `kaiser_best`/`kaiser_fast`, ffmpeg default), source rate (22.05, 44.1, 48 kHz), test signal (tones, log sweep, speech).
 - **Dependent Variables:** alias peak locations and levels, measured pass-band edge and stop-band attenuation, max absolute sample difference between resamplers on speech, run time per audio second, library versions.
-- **Break & Falsify:** generate a 30 kHz tone at 96 kHz and slice to 44.1 kHz; resample twice (48 → 44.1 → 16) and compare with once; upsample 8 kHz speech to 16 kHz and show the empty band. Check ffmpeg's measured edge against the 7,760 Hz read from its source (CLM-031), and confirm that `-ac 1` on a stereo clip with $L = 1$ kHz tone, $R = 0$ gives the tone at half amplitude ($-6.02$ dB).
+- **Break & Falsify:** generate a 30 kHz tone at 96 kHz and pick the nearest sample for each 44.1 kHz instant, with no filter (the ratio 320:147 has no exact slice, so jitter lines appear too); resample twice (48 → 44.1 → 16, and 48 → 16 → 44.1 → 16) and compare each with once; upsample 8 kHz speech to 16 kHz and show the empty band. Check ffmpeg's measured edge against the 7,760 Hz read from its source (CLM-031), and confirm that `-ac 1` on a stereo clip with $L = 1$ kHz tone, $R = 0$ gives the tone at half amplitude ($-6.02$ dB).
 - **Alignment:** Lessons 1.1 and 1.3.
 - **Effort Estimate:** 3h.
 

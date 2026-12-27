@@ -759,7 +759,7 @@ claims:
   - EMA alpha=0.9 with clip to [0.5, 3.0] s as in CLM-014.
   derivation: p(500)=3/10, 1-0.7^2=0.51; p(800)=1/10, 1-0.9^2=0.19; 1-0.98^10=0.183; d=0.9d+0.1*1.2 three times from 0.5.
   limitations:
-  - Independence is optimistic for hesitant speakers.
+  - The average p(tau) is optimistic for a hesitant speaker; across a mixed population with equal n, correlated pauses make the measured rate lower than predicted.
   applicability: Setting endpoint delay from data.
   curriculum_usage:
     lessons:
@@ -823,7 +823,7 @@ claims:
   confidence: high
   currentness_status: WORKLOAD-DEPENDENT
   assumptions:
-  - TTFT plus first chunk exceed Delta.
+  - TTFT plus first chunk (plus TTFA when the gate holds audio) exceed Delta.
   - Tool-requesting speculations are cancelled and rerun, as at the pinned pipecat commit (CLM-013).
   derivation: 'Three outcomes: withdrawn (save 0, waste 1), confirmed no tool (save Delta), confirmed tool (save 0, waste 1). E[save]=q(1-f)Delta=0.8*0.75*300=180; E[waste]=0.2+0.2=0.4.'
   limitations:

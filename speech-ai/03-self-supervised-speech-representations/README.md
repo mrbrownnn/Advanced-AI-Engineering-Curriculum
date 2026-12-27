@@ -527,7 +527,7 @@ Which layer, or which mix of layers, should a downstream task read, and how shou
 
 - **Layer probe:** a small model trained on one frozen layer's features to measure what that layer encodes.
 - **SUPERB protocol:** frozen shared upstream, task-specialized lightweight heads; the framework collects hidden states from the pretrained model and combines them with a learnable weighted sum (**O**, CLM-017).
-- **Hidden states count:** a 12-layer model exposes 13 states (conv projection output plus 12 Transformer layers).
+- **Hidden states count:** a 12-layer model exposes 13 states: the input to the first Transformer layer, plus 12 layer outputs. At the pinned `transformers` commit, state 0 is the conv projection output with the convolutional positional embedding already added, not the bare projection.
 - **Layer-wise findings:** Pasad et al. find wav2vec 2.0 layers follow an autoencoder-like trend, word content is less represented in the final few layers, and the last layers change most in fine-tuning (**O**, CLM-018). HuBERT iteration-1 BASE has its best clustering features around layer 6 (**O**, CLM-010).
 - **Task dependence (2025-2026, abstract level):** for audio deepfake detection, lower layers are most discriminative (2502.03559); Spoof-SUPERB finds XLS-R, UniSpeech-SAT and WavLM Large strongest and generative approaches degrading sharply under acoustic degradations; diarization/separation evaluation remains limited (**O**, CLM-024).
 
@@ -728,7 +728,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** CPU.
 - **Objective:** implement span masking, the wav2vec 2.0 contrastive and diversity losses, HuBERT cross entropy and the BEST-RQ quantizer on synthetic tensors and check them against hand values.
-- **Pre-Registered Hypothesis:** realized masked fraction is within 0.02 of $1-(1-p)^M$ for $T\ge500$; losses at random initialization are within 5% of $\ln(K+1)$ and $\ln C$.
+- **Pre-Registered Hypothesis:** realized masked fraction is within 0.02 of $1-(1-p)^M$ for $T\ge500$; losses at random initialization are within 5% of $\ln(K+1)$ and $\ln C$ when vectors are large. (Random $d$-dimensional vectors have cosine variance $1/d$, so the contrastive loss starts about $1/(2d\kappa^2)$ nats above $\ln(K+1)$: 0.20 at $d=256$, $\kappa=0.1$, which is 4% for $K=100$ and 6% for $K=20$, and far more at small $d$.)
 - **Independent Variables:** $p$, $M$, $T$, convention (paper vs `mask_prob`), $\kappa$, $K$, diversity weight, normalization on/off for BEST-RQ.
 - **Dependent Variables:** masked fraction, span lengths, loss values, codebook perplexity, BEST-RQ code-usage histogram.
 - **Break & Falsify:** paste $p=0.065$ as `mask_prob`; set diversity weight 0; remove BEST-RQ input normalization on a skewed synthetic input and measure the number of codes used.
@@ -820,7 +820,7 @@ assert math.isclose(0.65 * 499 / 10, 32.435)
 random.seed(0); T, M, p = 1000, 10, 0.065; tot = 0; spans = []
 for _ in range(400):
     mk = [0] * T
-    for st in random.sample(range(T - M), int(p * T)):
+    for st in random.sample(range(T - M + 1), int(p * T)):
         for i in range(st, st + M):
             mk[i] = 1
     tot += sum(mk); run = 0

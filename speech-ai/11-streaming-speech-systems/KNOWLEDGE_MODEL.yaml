@@ -107,7 +107,7 @@ mathematical_models:
     evidence_ids: ["CLM-011", "CLM-008"]
     derived_from: ["MECH-02"]
   - id: "MATH-03"
-    description: "RTF_stream = (t_e + t_d)/C, N_max = floor(u_max/RTF_stream), untrimmed re-work C k(k+1)/2, backlog slope R - 1 above saturation."
+    description: "RTF_stream = (t_e + t_d)/C, N_max = floor(u_max/RTF_stream), untrimmed re-work C k(k+1)/2, backlog slope max(0, R - 1)."
     evidence_ids: ["CLM-014", "CLM-015"]
     derived_from: ["MECH-03"]
   - id: "MATH-04"

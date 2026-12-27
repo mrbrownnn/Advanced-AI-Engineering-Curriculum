@@ -432,7 +432,7 @@ where:
 Above saturation, total RTF $R = \sum_s \text{RTF}_s > 1$ makes the backlog grow linearly (**D**, CLM-015):
 
 $$
-\frac{d\,\text{lag}}{dt} = R - 1
+\frac{d\,\text{lag}}{dt} = \max(0,\; R - 1)
 $$
 
 where $\text{lag}$ is the delay between audio arrival and its processing, in seconds, and $t$ is wall-clock time. Each wall-clock second brings $R$ device-seconds of work and the device serves 1.
@@ -440,7 +440,7 @@ where $\text{lag}$ is the delay between audio arrival and its processing, in sec
 **Mechanism Explanation:**
 
 Offline benchmarks report RTF for one long file processed once. A sliding-window stream processes each second of audio many times, so its RTF is set by $C$ and the window, not by offline throughput. Batching updates from many streams raises $N_{\max}$ but adds waiting for the batch to form, another latency term. Two failure signatures differ:
-- **aggregate saturation:** lag grows only at peak concurrency, at slope $R - 1$;
+- **aggregate saturation:** lag grows only at peak concurrency, at slope $R - 1$ once $R > 1$. The slope is per second of arriving audio and assumes fixed-size updates; a client that takes all waiting audio in one update behaves differently;
 - **per-stream leak:** lag grows even for one stream alone, because $t_d$ grows with an untrimmed buffer (CLM-002 shows the trim that prevents it).
 
 VibeVoice-ASR-Streaming gives a measured anchor: the authors check that a chunk is decoded before the next is complete, reporting 146-208 ms per 2000 ms chunk for the 7B 15-frame model on one A100 at batch size one, RTF at most 0.104 (**O**, CLM-007). That is single-stream, batch-one; concurrency was not measured.
@@ -470,7 +470,7 @@ VibeVoice-ASR-Streaming gives a measured anchor: the authors check that a chunk 
 **Guided Practice:** Measure $t_e$ and $t_d$ per update at $C \in \{0.25, 0.5, 1.0, 2.0\}$ s with one stream; compute predicted $N_{\max}$; then run $N_{\max}$ and $N_{\max}+1$ streams for 20 minutes and plot lag over time. Pre-register the prediction in LAB C (CLM-029).
 
 **Feedback Contract:**
-- *Expected Evidence*: a table of $C$, $t_e$, $t_d$, RTF, $N_{\max}$; flat lag at $N_{\max}$ and linear growth at $N_{\max}+1$ whose slope matches $R - 1$.
+- *Expected Evidence*: a table of $C$, $t_e$, $t_d$, RTF, $N_{\max}$; flat lag at $N_{\max}$; at $N_{\max}+1$ a slope of $\max(0, R - 1)$. $N_{\max}$ keeps headroom ($u_{\max}<1$), so $N_{\max}+1$ streams may still give $R\le1$ and flat lag; add streams until $R>1$ to see growth.
 - *Common Failure*: offline RTF used for capacity; Knowledge Check answer: offline RTF counts each audio second once, while re-transcription with small $C$ and a padded window can make per-stream RTF many times larger, and four streams sum their RTFs.
 - *Diagnostic Hint*: if lag grows below predicted capacity, check whether $t_d$ grows with buffer length (no trimming).
 - *Concept to Revisit*: Re-transcription; saturation knee.
@@ -571,7 +571,7 @@ where:
 
 - $m$ is the number of words the TTS must receive before it starts (sentence length for sentence chunking, $1 + k$ for full-stream TTS with lookahead $k$);
 - $v$ is the LLM text rate in words per second;
-- $t_0$ is TTS time to the first audio chunk, $t_n$ transport, and $B$ the client playout delay (Lesson 11.7).
+- $t_0$ is TTS time to the first audio chunk, $t_n$ transport, and $B$ the client playout delay counted from the arrival of the first chunk. Lesson 11.7 counts $B$ from the TTS request, so its bound already contains $t_0$: subtract $t_0$ before using it here.
 
 *Step-by-step.* The TTS cannot start until $m$ words exist ($m/v$); then it needs $t_0$ for the first chunk; the chunk travels $t_n$; the client holds it $B$ before playing.
 
@@ -660,7 +660,7 @@ What a "jitter buffer" class actually does is worth reading. At `aiortc/aiortc@5
 - only video has a time-based give-up (`MAX_VIDEO_WAIT`, one second of 90 kHz clock); audio waits for a missing packet until overflow;
 - `RTCRtpReceiver` builds `JitterBuffer(capacity=16, prefetch=4)` for audio.
 
-There is no jitter estimate and no adaptive delay: it is a reorder-and-assemble buffer with a fixed packet-count hold. Converting it to time (**D**, CLM-028): with one packet per frame of duration $p$, the steady hold is $(\text{prefetch} - 1)\,p$ and the longest wait for a missing packet is about $\text{capacity}\times p$. Playout delay in seconds, sized from the bound above, is a separate decision.
+There is no jitter estimate and no adaptive delay: it is a reorder-and-assemble buffer with a fixed packet-count hold. Converting it to time (**D**, CLM-028): with one packet per frame of duration $p$, the steady hold after a frame completes is $(\text{prefetch} - 1)\,p$. A frame counts as complete only when a packet with the next timestamp arrives, so the delay from a packet's arrival to its release is $\text{prefetch}\times p$ (80 ms at $p=20$ ms); the longest wait for a missing packet is about $\text{capacity}\times p$. Playout delay in seconds, sized from the bound above, is a separate decision.
 
 Contrast libwebrtc's NetEq, the audio jitter buffer and packet-loss concealer, read at `c7c03645…` (**O**, CLM-031):
 - its design doc calls it "an adaptive jitter buffer, meaning that the buffering delay is continuously optimized based on the network conditions";
@@ -693,7 +693,7 @@ flowchart LR
 - $\rho = 1.2$, $U = 10$ s, ignoring $t_0$ and $J$: $(1.2 - 1)\times 10 = 2.0$ s of startup buffer.
 - aiortc audio at an assumed $p = 20$ ms: hold $(4-1)\times 20 = 60$ ms; longest wait for a missing packet $\approx 16 \times 20 = 320$ ms. `capacity=16` passes the power-of-2 check ($16 \mathbin{\&} 15 = 0$).
 
-*Result.* A 25% TTS slowdown turns a 0.25 s playout delay into 2.25 s for an 8 s answer. The aiortc buffer adds about 60 ms of hold and can stall up to about 320 ms on a lost packet, but it never adapts $B$ to measured jitter; an adaptive buffer such as NetEq instead moves its target so that late arrivals beyond it stay below 5% of its recent arrival-delay histogram. Neither removes the $(\rho - 1)U$ term, which is generation falling behind, not network jitter.
+*Result.* A 25% TTS slowdown turns a 0.25 s playout delay into 2.25 s for an 8 s answer. The aiortc buffer releases a packet about 80 ms after it arrives (60 ms after its frame completes) and can stall up to about 320 ms on a lost packet, but it never adapts $B$ to measured jitter; an adaptive buffer such as NetEq instead moves its target so that late arrivals beyond it stay below 5% of its recent arrival-delay histogram. Neither removes the $(\rho - 1)U$ term, which is generation falling behind, not network jitter.
 
 **Knowledge Check:** Why can splitting a long answer into sentences, each synthesized and buffered separately, avoid the $(\rho - 1)U$ penalty only partly when $\rho > 1$?
 
@@ -802,10 +802,10 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** GPU preferred; CPU with a small model acceptable.
 - **Objective:** verify the RTF/capacity model and the lag-slope signature of saturation versus per-stream leaks.
-- **Pre-Registered Hypothesis:** CLM-029 (**H**, CLM-029): $N_{\max}(C)$ within one stream of the formula; lag flat at $N_{\max}$, slope $R-1$ at $N_{\max}+1$.
+- **Pre-Registered Hypothesis:** CLM-029 (**H**, CLM-029): $N_{\max}(C)$ within one stream of the formula; lag flat at $N_{\max}$, slope $\max(0, R-1)$ above it.
 - **Independent Variables:** $C$, stream count, trimming on/off, VAD gating, batching.
 - **Dependent Variables:** per-update $t_e$, $t_d$, buffer length, queue depth, lag over 20 minutes, utilization.
-- **Break & Falsify:** run $N_{\max}+1$; disable trimming with one stream; enable batching and measure batch-formation wait.
+- **Break & Falsify:** run $N_{\max}+1$, then add streams until $R>1$; disable trimming with one stream; enable batching and measure batch-formation wait.
 - **Alignment:** Lesson 11.4 and Incident 11.1.
 - **Effort Estimate:** 3h.
 
