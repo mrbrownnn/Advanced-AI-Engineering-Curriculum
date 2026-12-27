@@ -365,7 +365,7 @@ The defaults that break parity:
 *Can the filters resolve on a 40 Hz FFT grid?* With Slaney edges spaced $45.25/(M+1)$ mels apart, the linear region spaces edges $f_{sp}\cdot45.25/(M+1)$ Hz apart (**D**, CLM-014):
 - $M=80$: 37.24 Hz between edges, so each low triangle (two edge spacings wide, 74.5 Hz) spans about two FFT bins.
 - $M=128$: 23.38 Hz between edges. A low triangle is 46.8 Hz wide on a 40 Hz grid, so it may catch only one bin off its peak.
-- Evaluating every triangle on the bin grid $\{0,40,\dots,8000\}$ Hz: no filter is empty for either $M$, but the smallest peak weight is 0.481 for $M=80$ and 0.157 for $M=128$. Several 128-bin low filters are near-copies of one FFT bin. librosa warns about "Empty filters" when any triangle catches no bin (**O**, CLM-012).
+- Evaluating every Slaney-scale triangle on the bin grid $\{0,40,\dots,8000\}$ Hz: no filter is empty for either $M$ (on the HTK scale, $M=128$ leaves 4 filters empty), but the smallest peak weight is 0.481 for $M=80$ and 0.157 for $M=128$. Several 128-bin low filters are near-copies of one FFT bin. librosa warns about "Empty filters" when any triangle catches no bin (**O**, CLM-012).
 
 *Slaney normalization of the first 80-bin filter:* edges at 0, 37.24, 74.48 Hz, so `enorm` $=2/74.48=0.02685$ (**D**, CLM-014). The normalization is per filter, so narrow low filters are scaled up relative to wide high ones; switching `norm` from `"slaney"` to `None` changes the relative weight of low and high bins.
 
