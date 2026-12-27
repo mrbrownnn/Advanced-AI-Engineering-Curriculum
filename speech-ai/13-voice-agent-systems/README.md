@@ -144,7 +144,7 @@ where:
 - $t_{\text{eot}}$ is the end-of-turn decision delay: silence the endpointer waits for, or the delay of a learned end-of-turn model;
 - $t_{\text{asr}}$ is the ASR finalization time after end-of-turn;
 - $t_{\text{ttft}}$ is the LLM time to first token, including queueing (core Module 04);
-- $t_{\text{chunk}} = n_{\text{chunk}}/v_{\text{tok}}$ is the time from first token to the first speakable chunk, with $n_{\text{chunk}}$ tokens and decode rate $v_{\text{tok}}$ tokens/s;
+- $t_{\text{chunk}} = n_{\text{chunk}}/v_{\text{tok}}$ is the time from first token to the first speakable chunk, with $n_{\text{chunk}}$ tokens and decode rate $v_{\text{tok}}$ tokens/s (this counts one further token, needed to see that the chunk has ended; without that lookahead it is $(n_{\text{chunk}}-1)/v_{\text{tok}}$);
 - $t_{\text{ttfa}}$ is TTS time to first audio for that chunk;
 - $t_{\text{net}}$ is network transit not overlapped with speech (final uplink plus first downlink);
 - $t_{\text{play}}$ is client playout buffering before the first sample is heard.
@@ -223,7 +223,7 @@ where:
 1. Each pause at least $\tau$ long triggers the endpoint, so $p(\tau)$ is the per-pause cut-off chance.
 2. The turn survives only if every pause is shorter than $\tau$: probability $(1-p)^n$. One minus that is the chance of at least one cut-off.
 3. Small per-pause rates compound: 2% per pause over 10 pauses gives $1-0.98^{10} = 18.3\%$ of such turns cut at least once.
-4. Raising $\tau$ lowers $P_{\text{cut}}$ but adds $\tau$ directly to $t_{\text{eot}}$ in Lesson 13.1. Independence is optimistic for hesitant speakers; measure $P_{\text{cut}}$ per turn as well (**D**, CLM-023).
+4. Raising $\tau$ lowers $P_{\text{cut}}$ but adds $\tau$ directly to $t_{\text{eot}}$ in Lesson 13.1. The average $p(\tau)$ is optimistic for a hesitant speaker, whose own $p(\tau)$ is higher. Across a mixed population with the same $n$ it errs the other way: long pauses cluster in a few turns, so the measured rate falls below the prediction. Measure $P_{\text{cut}}$ per turn as well (**D**, CLM-023).
 
 **Mechanism Explanation:**
 
@@ -291,7 +291,7 @@ where:
 - A 150 ms cough spans at most $\lceil 150/32\rceil = 5$ windows, fewer than 6, so it cannot enter SPEAKING with defaults; but neither can a crisp 150 ms "no."
 - LiveKit dynamic endpointing from $d_0=0.5$ s with three 1.2 s pauses: $0.57$, $0.633$, $0.6897$ s. A 4.0 s pause exceeds $d_{\max}=3.0$ s and is ignored (**D**, CLM-023).
 
-*Interpretation and limits.* The effective end-of-turn wait is the VAD stop debounce plus the endpointer delay plus any ASR finalization; a "0.5 s" setting is never the whole $t_{\text{eot}}$. Defaults are framework choices at one commit, not recommendations.
+*Interpretation and limits.* The effective end-of-turn wait is the VAD stop debounce plus the endpointer delay plus any ASR finalization; a "0.5 s" setting is never the whole $t_{\text{eot}}$. Nor is $t_{\text{eot}}$ the $\tau$ to put in $p(\tau)$: new speech cancels the endpoint only after the start debounce, so with true pause lengths use $\tau_{\text{eff}}\approx$ endpointer delay + stop debounce − start debounce. Defaults are framework choices at one commit, not recommendations.
 
 *Hosted realtime APIs expose the same layers as parameters, with fewer documented numbers* (docs read 2026-12-01 through a summarizing fetch; wording paraphrased, not quoted):
 - OpenAI Realtime: the VAD guide documents `server_vad` with `threshold` (0 to 1), `prefix_padding_ms` (audio kept before detected speech) and `silence_duration_ms` (silence that ends speech), plus `create_response` and `interrupt_response`. The values on that page (0.5, 300 ms, 500 ms) appear in an example configuration; the docs state no defaults for them. `semantic_vad` replaces the silence timeout with a learned end-of-turn judgment controlled by `eagerness` (low / medium / high / auto); the docs state that `auto` is the default and equals `medium` (**O**, CLM-031).
@@ -305,7 +305,7 @@ where:
 **Feedback Contract:**
 - *Expected Evidence*: (a) $\tau=650$: pauses $\ge 650$ are 750, 900, so $p=0.2$ and $P_{\text{cut}} = 1-0.8^2 = 0.36$; $\tau = 800$ gives 0.19, so 800 ms. (b) A pause histogram with VAD parameters, the survival curve, the chosen $\tau$, predicted $P_{\text{cut}}$, and a measured cut-off rate on held-out turns.
 - *Common Failure*: measuring pauses with one VAD setting and serving with another; treating a framework's `min_delay` as the total end-of-turn wait.
-- *Diagnostic Hint*: if measured cut-offs exceed predicted ones, check whether pauses in one turn are correlated (hesitant speakers pause often and long).
+- *Diagnostic Hint*: if measured cut-offs exceed predicted ones, check first which wait you used as $\tau$ (see Worked Example 2), then whether these users pause longer or more often than the users behind $p(\tau)$. Correlated pauses alone push the measured rate below the prediction.
 - *Concept to Revisit*: Pause distribution; VAD debouncing; hysteresis.
 
 **Learning Outcome:** Set and defend an endpointing policy from a measured pause distribution, and predict the effective wait of a framework configuration from its source.
@@ -366,7 +366,7 @@ LiveKit's `PreemptiveGenerationOptions` defaults at its pinned commit are `enabl
 
 **Quantitative Model / Derivation:**
 
-Let an eager guess arrive $\Delta$ ms before the confirmed end of turn, be confirmed with probability $q$, and let a fraction $f$ of confirmed speculative inferences need a tool (and so be cancelled, as at the pinned pipecat commit). If the speculative response is not ready before confirmation (TTFT + first chunk $\ge \Delta$):
+Let an eager guess arrive $\Delta$ ms before the confirmed end of turn, be confirmed with probability $q$, and let a fraction $f$ of confirmed speculative inferences need a tool (and so be cancelled, as at the pinned pipecat commit). If the speculative response is not ready before confirmation (TTFT + first chunk $\ge \Delta$, plus TTFA if the gate holds synthesized audio rather than text; beyond that point the saving stops growing with $\Delta$):
 
 $$
 E[\text{saved}] = q\,(1-f)\,\Delta, \qquad

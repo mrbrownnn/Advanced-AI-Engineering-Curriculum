@@ -27,8 +27,8 @@ Pauses shorter than the stop debounce do not exist for it.
    too few. Correlation puts the long pauses into the same turns, and a turn can be cut only once
    in this count. P_cut is concave in p, so pooling callers raises the prediction. The formula is
    optimistic in another case: when p comes from the average caller and is applied to a
-   hesitant one. The diagnostic hint of Lesson 13.2 ("if measured cut-offs exceed predicted
-   ones, check whether pauses are correlated") points the wrong way for this pooled estimate.
+   hesitant one. Lesson 13.2 states both cases; a report that blames correlation for a measured
+   rate above the prediction has the direction wrong.
 2. **Background TV:** cut-offs fall from 0.315 to 0.255, because bursts keep the turn open. p95
    t_eot rises from 692 to 1,620 ms. The VAD sees 1,147 "pauses" where 654 exist, so the
    prediction (0.793) is useless: the pause data are not pauses of the user.

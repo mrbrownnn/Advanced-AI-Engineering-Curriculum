@@ -430,7 +430,7 @@ where $u,v$ are unit-norm embeddings and $d=\|u-v\|$.
 **Feedback Contract:**
 - *Expected Evidence*: a U-shaped confusion curve (or an explanation if it is not U-shaped), the oracle count, and the chosen threshold, with embedding and pipeline revisions pinned.
 - *Common Failure*: treating the threshold as a cosine value while the code compares Euclidean distances.
-- *Diagnostic Hint*: run with oracle `num_speakers`. If confusion stays high, the embeddings, not the threshold, are the bottleneck.
+- *Diagnostic Hint*: run with oracle `num_speakers`. If confusion stays high, the threshold is not the only problem: suspect the embeddings, and check whether a few outlier turns each take up a cluster.
 - *Concept to Revisit*: unit-norm identity; linkage.
 
 **Learning Outcome:** Convert between distance and cosine thresholds, and separate threshold error from embedding error with an oracle-count run.

@@ -26,8 +26,8 @@ models on synthetic features. SIM is SV-1 unless stated.
 - *Noisy prompts lower SIM and raise WER.* WER rises for all three systems (+2.7, +31.1 and
   +14.7 points). SIM falls by about 0.4 against a clean enrolment, but **rises** against the
   noisy prompt (+0.037 [+0.028, +0.047] for "eager"). The output copies the channel, and the
-  SV model hears the channel. The README defines SIM against the prompt; with that definition
-  the SIM half of the claim is false here.
+  SV model hears the channel. The hypothesis names the clean enrolment, so its SIM half holds here;
+  against the prompt, the definition in Lesson 10.2, it would be false.
 - *Wrong transcripts raise WER more than they lower SIM.* The two have different units, so
   compare each with its own scale. For "eager" WER goes from 2.4% to 55.7% while SIM to the
   enrolment loses 0.025. For "cautious" the claim is doubtful: +0.5 points of WER and -0.035

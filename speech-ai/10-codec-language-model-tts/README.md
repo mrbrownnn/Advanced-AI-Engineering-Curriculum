@@ -722,7 +722,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** CPU for the synthetic-logit replay; GPU/Colab for the CosyVoice part.
 - **Objective:** implement paper and code RAS on synthetic logits; then run one CosyVoice 2/3 checkpoint on a fixed sentence set through the reference sampler and through an engine path without RAS, with identical guards.
-- **Pre-Registered Hypothesis:** the path without RAS has a higher rate of repeated n-grams and `max_len` hits (CLM-025); RAS paper and code variants trigger identically at $K_{\text{win}} = 10$, $t_r = 0.1$ but differ in post-trigger repeat probability.
+- **Pre-Registered Hypothesis:** the path without RAS has a higher rate of repeated n-grams and `max_len` hits (CLM-025); RAS paper and code variants trigger identically at $K_{\text{win}} = 10$, $t_r = 0.1$ once the window holds only generated codes (in the first 10 steps the paper's window still contains prompt codes, Lesson 10.3), but differ in post-trigger repeat probability.
 - **Independent Variables:** sampler (none, paper RAS, code RAS), top-p, `tau_r`, serving path, seed, sentence class (normal, long, repetitive, number-heavy).
 - **Dependent Variables:** trigger rate, repeat-after-trigger rate, repeated-n-gram rate in ASR transcripts, insertion/deletion counts, `max_len`/`min_len` hit rates, output duration / expected duration.
 - **Break & Falsify:** set `tau_r = 0.15`; remove the EOS mask; feed digits that expand on reading; disable RAS silently and see whether your dashboards notice.
@@ -733,7 +733,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 
 - **Hardware:** GPU or Colab.
 - **Objective:** measure SIM and round-trip WER as functions of prompt length (3/6/10/15 s), prompt condition (clean, noisy, reverberant) and prompt transcript (correct, wrong, absent where supported), with fixed SV and ASR models and a ground-truth reference row.
-- **Pre-Registered Hypothesis:** SIM rises from 3 s to about 10 s and then flattens; noisy prompts lower SIM and raise WER; wrong transcripts raise WER more than they lower SIM (CLM-024).
+- **Pre-Registered Hypothesis:** SIM rises from 3 s to about 10 s and then flattens; noisy prompts lower SIM against a clean enrolment recording and raise WER (also report SIM against the prompt itself, which can move the other way); wrong transcripts raise WER more than they lower SIM (CLM-024).
 - **Independent Variables:** prompt length, prompt condition, transcript, speaker, model.
 - **Dependent Variables:** per-utterance and per-10 s-segment SIM, WER, $\rho_{\text{SIM}}$ and $\Delta_{\text{WER}}$ against ground truth, with paired bootstrap intervals over speakers.
 - **Break & Falsify:** swap the SV model and show how far raw SIM moves; report whether rankings survive.

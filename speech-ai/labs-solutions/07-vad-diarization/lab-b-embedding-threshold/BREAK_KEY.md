@@ -38,8 +38,8 @@ victims of the merge. Read as "where is the error", the hypothesis fails. The tw
 answers "what caused it": when those turns do not take part in building the clusters, confusion
 falls to 0.013-0.032. A report that stops at the table draws the wrong conclusion.
 
-Consequence for the Lesson 7.4 hint ("if confusion stays high with the oracle count, the
-embeddings are the bottleneck"): it needs one more check. High confusion can also come from outliers
+This is the second check in the Lesson 7.4 hint: with the oracle count, high confusion does not
+prove that the embeddings are the bottleneck. It can also come from outliers
 that use up the count. Compare with an oracle run on reliable turns only. A minimum cluster
 size serves the same purpose in production pipelines.
 

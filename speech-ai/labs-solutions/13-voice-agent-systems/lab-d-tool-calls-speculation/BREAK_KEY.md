@@ -48,8 +48,8 @@ causes a second booking of the same city. This result follows from `effect_at`, 
 - Short head starts: q counts guesses that the endpointer confirmed. Some of those turns were
   not over, the user came back, and nothing was saved.
 - Long head starts: the formula assumes that the answer is not ready before the confirmation. An answer is ready after
-  350 + 100 + 150 = 600 ms, so more head start saves nothing. Lesson 13.3 states this condition as TTFT + first chunk; TTFA belongs to it as well
-  when the gate holds audio.
+  350 + 100 + 150 = 600 ms, so more head start saves nothing. This is the condition in Lesson 13.3; TTFA counts here
+  because the gate holds audio.
 - f jumps from 0 to 0.85 between 300 and 600 ms. The tool call needs 350 ms. With a shorter head start it always
   arrives after the confirmation, and all three tool policies behave the same.
 
