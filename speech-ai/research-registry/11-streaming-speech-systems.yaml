@@ -407,7 +407,7 @@ claims:
     applicability: "Separating packet reordering from playout-delay control."
     curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"], assessments: ["Mastery-11"] }
   - id: CLM-028
-    claim: "With the aiortc audio settings (capacity=16, prefetch=4) and one packet per audio frame of duration p, the buffer holds 3 complete frames back (3p of added steady delay) and can wait for a missing packet for at most about 16 packets (16p) before overflow forces release; at an assumed p = 20 ms these are 60 ms and 320 ms."
+    claim: "With the aiortc audio settings (capacity=16, prefetch=4) and one packet per audio frame of duration p, the buffer holds 3 complete frames back (3p of added steady delay) and can wait for a missing packet for at most about 16 packets (16p) before overflow forces release; at an assumed p = 20 ms these are 60 ms and 320 ms. The 3p is counted from frame completion, which needs the next timestamp, so arrival to release takes 4p = 80 ms."
     provenance: DERIVED
     domain: transport
     concepts: [jitter_buffer, playout_delay]
@@ -419,14 +419,14 @@ claims:
     applicability: "Converting a packet-count buffer into a time budget."
     curriculum_usage: { lessons: ["11.7"], labs: ["LAB-D"] }
   - id: CLM-029
-    claim: "Hypothesis for LAB C: on a sliding-window Whisper-family loop whose encoder pads to a fixed window, measured sustainable concurrency scales roughly in proportion to chunk size C, and per-update latency stays flat at N_max streams but grows linearly over time at N_max + 1."
+    claim: "Hypothesis for LAB C: on a sliding-window Whisper-family loop whose encoder pads to a fixed window, measured sustainable concurrency scales roughly in proportion to chunk size C, and per-update latency stays flat at N_max streams but grows linearly over time once total RTF exceeds 1."
     provenance: HYPOTHESIS
     domain: capacity
     concepts: [stream_capacity, rtf]
     confidence: medium
     currentness_status: "TO BE MEASURED"
     hypothesis:
-      prediction: "N_max(C) is within one stream of floor(u_max C / (t_e + t_d)) using single-stream per-update times, and lag slope at N_max + 1 matches total RTF - 1 within 20%."
+      prediction: "N_max(C) is within one stream of floor(u_max C / (t_e + t_d)) using single-stream per-update times, and lag slope at N_max + 1 matches max(0, total RTF - 1) within 20%."
       measurement_target: "Per-update t_e, t_d, queue depth and caption lag over 20 minutes at C in {0.25, 0.5, 1.0, 2.0} s and N in {N_max, N_max + 1}."
       falsifying_observation: "Lag grows at N_max, or concurrency does not change with C, indicating batching, GPU concurrency, or decoder growth dominates the fixed-window model."
     limitations: ["Hardware- and runtime-specific."]

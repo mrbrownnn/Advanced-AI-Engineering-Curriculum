@@ -25,8 +25,8 @@ the held-out utterances. About 5% is what a 95% quantile buys.
 
 **"About 3 frames of hold": the count held, the time did not.** Three complete frames stay
 back. But a frame counts as complete only when the next packet shows a new timestamp, so
-frame i leaves when packet i + 4 arrives: 80 ms for 20 ms packets, not 60 ms. Lesson 11.7 converts only the
-prefetch - 1 frames. The reference gave the same releases as `JitterBuffer` at the pinned commit on
+frame i leaves when packet i + 4 arrives: 80 ms for 20 ms packets, not 60 ms. Lesson 11.7 gives both
+numbers: 60 ms after the frame completes, 80 ms after its packet arrives. The reference gave the same releases as `JitterBuffer` at the pinned commit on
 3,000 random packet sequences with loss and reordering, one packet per frame.
 
 **"Does not change with injected jitter": failed.** The rule never changes, but the wait does:

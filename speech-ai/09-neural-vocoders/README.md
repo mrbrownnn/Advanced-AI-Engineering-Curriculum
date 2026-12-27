@@ -188,7 +188,7 @@ The acoustic model never sees a waveform at inference. It must emit frames at ex
 **Guided Practice:** (a) Compute $N_{\text{frames}}$ for 3.0 s at 24 kHz with Vocos-style centered padding ($n_{\text{fft}}=1024$, $h=256$). (b) Write the twelve-field contract for a TTS checkpoint you use, filling each field from its config file, not from memory.
 
 **Feedback Contract:**
-- *Expected Evidence*: (a) $N=72{,}000$, centered $p=512$: $1+\lfloor 72{,}000/256\rfloor = 1 + 281 = 282$ frames, $N_{\text{out}} = 72{,}192$. (b) A table with twelve rows, a source file and line for each, and "unknown" where the config is silent.
+- *Expected Evidence*: (a) $N=72{,}000$, centered $p=512$: $1+\lfloor 72{,}000/256\rfloor = 1 + 281 = 282$ frames. A head that returns $h$ samples per frame gives $N_{\text{out}} = 72{,}192$; `torch.istft(center=True)` trims the padding and gives $281\times256=71{,}936$. Check which one your pinned vocoder uses. (b) A table with twelve rows, a source file and line for each, and "unknown" where the config is silent.
 - *Common Failure*: Treating `n_mels` and hop as the whole contract.
 - *Diagnostic Hint*: If durations are off by a constant per utterance, check padding before checking the model.
 - *Concept to Revisit*: Mel contract; frame rate.
@@ -300,7 +300,7 @@ where:
 
 **Mechanism Explanation:**
 
-The generator never sees a sample count; it sees frames and multiplies length by 256. If the acoustic model's hop were 300, every frame would still produce 256 samples: speech would play 15% fast and higher in pitch, with no error raised. Training uses random segments (HiFi-GAN `segment_size` 8192 = 32 frames; BigVGAN v2 65,536 = 256 frames), so the generator learns a local, translation-equivariant map; any frame count works at inference (**O**, CLM-006, CLM-011).
+The generator never sees a sample count; it sees frames and multiplies length by 256. If the acoustic model's hop were 300, every frame would still produce 256 samples: speech would come out about 15% shorter ($256/300$), with no error raised. Pitch follows the frequencies written in the mel, so it need not rise: check duration first. Training uses random segments (HiFi-GAN `segment_size` 8192 = 32 frames; BigVGAN v2 65,536 = 256 frames), so the generator learns a local, translation-equivariant map; any frame count works at inference (**O**, CLM-006, CLM-011).
 
 **Break cases:**
 - custom config with $\prod u_i \neq h$;
@@ -729,7 +729,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 - **Pre-Registered Hypothesis:** the measured lengths equal $1+\lfloor(N+2p-n_{\text{fft}})/h\rfloor$ and $h N_{\text{frames}}$ for every padding rule; any deviation traces to padding, not the network.
 - **Independent Variables:** waveform length, padding rule (manual reflect versus centered), config.
 - **Dependent Variables:** frame count, output samples, per-layer lengths, end trim.
-- **Break & Falsify:** set one upsampling rate so the product is 240 with hop 256 and measure duration and pitch shift on a sine input.
+- **Break & Falsify:** use an upsampling stack whose product is 240 with hop 256, and measure duration and pitch on a sine input. (Changing one rate of the pinned stacks cannot give 240, so use a small teaching stack such as $[16,4,2,2]$ with one rate changed.)
 - **Alignment:** Lessons 9.1, 9.2 and 9.3.
 - **Effort Estimate:** 3h.
 
