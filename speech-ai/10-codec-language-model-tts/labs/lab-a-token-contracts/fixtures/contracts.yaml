@@ -1,0 +1,12 @@
+# Constants copied from the module README (Lessons 10.1, 10.4, 10.5). Durations are not here.
+# frame_rate = sample_rate / hop where the README gives a reduction factor.
+contracts:
+  valle_g1:    {sample_rate: 24000, hop: 320, codebooks: 8, vocab: 1024, group: 1}
+  valle_g2:    {sample_rate: 24000, hop: 320, codebooks: 8, vocab: 1024, group: 2}
+  valle_g4:    {sample_rate: 24000, hop: 320, codebooks: 8, vocab: 1024, group: 4}
+  valle_g8:    {sample_rate: 24000, hop: 320, codebooks: 8, vocab: 1024, group: 8}
+  cosyvoice1:  {frame_rate: "50", codebooks: 1, vocab: 4096, group: 1}
+  cosyvoice2:  {frame_rate: "25", codebooks: 1, vocab: 6561, group: 1}
+  tadicodec:   {frame_rate: "6.25", codebooks: 1, vocab: 16384, group: 1}   # vocab is derived in Lesson 10.4, not quoted
+  vibevoice:   {sample_rate: 24000, hop: 3200, codebooks: 1, vocab: null, group: 1}  # continuous latents
+cosyvoice2_pipeline: {sample_rate: 24000, token_frame_rate: 25, token_mel_ratio: 2, mix_ratio: [5, 15]}
