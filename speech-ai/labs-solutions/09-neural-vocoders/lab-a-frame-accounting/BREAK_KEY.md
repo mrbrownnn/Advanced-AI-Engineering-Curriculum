@@ -16,7 +16,7 @@ The frame formula matches `torch.stft` in all 24 cases (3 configurations, 4 leng
 **Hypothesis: held for frame counts and for both transposed-convolution stacks. It failed for one
 inverse STFT.** With trim "center" (`torch.istft(center=True)`) the output is hop x (frames - 1),
 in 8 of 8 cases. The deviation does trace to padding, but to the padding *removed by the output
-head*, not to the frame count. So Lesson 9.1's 282 x 256 = 72,192 samples for 3 s is right only for
+head*, not to the frame count. So in Lesson 9.1, 282 x 256 = 72,192 samples for 3 s holds only for
 a head that emits hop samples per frame. A centered inverse STFT returns 71,936. Which trim the
 released Vocos checkpoint uses must be read from its config: verify at the pinned commit.
 
@@ -34,8 +34,8 @@ released Vocos checkpoint uses must be read from its config: verify at the pinne
   result follows from how the toy oscillator is built. It is a mechanism, not a measurement of a
   trained vocoder.
 - A mel frame states energy per frequency, so for a hop mismatch *between two systems* (Lesson 9.3's
-  hop of 300 example) the second path is the closer picture: speech is about 15% fast, and pitch
-  need not rise. The lesson says it does. A learner who argues either way must name the path and
+  hop of 300 example) the second path is the closer picture: speech is about 15% shorter, and pitch
+  need not rise. A learner who argues either way must name the path and
   propose the test on a real checkpoint.
 - Playing 22,050 Hz audio at 24,000 Hz moves both duration and pitch, by 1.088, on either path.
 - The kernel left at 32 adds one sample in layer 0: (L-1)15 - 2*8 + 32 = 15L + 1. Later layers
