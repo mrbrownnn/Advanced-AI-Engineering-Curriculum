@@ -35,7 +35,7 @@ Diffusion models form the foundation of modern image and video generation. Under
 Every module has two lab packages in `NN-module/labs/`, with starter code, tests and a report template. They run on a CPU with small models or simulations. Each lab README lists what is left to do on real models or hardware.
 
 ```bash
-pip install numpy scipy pytest pyyaml torch    # a CPU build of torch is enough
+pip install numpy scipy pytest hypothesis pyyaml torch    # a CPU build of torch is enough
 cd 05-flow-matching/labs/lab-a-nfe-frontier
 python -m pytest tests -q      # fails until you implement starter/
 ```
