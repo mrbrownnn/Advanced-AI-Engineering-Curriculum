@@ -22,6 +22,11 @@ the test set. All rates belong to a toy recognizer with invented priors, not to 
 score of +0.08 lowers HR from 0.61 to 0.25 and loses no utterance out of the 181 that the
 baseline recovered. The combination with the -40 dB VAD does the same (0.61 to 0.23).
 
+**How this toy was set up.** A first version separated speech from noise almost perfectly, so there was
+nothing to trade. Its difficulty and the baseline null score were then changed, after mitigation scores on
+the first version had been seen. Treat the size of these effects as exploratory: they show a mechanism, not
+a pre-registered result. A strong report repeats the sweep at other baseline null scores.
+
 Why: the baseline null score sits inside the range of scores that plain noise reaches, while
 most real speech scores far above it. Moving the line through the noise first is free. The
 trade starts at +0.16, where the line reaches the weakest speech. So the claim is true for a

@@ -967,7 +967,7 @@ A call-analytics team moves from `openai/whisper` `transcribe()` to a `transform
 - overall WER on the regression set moves by less than half a point.
 
 **Diagnostic Protocol (Task):**
-1. **Form Competing Hypotheses:** guards inactive without a temperature tuple, compression ratio measured on token bytes so 2.4 rarely fires, VAD removed, detect-once language from an English IVR prompt, checkpoint swap (80 vs 128 bins, 99 vs 100 languages), timestamps disabled, or a frontend change (Speech Module 02).
+1. **Form Competing Hypotheses:** guards inactive without a temperature tuple, compression ratio measured on token bytes so 2.4 can miss loops that it catches on text (short ones above all), VAD removed, detect-once language from an English IVR prompt, checkpoint swap (80 vs 128 bins, 99 vs 100 languages), timestamps disabled, or a frontend change (Speech Module 02).
 2. **Identify Missing Evidence:** pinned runtime versions and full parameter sets, per-window $\rho$, $\bar\ell$, $\nu$, temperature, skip decisions, detected language per window, checkpoint config, and reference word times for the redaction set.
 3. **Design Discriminating Measurements:** replay the same calls through old and new paths; align one parameter at a time (temperature tuple, compression definition and threshold, VAD, language, timestamps); compute HR on hold-music segments and DR on short utterances, not overall WER.
 4. **Rank Explanations:** a cause that exists only in the new path and whose alignment removes most phantom phrases ranks first; check runtime defaults (CLM-022) before model changes; treat an unexplained residual as the parity hypothesis (**H**, CLM-029).
