@@ -37,16 +37,16 @@ Achieved ratio, with the share of symbols that get zero frames:
 | 1.5 | 1.460 (0.009) | 1.465 (0) | 1.499 (0) |
 | 2.0 | 2.000 (0.009) | 1.931 (0) | 2.000 (0) |
 
-**Hypothesis: half right.** Above 1, FastSpeech 2 delivers less change than requested (14.3% instead of
-20%). Below 1 it delivers *more* change than requested (26.3% shorter instead of 20%). The invariant is
-"never more frames than requested", not "a smaller change". The lesson's own example shows it: 23/30 =
-0.767 at 0.8. The VITS part held: ceil never gives zero frames.
+**Hypothesis: held.** Above 1, FastSpeech 2 delivers less change than requested (14.3% instead of
+20%). Below 1 it delivers *more* change than requested (26.3% shorter instead of 20%). The
+invariant is "never more frames than requested"; a learner who writes "always a smaller change" is wrong
+below 1. The lesson's own example shows it: 23/30 = 0.767 at 0.8. The VITS part also held: ceil never gives zero frames.
 
 - VITS misses in the other direction below 1 and also falls short above 1, because its base length is
   already rounded up. At 2.0 it is the least accurate of the three.
 - Matcha is close to proportional in total, since its rounding acts on cumulative ends. It can still drop
-  symbols below 1: six symbols of one frame at 0.5 give [1, 0, 1, 0, 1, 0]. "No symbol drops to zero"
-  in Lesson 8.5 is true for its example and for a scale of at least 1 up to the cut of the final frame.
+  symbols below 1: six symbols of one frame at 0.5 give [1, 0, 1, 0, 1, 0]. That no
+  symbol drops to zero is true for the example in Lesson 8.5 and for a scale of at least 1 up to the cut of the final frame.
   It is not a guarantee.
 - FastSpeech 2 loses 9.1% of symbols at 0.8 because one-frame symbols become int(0.8) = 0. With no short
   symbols the share is about 0.001. The 9.1% follows from the assumed 10%.
