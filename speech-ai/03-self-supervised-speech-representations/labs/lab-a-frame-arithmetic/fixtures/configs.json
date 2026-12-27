@@ -1,0 +1,5 @@
+[
+  {"name": "toy-base-group", "conv_kernel": [10, 3, 3, 3, 3, 2, 2], "conv_stride": [5, 2, 2, 2, 2, 2, 2], "feat_extract_norm": "group"},
+  {"name": "toy-large-layer", "conv_kernel": [10, 3, 3, 3, 3, 2, 2], "conv_stride": [5, 2, 2, 2, 2, 2, 2], "feat_extract_norm": "layer"},
+  {"name": "toy-rebuilt-from-docs", "conv_kernel": [10, 3, 3, 3, 3, 3, 3], "conv_stride": [5, 2, 2, 2, 2, 2, 2], "feat_extract_norm": "group"}
+]
