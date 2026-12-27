@@ -32,7 +32,7 @@ Audio models (ASR, TTS) operate on continuous signals with strict real-time cons
 
 ## Labs
 
-Every module has four or five lab packages in `NN-module/labs/` (60 in total), with starter code, tests and a report template. They run on a CPU with synthetic audio and small models or simulations. No recordings of real people are used. Each lab README lists what is left to do on real models, recordings or hardware.
+Every module has four or five lab packages in `NN-module/labs/` (61 in total), with starter code, tests and a report template. They run on a CPU with synthetic audio and small models or simulations. No recordings of real people are used. Each lab README lists what is left to do on real models, recordings or hardware.
 
 ```bash
 pip install numpy scipy pytest hypothesis pyyaml torch    # a CPU build of torch is enough
