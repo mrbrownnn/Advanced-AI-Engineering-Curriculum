@@ -30,6 +30,18 @@ Embodied AI requires models to predict and act within physical environments. Thi
 - **Task**: Defend an architecture for a robotics planning system (e.g., model-based RL vs behavior cloning).
 - **Goal**: Present the final engineering decision. Defend the trade-offs with empirical evidence and acknowledge remaining uncertainties.
 
+## Labs
+
+Every module has two lab packages in `NN-module/labs/`, with starter code, tests and a report template. They run on a CPU with small models or simulations. Each lab README lists what is left to do on real models or hardware.
+
+```bash
+pip install numpy scipy pytest pyyaml torch    # a CPU build of torch is enough
+cd 03-planning/labs/lab-a-openloop-vs-mpc
+python -m pytest tests -q      # fails until you implement starter/
+```
+
+Fill in the prediction part of `report.md` before you run anything in `experiments/`. Answer keys are in [`labs-solutions/`](labs-solutions/). The rules for all labs are in [LABS.md](../advanced-ai-engineering/LABS.md).
+
 ## Source-Code Reading
 - **Task**: Read the architecture of DreamerV3 or similar open-source world models.
 
