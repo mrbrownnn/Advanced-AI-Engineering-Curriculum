@@ -272,7 +272,7 @@ Hypothesis for LAB A: the 7-template embedding-space ensemble beats the single d
 - Retrieval with a dual encoder is dense retrieval: encode the corpus once, encode the query, rank by cosine. Exact versus ANN search is a core Module 09 topic; here the index is exact, so every difference is a metric or contract difference.
 - Ties are not rare: duplicate images, near-duplicate captions and low-precision scores create them. A tie rule decides who gets rank 0. open_clip favours the lower index, so with duplicates, the later query loses.
 - Directions differ: image→text and text→image Recall@1 are different numbers on the same data, and the paper you compare against may report only one.
-- A protocol with five captions per image is easier for image→text (five chances to rank first) and gives five text queries per image for text→image. Comparing it with a one-caption number is invalid.
+- A protocol with five captions per image is usually easier for image→text at small $K$ (five chances to rank first; at larger $K$ the five-times-longer candidate list can reverse this) and gives five text queries per image for text→image. Comparing it with a one-caption number is invalid.
 - Cosine thresholds ("return results with similarity > 0.3") do not transfer between checkpoints, because the gap and score distribution are checkpoint-specific (**O**, CLM-011). Measure them per checkpoint (LAB B).
 
 **Quantitative Model / Derivation:**
@@ -592,7 +592,7 @@ Step by step:
 - Pool factor 3 on image vectors (1024 → 341, plus 6 text vectors = 347): $347 \times 128 \times 2 = 88{,}832$ B per page, $2\text{M} \times 88{,}832 / 2^{30} = 165.5$ GiB: fits, with quality to be measured per slice (**D**, CLM-026 method).
 - Alternative: keep 1030 vectors and store int8 (1 byte): 245.6 GiB, over budget. The pooling decision is forced by the budget; the slice check decides whether it is acceptable.
 
-Hypothesis for LAB D: pool factor 3 keeps most nDCG@5 on visually sparse pages but loses more on text-dense pages, and removing stored padding cuts bytes without changing scores (**H**, CLM-032).
+Hypothesis for LAB D: pool factor 3 keeps most nDCG@5 on visually sparse pages but loses more on text-dense pages, and removing stored padding cuts bytes without changing scores, except where every real similarity of a query token is negative (**H**, CLM-032).
 
 **Knowledge Check:** Which of vector count, dimension and precision does pooling change, and which does Nemotron's Table 7 vary? Why does a 1-bit storage figure say nothing about retrieval quality?
 
@@ -702,7 +702,7 @@ All labs follow `PREDICT → BUILD → MEASURE → EXPLAIN → BREAK → IMPROVE
 ### LAB D — ColPali Page Retrieval and the Storage Ledger
 
 - **Objective:** index a few hundred PDF pages with a ColPali-family model at the pinned colpali-engine commit, reproduce MaxSim by hand for one query-page pair, and measure storage and nDCG@5 under pooling and padding removal.
-- **Pre-Registered Hypothesis:** pool factor 3 keeps most nDCG@5 on sparse pages and loses more on text-dense pages; removing stored padding cuts bytes without changing scores (**H**, CLM-032).
+- **Pre-Registered Hypothesis:** pool factor 3 keeps most nDCG@5 on sparse pages and loses more on text-dense pages; removing stored padding cuts bytes without changing scores, except where every real similarity of a query token is negative (**H**, CLM-032).
 - **Independent Variables:** pool factor, padding storage, query augmentation count (as processed), direction, raw versus length-normalized threshold.
 - **Dependent Variables:** bytes per page, nDCG@5 per slice with paired intervals, score ranges by query length, query and scoring latency (hardware-specific).
 - **Break & Falsify:** query a page index in the reverse direction; use one raw-score threshold for queries of 3 and 20 tokens; build the index and the query processor at different library versions.
