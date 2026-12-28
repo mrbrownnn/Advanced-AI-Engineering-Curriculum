@@ -1,0 +1,14 @@
+[
+ ["A dining table with a mug, a fork and another fork.", ["dining table", "cup", "fork", "fork"]],
+ ["Two hot dogs next to a dog.", ["hot dog", "dog"]],
+ ["The puppy looks at a hot dog", ["hot dog", "dog"]],
+ ["Buses and a bus at a traffic light.", ["bus", "bus", "traffic light"]],
+ ["A lamp and a curtain.", []],
+ ["A bookshelf on a carpet, near a cart.", []],
+ ["Bikes, bicycles and a BIKE!", ["bicycle", "bicycle", "bicycle"]],
+ ["The potted plant is a plant.", ["potted plant", "potted plant"]],
+ ["Traffic near a light.", []],
+ ["Benches; kites (and frisbees).", ["bench", "kite", "frisbee"]],
+ ["It is hot. Dog on a sofa.", ["couch", "dog"]],
+ ["", []]
+]
